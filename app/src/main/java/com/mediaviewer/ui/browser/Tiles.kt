@@ -251,6 +251,7 @@ fun TileFrame(
                 scaleY = s
             }
             .then(if (input.focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .then(if (entry != null && browser.reorderTarget == entry.path) Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary, shape) else Modifier)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .pointerHoverIcon(PointerIcon.Hand)
@@ -274,6 +275,7 @@ fun TileFrame(
                     if (currentEntry != null) menuAt = p
                 },
                 onDragOut = { currentEntry?.let { startFileDrag(view, browser.targets(it)) } },
+                onLongPress = { currentEntry?.let(browser::pressSelect) },
             )
             .onFocusChanged {
                 input.focused = it.isFocused

@@ -134,6 +134,10 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
     /** Sort chosen in a folder's top bar, by folder path (README §2, "Folder view"); oldest dropped first. */
     val folderSorts: StateFlow<Map<String, FolderSort>> = _folderSorts.asStateFlow()
 
+    private val _favouriteOrders = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    /** Favourite files put in order by hand, by folder path; oldest dropped first. */
+    val favouriteOrders: StateFlow<Map<String, List<String>>> = _favouriteOrders.asStateFlow()
+
     private val _loaded = MutableStateFlow(false)
     /** The splash screen stays up until this is true, so the UI never flashes defaults. */
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
@@ -185,6 +189,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         val recent = stringPreferencesKey("recent")
         val session = stringPreferencesKey("session")
         val folderSorts = stringPreferencesKey("folder_sorts")
+        val favouriteOrders = stringPreferencesKey("favourite_orders")
     }
 
     suspend fun load() {
@@ -198,6 +203,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             _recent.value = p[K.recent]?.let(::parseRecent) ?: emptyList()
             session = p[K.session]?.let(::parseSession)
             _folderSorts.value = p[K.folderSorts]?.let(::parseFolderSorts) ?: emptyMap()
+            _favouriteOrders.value = p[K.favouriteOrders]?.let(::parseFavouriteOrders) ?: emptyMap()
         }
         _loaded.value = true
     }
@@ -234,6 +240,19 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             next.forEach { (p, f) -> put(JSONObject().put("path", p).put("by", f.by.name).put("desc", f.descending)) }
         }.toString()
         write { it[K.folderSorts] = json }
+    }
+
+    /** Remembers the order of [path]'s favourite files; null or empty goes back to the folder's sort. */
+    fun setFavouriteOrder(path: String, order: List<String>?) {
+        val next = LinkedHashMap(_favouriteOrders.value)
+        next.remove(path)
+        if (!order.isNullOrEmpty()) next[path] = order
+        while (next.size > MAX_FOLDER_SORTS) next.remove(next.keys.first())
+        _favouriteOrders.value = next
+        val json = JSONArray().apply {
+            next.forEach { (p, o) -> put(JSONObject().put("path", p).put("order", JSONArray(o))) }
+        }.toString()
+        write { it[K.favouriteOrders] = json }
     }
 
     fun saveSession(s: SlideshowSession?) {
@@ -370,6 +389,19 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             out[o.getString("path")] = FolderSort(enumOr(o.optString("by"), SortBy.NAME), o.optBoolean("desc"))
+        }
+        out
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    private fun parseFavouriteOrders(json: String): Map<String, List<String>> = try {
+        val a = JSONArray(json)
+        val out = LinkedHashMap<String, List<String>>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            val order = o.getJSONArray("order")
+            out[o.getString("path")] = List(order.length()) { order.getString(it) }
         }
         out
     } catch (e: Exception) {

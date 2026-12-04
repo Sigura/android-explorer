@@ -108,6 +108,29 @@ class SortingTest {
         )
     }
 
+    @Test fun favouritesKeepTheirOwnOrderWhateverTheSort() {
+        val list = listOf("a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg").mapIndexed { i, n -> FileEntry("/d/$n", n, MediaType.IMAGE, i.toLong(), i.toLong()) }
+        val favs = setOf("/d/a.jpg", "/d/c.jpg", "/d/d.jpg", "/d/e.jpg")
+        // e.jpg was starred after the order was set; b.jpg is in the order but no longer a favourite.
+        val spec = SortSpec(SortBy.NAME, descending = false, favourites = favs, favouriteOrder = listOf("/d/d.jpg", "/d/b.jpg", "/d/a.jpg", "/d/c.jpg"))
+        assertEquals(listOf("d.jpg", "a.jpg", "c.jpg", "e.jpg", "b.jpg"), list.sortedWith(Sorting.comparator(spec)).map { it.name })
+        assertEquals(
+            listOf("d.jpg", "a.jpg", "c.jpg", "e.jpg", "b.jpg"),
+            list.sortedWith(Sorting.comparator(spec.copy(by = SortBy.DATE, descending = true))).map { it.name },
+        )
+        // Reset: back to the folder's sort.
+        assertEquals(listOf("e.jpg", "d.jpg", "c.jpg", "a.jpg", "b.jpg"), list.sortedWith(Sorting.comparator(spec.copy(by = SortBy.DATE, descending = true, favouriteOrder = emptyList()))).map { it.name })
+    }
+
+    @Test fun movingFavourites() {
+        val shown = listOf("a", "b", "c", "d", "e")
+        assertEquals(listOf("b", "c", "d", "a", "e"), Sorting.moveFavourites(shown, setOf("a"), 3))
+        assertEquals(listOf("d", "a", "b", "c", "e"), Sorting.moveFavourites(shown, setOf("d"), 0))
+        // Several move as a block, in the order they were shown, wherever they were.
+        assertEquals(listOf("b", "c", "a", "e", "d"), Sorting.moveFavourites(shown, setOf("a", "e"), 2))
+        assertEquals(listOf("b", "c", "d", "a", "e"), Sorting.moveFavourites(shown, setOf("a", "e"), 99))
+    }
+
     @Test fun folderWithoutImagesSortsByName() {
         val global = SortSpec(SortBy.DATE, descending = true)
         val spec = Sorting.effective(global, own = null, hasImages = false)

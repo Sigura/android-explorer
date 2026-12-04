@@ -200,8 +200,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     combine(
                         settings.map { it.sort }, settingsStore.folderSorts.map { it[l.path] }, l.hasImages,
                         settings.map { it.favouriteFiles }.distinctUntilChanged(),
-                    ) { global, own, images, favourites ->
-                        l to Sorting.effective(global, own, images).copy(favourites = favourites)
+                        settingsStore.favouriteOrders.map { it[l.path].orEmpty() },
+                    ) { global, own, images, favourites, manual ->
+                        l to Sorting.effective(global, own, images).copy(favourites = favourites, favouriteOrder = manual)
                     }
                 }
             }.distinctUntilChanged().collect { pair ->
@@ -465,7 +466,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             // Until an image is listed, the folder is ordered as one without images.
             val spec = Sorting.effective(settings.value.sort, settingsStore.folderSorts.value[path], hasImages = false)
-                .copy(favourites = settings.value.favouriteFiles)
+                .copy(favourites = settings.value.favouriteFiles, favouriteOrder = settingsStore.favouriteOrders.value[path].orEmpty())
             val remote = MtpPaths.isMtp(path)
             FolderListing(
                 path, viewModelScope, Sorting.comparator(spec), settings.value.showHidden,
@@ -726,6 +727,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settingsStore.setFolderSort(l.path, null)
     }
 
+    /** Moves [moving] among the open folder's favourites [shown] so that [before] others precede them; the order then stays. */
+    fun moveFavourites(shown: List<String>, moving: Collection<String>, before: Int) {
+        val l = _listing.value ?: return
+        settingsStore.setFavouriteOrder(l.path, Sorting.moveFavourites(shown, moving, before))
+    }
+
+    /** The open folder's favourites go back to its sort. */
+    fun resetFavouriteOrder() {
+        val l = _listing.value ?: return
+        settingsStore.setFavouriteOrder(l.path, null)
+    }
+
     // ------------------------------------------------------------------ recent folders
 
     private fun touchRecent(path: String) {
@@ -756,8 +769,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Adds [paths] to the favourite files, or removes them when they all are favourites already. */
     fun toggleFavouriteFiles(paths: Collection<String>) {
         if (paths.isEmpty()) return
+        val removing = settings.value.favouriteFiles.containsAll(paths)
         settingsStore.update { s ->
-            s.copy(favouriteFiles = if (s.favouriteFiles.containsAll(paths)) s.favouriteFiles - paths.toSet() else s.favouriteFiles + paths)
+            s.copy(favouriteFiles = if (removing) s.favouriteFiles - paths.toSet() else s.favouriteFiles + paths)
+        }
+        // A file starred again later goes to the end of its folder's order, not back to its old place.
+        if (removing) {
+            settingsStore.favouriteOrders.value.filterValues { o -> o.any { it in paths } }
+                .forEach { (folder, o) -> settingsStore.setFavouriteOrder(folder, o.filter { it !in paths }) }
         }
     }
 
