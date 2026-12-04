@@ -57,6 +57,13 @@ class BrowserState(
     private var dragSelecting = true
     private var dragBase: Set<String> = emptySet()
 
+    /** A selected favourite held down: dragged onto another favourite, the selected favourites move there. */
+    private var reorder: FileEntry? = null
+    private var reorderMoved = false
+    /** The favourite the held one would land at, for its tile's mark. */
+    var reorderTarget by mutableStateOf<String?>(null)
+        private set
+
     fun goUp() = vm.goUp()
 
     fun open(e: FileEntry) {
@@ -239,8 +246,43 @@ class BrowserState(
         } ?: return
         val idx = hit.index - 1
         if (idx < 0 || idx >= entries.size) return
+        reorder?.let { held ->
+            if (idx != dragAnchor) reorderMoved = true
+            reorderTarget = entries[idx].takeIf { it.path != held.path && isFavourite(it) }?.path
+            return
+        }
         val range = (minOf(dragAnchor, idx)..maxOf(dragAnchor, idx)).map { entries[it].path }
         selection = if (dragSelecting) dragBase + range else dragBase - range.toSet()
+    }
+
+    /** Long press on a tile: like [select], except that a selected favourite waits to see whether it is dragged. */
+    fun pressSelect(e: FileEntry) {
+        if (e.path in selection && isFavourite(e)) {
+            reorder = e
+            reorderMoved = false
+            reorderTarget = null
+            dragAnchor = entries.indexOfFirst { it.path == e.path }
+        } else {
+            select(e)
+        }
+    }
+
+    private fun isFavourite(e: FileEntry) = favouriteCandidates(listOf(e)).isNotEmpty() && e.path in vm.settings.value.favouriteFiles
+
+    private fun endReorder(held: FileEntry) {
+        val target = reorderTarget
+        reorder = null
+        reorderTarget = null
+        if (!reorderMoved) return toggle(held)
+        if (target == null || target == held.path) return
+        val shown = entries.filter { isFavourite(it) }.map { it.path }
+        val moving = shown.filter { it in selection }
+        val from = shown.indexOf(held.path)
+        val to = shown.indexOf(target)
+        // Moving down, the held ones go after the target; moving up, before it.
+        val before = shown.subList(0, if (to > from) to + 1 else to).count { it !in moving }
+        clearSelection()
+        vm.moveFavourites(shown, moving, before)
     }
 
     /** Two-finger tap at [local] (grid coordinates): like a long press on that tile. */
@@ -256,6 +298,7 @@ class BrowserState(
 
     fun dragSelectEnd() {
         dragAnchor = -1
+        reorder?.let(::endReorder)
     }
 
     fun focusConsumed() = vm.consumeFocusTarget()
