@@ -80,6 +80,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.SingletonImageLoader
@@ -123,6 +124,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
             ExoPlayer.Builder(ctx, renderers)
                 // Videos on a camera or phone over USB stream from it (todo §11.4).
                 .setMediaSourceFactory(MediaSources.factory(ctx, vm.mtp::connection))
+                .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(SLIDE_BUFFER_BYTES).build())
                 .build().apply { volume = 0f }
         }
     }
@@ -502,6 +504,12 @@ private fun handleKey(c: SlideshowController, key: Key, type: KeyEventType, inve
 
 /** Transitions take up to 300 ms; a video slide going out keeps its player until then. */
 private const val TRANSITION_END_MS = 400L
+
+/**
+ * Read-ahead of each slideshow player. The default for a video is up to 144 MB in the Java heap,
+ * so the two players of a high-bitrate video ran out of the 256 MB heap.
+ */
+private const val SLIDE_BUFFER_BYTES = 32 * 1024 * 1024
 
 private fun transitionFor(t: Transition, dir: Int): ContentTransform = when (t) {
     Transition.NONE -> EnterTransition.None togetherWith ExitTransition.None
