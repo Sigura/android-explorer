@@ -206,6 +206,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         value = vm.booksIn(listing.path)
     }
     val folderSorts by vm.settingsStore.folderSorts.collectAsState()
+    val favouriteOrders by vm.settingsStore.favouriteOrders.collectAsState()
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val grid = rememberLazyGridState()
@@ -482,7 +483,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             if (browser.selectionMode) {
-                SelectionBar(browser, remote, settings.favouriteFiles)
+                SelectionBar(browser, remote, settings.favouriteFiles, manualOrder = !favouriteOrders[listing.path].isNullOrEmpty(), onResetOrder = vm::resetFavouriteOrder)
             } else {
                 TopBar(
                     vm, listing.path,
@@ -820,7 +821,7 @@ private fun TileSizeSlider(tileDp: Int, width: Dp = 112.dp, onChange: (Int) -> U
 
 /** Contextual bar of selection mode (README §4.6). */
 @Composable
-private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set<String>) {
+private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set<String>, manualOrder: Boolean, onResetOrder: () -> Unit) {
     val statusTop = topInset()
     Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -843,6 +844,9 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set
                 TipIconButton("More", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Invert selection") }, onClick = { menu = false; browser.invert() })
+                    if (manualOrder) {
+                        DropdownMenuItem(text = { Text("Reset favourites order") }, onClick = { menu = false; browser.clearSelection(); onResetOrder() })
+                    }
                     // Device folders (todo §9): no share, the files aren't on this phone.
                     if (!remote) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; browser.share(browser.selectedEntries()) })
                     DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })

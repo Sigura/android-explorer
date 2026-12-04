@@ -10,6 +10,8 @@ data class SortSpec(
     val foldersFirst: Boolean = true,
     /** Favourite files: first after the folders (README §2, "Folder view"). */
     val favourites: Set<String> = emptySet(),
+    /** The folder's own order of its favourite files, set by dragging them; empty = sorted like the rest. */
+    val favouriteOrder: List<String> = emptyList(),
 )
 
 /** A folder's own order, picked in its top bar (README §2, "Folder view"); `foldersFirst` stays global. */
@@ -48,7 +50,21 @@ object Sorting {
                 else -> 2 + minOf(it.group, 1)
             }
         }
-        return group.then(directed)
+        if (spec.favouriteOrder.isEmpty()) return group.then(directed)
+        val manual = spec.favouriteOrder.withIndex().associate { it.value to it.index }
+        // Favourites not placed by hand yet (starred later) follow the placed ones.
+        val placed = compareBy<FileEntry> { if (!it.isFolder && it.path in spec.favourites) manual[it.path] ?: Int.MAX_VALUE else 0 }
+        return group.then(placed).then(directed)
+    }
+
+    /**
+     * [shown] (the favourites in the order on screen) with [moving] taken out and put back, in their
+     * order, so that [before] of the others precede them.
+     */
+    fun moveFavourites(shown: List<String>, moving: Collection<String>, before: Int): List<String> {
+        val rest = shown.filter { it !in moving }
+        val at = before.coerceIn(0, rest.size)
+        return rest.subList(0, at) + shown.filter { it in moving } + rest.subList(at, rest.size)
     }
 
     private fun extension(name: String): String {

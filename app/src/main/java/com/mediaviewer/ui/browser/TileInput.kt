@@ -111,6 +111,7 @@ fun Modifier.tileGestures(
     onDesktopClick: (ctrl: Boolean, shift: Boolean) -> Unit = { _, _ -> },
     onContextMenu: (Offset) -> Unit = {},
     onDragOut: () -> Unit = {},
+    onLongPress: () -> Unit = onSelect,
 ): Modifier = pointerInput(scrubbable) {
     var lastToggle = 0L
     var lastClick = 0L
@@ -175,7 +176,7 @@ fun Modifier.tileGestures(
         }
         when (result) {
             null -> {
-                onSelect()
+                onLongPress()
                 lastToggle = SystemClock.uptimeMillis()
                 while (true) {
                     val ev = awaitPointerEvent()
