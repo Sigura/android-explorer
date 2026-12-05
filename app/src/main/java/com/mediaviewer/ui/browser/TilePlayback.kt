@@ -23,8 +23,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
@@ -44,6 +46,12 @@ private object LiveSlots {
 }
 
 private const val MAX_LIVE = 4
+
+/**
+ * Read-ahead of each tile player. The default for a video is up to 144 MB in the Java heap, so
+ * [MAX_LIVE] high-bitrate videos ran out of the 256 MB heap.
+ */
+private const val TILE_BUFFER_BYTES = 8 * 1024 * 1024
 
 /**
  * Plays a selected GIF or video inside its tile, whole and looped, muted, with the tile's smart
@@ -81,18 +89,24 @@ private fun BoxScope.LiveVideo(entry: FileEntry, srcW: Int, srcH: Int, crop: Boo
     var shown by remember(entry.path) { mutableStateOf(false) }
     val player = remember(entry.path) {
         val renderers = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-        ExoPlayer.Builder(ctx, renderers).build().apply {
-            volume = 0f
-            repeatMode = Player.REPEAT_MODE_ONE
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(File(entry.path))))
-            addListener(object : Player.Listener {
-                override fun onRenderedFirstFrame() {
-                    shown = true
-                }
-            })
-            prepare()
-            playWhenReady = true
-        }
+        ExoPlayer.Builder(ctx, renderers)
+            .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(TILE_BUFFER_BYTES).build())
+            .build().apply {
+                volume = 0f
+                // Muted anyway: skip the audio decoder and its share of the buffer.
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .build()
+                repeatMode = Player.REPEAT_MODE_ONE
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(File(entry.path))))
+                addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() {
+                        shown = true
+                    }
+                })
+                prepare()
+                playWhenReady = true
+            }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(player, lifecycle) {
