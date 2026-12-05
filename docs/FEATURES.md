@@ -37,7 +37,7 @@
 | Junk names: double extensions (`a.mp4.gif`), junk extensions (`a.webm'`, `a.php?id=1`), magic-byte sniffing                                           | ✅                           |
 | Hidden files (`.`-prefixed, `.nomedia` folders) hidden by default                                                                                     | ✅                           |
 | Selection mode: long press / two-finger tap / double-click / right-click / `Space`; drag to select a range, with edge auto-scroll                     | ✅                           |
-| Favourite files: kept right after the folders; their own order by dragging a selected favourite in selection mode, until reset from ⋮ | ◐ order by dragging not yet checked on a device |
+| Favourite files: kept right after the folders; their own order with ◀ ▶ / *Place first, last, before…* in selection mode, **Arrange favourites** (drag handles, live reflow, edge scroll, TalkBack actions), or dragging a selected favourite with desktop clicks; *Undo* on every change | ◐ not yet checked on a device |
 | Selection actions: select all, invert, share, **move / copy to…**, delete with undo                                                                   | ✅                           |
 | Back to the last viewed item (scrolled and focused) after the slideshow                                                                               | ✅                           |
 | Open other files with an external app (`ACTION_VIEW`, so "Always" works); **Open with…** in the context menu                                          | ✅                           |

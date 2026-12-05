@@ -67,6 +67,21 @@ object Sorting {
         return rest.subList(0, at) + shown.filter { it in moving } + rest.subList(at, rest.size)
     }
 
+    /**
+     * Where [moving] go among [shown] when stepped by [step] places, for *Place earlier* (-1) and *Place
+     * later* (+1): earlier = before the other favourite in front of the first of them, later = after the
+     * one following the last of them. Scattered ones gather there as a block.
+     */
+    fun stepFavourites(shown: List<String>, moving: Collection<String>, step: Int): List<String> {
+        val rest = shown.filter { it !in moving }
+        val first = shown.indexOfFirst { it in moving }
+        if (first < 0) return shown
+        val last = shown.indexOfLast { it in moving }
+        val before = if (step < 0) shown.subList(0, first).count { it !in moving } + step
+        else shown.subList(0, last).count { it !in moving } + step
+        return moveFavourites(shown, moving, before.coerceIn(0, rest.size))
+    }
+
     private fun extension(name: String): String {
         val dot = name.lastIndexOf('.')
         return if (dot < 0) "" else name.substring(dot + 1).lowercase()

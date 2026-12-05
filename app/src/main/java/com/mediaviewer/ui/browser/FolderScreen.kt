@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
@@ -233,6 +234,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
     val canPlay = bookKind != null || entries.any { it.isMedia }
     browser.entries = entries
+    browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
     val gate = remember { ScrollGate(grid) }
     val isTv = remember { isTelevision(ctx) }
     val rootFocus = remember { FocusRequester() }
@@ -254,6 +256,19 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     LaunchedEffect(entries) { browser.prune(entries) }
     // Back leaves selection mode first, instead of going up and losing the selection.
     BackHandler(enabled = browser.selectionMode) { browser.clearSelection() }
+    // … and *Place before…* before that.
+    BackHandler(enabled = browser.placing) { browser.placing = false }
+    // A favourite placed from the menu: the grid follows it once the listing has its new order.
+    LaunchedEffect(browser.reveal, entries) {
+        val p = browser.reveal ?: return@LaunchedEffect
+        val gi = entries.indexOfFirst { it.path == p } + 1
+        if (gi > 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == gi }) grid.animateScrollToItem(gi)
+    }
+    LaunchedEffect(browser.reveal) {
+        if (browser.reveal == null) return@LaunchedEffect
+        delay(1500)
+        browser.reveal = null
+    }
     browser.pendingTransfer?.let { t ->
         FolderPicker(
             // From a device (todo §9.5): start in the last local folder.
@@ -381,6 +396,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     }
                     ev.key == Key.P && !ev.isCtrlPressed && canPlay && !browser.selectionMode ->
                         vm.playFolder(listing.path, entries, bookKind, showPlayer = ev.isShiftPressed).let { true }
+                    ev.key == Key.Escape && browser.placing -> { browser.placing = false; true }
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
                     ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
                     ev.isCtrlPressed && ev.key == Key.C && !remote -> copyFiles(ctx, browser.keyTargets()).let { true }
@@ -500,6 +516,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         onOpen = { sortMenu = it },
                         onPick = vm::setFolderSort,
                         onReset = vm::resetFolderSort,
+                        onArrange = if (browser.shownFavourites.size > 1) ({ browser.arranging = true }) else null,
+                        onResetFavourites = if (favouriteOrders[listing.path].isNullOrEmpty()) null else vm::resetFavouriteOrder,
                     ),
                 )
             }
@@ -528,10 +546,32 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        if (browser.arranging) {
+            val favs = remember { entries.filter { browser.isFavourite(it) } }
+            fun close() {
+                browser.arranging = false
+                try {
+                    rootFocus.requestFocus()
+                } catch (e: IllegalStateException) {
+                }
+            }
+            CompositionLocalProvider(LocalTileConfig provides cfg) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+                    ArrangeFavourites(
+                        favs, columns, bottomPadding = miniHeight,
+                        onDone = { order ->
+                            if (order != favs.map { it.path }) vm.setFavouriteOrder(order)
+                            close()
+                        },
+                        onCancel = ::close,
+                    )
+                }
+            }
+        }
     }
 }
 
-private val TOP_BAR_HEIGHT = 44.dp
+internal val TOP_BAR_HEIGHT = 44.dp
 
 /**
  * Grid-level touch (README §2, "Folder view"): pinch and `Ctrl` + wheel change the thumbnail size, and a
@@ -775,6 +815,10 @@ private class SortChoice(
     val onOpen: (Boolean) -> Unit,
     val onPick: (SortBy, Boolean) -> Unit,
     val onReset: () -> Unit,
+    /** *Arrange favourites…*; null when the folder has fewer than two favourites. */
+    val onArrange: (() -> Unit)? = null,
+    /** *Favourites in folder order*; null without an order of their own. */
+    val onResetFavourites: (() -> Unit)? = null,
 )
 
 /**
@@ -808,6 +852,9 @@ private fun SortMenu(c: SortChoice) {
         Option(desc, c.spec.descending) { c.onPick(by, true) }
         HorizontalDivider()
         Option("Default order", !c.own, enabled = c.own) { c.onReset() }
+        if (c.onArrange != null || c.onResetFavourites != null) HorizontalDivider()
+        c.onArrange?.let { Option("Arrange favourites…", checked = false, action = it) }
+        c.onResetFavourites?.let { Option("Favourites in folder order", checked = false, action = it) }
     }
 }
 
@@ -823,6 +870,22 @@ private fun TileSizeSlider(tileDp: Int, width: Dp = 112.dp, onChange: (Int) -> U
 @Composable
 private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set<String>, manualOrder: Boolean, onResetOrder: () -> Unit) {
     val statusTop = topInset()
+    if (browser.placing) {
+        // *Place before…*: the next tap on a favourite decides.
+        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.padding(top = statusTop).height(TOP_BAR_HEIGHT).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TipIconButton("Cancel (Esc)", onClick = { browser.placing = false }) { Icon(Icons.Rounded.Close, contentDescription = "Cancel") }
+                Text(
+                    "Tap the favourite to place ${browser.selection.size} before",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
     Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(
             Modifier.padding(top = statusTop).height(TOP_BAR_HEIGHT).padding(horizontal = 4.dp),
@@ -830,7 +893,18 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set
         ) {
             TipIconButton("Cancel (Esc)", onClick = browser::clearSelection) { Icon(Icons.Rounded.Close, contentDescription = "Cancel") }
             Text("${browser.selection.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            TipIconButton("Select all (Ctrl+A)", onClick = browser::selectAll) { Icon(Icons.AutoMirrored.Rounded.PlaylistAddCheck, contentDescription = "Select all") }
+            // Selected favourites: one tap per step (README §2, "Favourite files"); Select all moves to ⋮.
+            val placeable = browser.canPlace()
+            if (placeable) {
+                TipIconButton("Place earlier", onClick = { browser.placeStep(-1) }, enabled = browser.canStep(-1)) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Place earlier")
+                }
+                TipIconButton("Place later", onClick = { browser.placeStep(1) }, enabled = browser.canStep(1)) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Place later")
+                }
+            } else {
+                TipIconButton("Select all (Ctrl+A)", onClick = browser::selectAll) { Icon(Icons.AutoMirrored.Rounded.PlaylistAddCheck, contentDescription = "Select all") }
+            }
             val favs = browser.favouriteCandidates(browser.selectedEntries())
             if (favs.isNotEmpty()) {
                 val all = favourites.containsAll(favs)
@@ -843,10 +917,22 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set
             Box {
                 TipIconButton("More", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (placeable) DropdownMenuItem(text = { Text("Select all (Ctrl+A)") }, onClick = { menu = false; browser.selectAll() })
                     DropdownMenuItem(text = { Text("Invert selection") }, onClick = { menu = false; browser.invert() })
+                    // The selected favourites' place among the others (README §2, "Favourite files"), without dragging.
+                    if (placeable) {
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text("Place first") }, enabled = browser.canStep(-1), onClick = { menu = false; browser.placeAtEnd(last = false) })
+                        DropdownMenuItem(text = { Text("Place last") }, enabled = browser.canStep(1), onClick = { menu = false; browser.placeAtEnd(last = true) })
+                        DropdownMenuItem(text = { Text("Place before…") }, onClick = { menu = false; browser.placing = true })
+                    }
+                    if (browser.shownFavourites.size > 1) {
+                        DropdownMenuItem(text = { Text("Arrange favourites…") }, onClick = { menu = false; browser.clearSelection(); browser.arranging = true })
+                    }
                     if (manualOrder) {
                         DropdownMenuItem(text = { Text("Reset favourites order") }, onClick = { menu = false; browser.clearSelection(); onResetOrder() })
                     }
+                    HorizontalDivider()
                     // Device folders (todo §9): no share, the files aren't on this phone.
                     if (!remote) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; browser.share(browser.selectedEntries()) })
                     DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })
