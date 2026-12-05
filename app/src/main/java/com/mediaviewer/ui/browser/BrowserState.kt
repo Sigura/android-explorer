@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.viewModelScope
 import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.domain.Sorting
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
@@ -37,6 +38,9 @@ class BrowserState(
     /** Current entries, without the back tile (grid index = entry index + 1). */
     var entries: List<FileEntry> = emptyList()
 
+    /** The folder's favourites, in the order on screen; worked out once per listing or favourites change (see [favouritesOf]). */
+    var shownFavourites: List<String> = emptyList()
+
     /** Root position of the grid, for drag-to-select hit testing. */
     var gridOrigin: Offset = Offset.Zero
 
@@ -63,6 +67,15 @@ class BrowserState(
     /** The favourite the held one would land at, for its tile's mark. */
     var reorderTarget by mutableStateOf<String?>(null)
         private set
+
+    /** *Place before…*: the next tap on a favourite puts the selected favourites in front of it. */
+    var placing by mutableStateOf(false)
+
+    /** *Arrange favourites* is open. */
+    var arranging by mutableStateOf(false)
+
+    /** A favourite just placed from the menu, for the grid to scroll to. */
+    var reveal by mutableStateOf<String?>(null)
 
     fun goUp() = vm.goUp()
 
@@ -203,6 +216,7 @@ class BrowserState(
 
     fun clearSelection() {
         selection = emptySet()
+        placing = false
     }
 
     /** Leaving the folder or deleting ends selection mode (README §4.6). */
@@ -211,6 +225,7 @@ class BrowserState(
         val paths = valid.mapTo(HashSet()) { it.path }
         val kept = selection.filterTo(HashSet()) { it in paths }
         if (kept.size != selection.size) selection = kept
+        if (kept.isEmpty()) placing = false
     }
 
     fun selectedEntries(): List<FileEntry> = entries.filter { it.path in selection }
@@ -255,9 +270,13 @@ class BrowserState(
         selection = if (dragSelecting) dragBase + range else dragBase - range.toSet()
     }
 
-    /** Long press on a tile: like [select], except that a selected favourite waits to see whether it is dragged. */
-    fun pressSelect(e: FileEntry) {
-        if (e.path in selection && isFavourite(e)) {
+    /**
+     * Long press on a tile: like [select], except that with desktop clicks (DeX, Chromebooks) a selected
+     * favourite waits to see whether it is dragged. On phones a drag fights the scrolling, so there
+     * favourites are placed from the menu or in *Arrange favourites*.
+     */
+    fun pressSelect(e: FileEntry, desktop: Boolean) {
+        if (desktop && e.path in selection && isFavourite(e)) {
             reorder = e
             reorderMoved = false
             reorderTarget = null
@@ -267,7 +286,54 @@ class BrowserState(
         }
     }
 
-    private fun isFavourite(e: FileEntry) = favouriteCandidates(listOf(e)).isNotEmpty() && e.path in vm.settings.value.favouriteFiles
+    fun isFavourite(e: FileEntry) = isFavourite(e, vm.settings.value.favouriteFiles, remote)
+
+    private fun isFavourite(e: FileEntry, favourites: Set<String>, remote: Boolean) =
+        !e.isFolder && e.path in favourites && (!remote || MtpPaths.isRememberedPath(e.path))
+
+    /** The favourites among [list], in its order: one pass, for [shownFavourites]. */
+    fun favouritesOf(list: List<FileEntry>, favourites: Set<String>): List<String> {
+        if (favourites.isEmpty()) return emptyList()
+        val remote = remote
+        return list.mapNotNull { e -> e.path.takeIf { isFavourite(e, favourites, remote) } }
+    }
+
+    /** The selection is all favourites, of a folder with more than one: the *Place* actions apply. */
+    fun canPlace(): Boolean {
+        if (selection.isEmpty()) return false
+        val shown = shownFavourites
+        return shown.size > 1 && shown.containsAll(selection)
+    }
+
+    /** *Place first* / *Place last*; the selection stays, so the next step can follow. */
+    fun placeAtEnd(last: Boolean) {
+        val shown = shownFavourites
+        place(Sorting.moveFavourites(shown, selection, if (last) shown.size else 0))
+    }
+
+    /** *Place earlier* (-1) / *Place later* (+1). */
+    fun placeStep(step: Int) = place(Sorting.stepFavourites(shownFavourites, selection, step))
+
+    /** Whether [placeStep] by [step] would change anything (it doesn't at the ends). */
+    fun canStep(step: Int): Boolean {
+        val shown = shownFavourites
+        return Sorting.stepFavourites(shown, selection, step) != shown
+    }
+
+    /** A tap during [placing]: the selected favourites go in front of [target]; a tap elsewhere is ignored. */
+    fun placeBefore(target: FileEntry) {
+        if (!isFavourite(target)) return
+        placing = false
+        if (target.path in selection) return
+        val shown = shownFavourites
+        place(Sorting.moveFavourites(shown, selection, shown.subList(0, shown.indexOf(target.path)).count { it !in selection }))
+    }
+
+    private fun place(order: List<String>) {
+        if (order == shownFavourites) return
+        vm.setFavouriteOrder(order)
+        reveal = order.firstOrNull { it in selection }
+    }
 
     private fun endReorder(held: FileEntry) {
         val target = reorderTarget
@@ -275,7 +341,7 @@ class BrowserState(
         reorderTarget = null
         if (!reorderMoved) return toggle(held)
         if (target == null || target == held.path) return
-        val shown = entries.filter { isFavourite(it) }.map { it.path }
+        val shown = shownFavourites
         val moving = shown.filter { it in selection }
         val from = shown.indexOf(held.path)
         val to = shown.indexOf(target)

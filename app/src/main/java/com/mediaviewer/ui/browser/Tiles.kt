@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -216,7 +218,12 @@ fun TileFrame(
 
     fun tap() {
         val e = currentEntry
-        if (e == null) browser.goUp() else if (browser.selectionMode) browser.toggle(e) else browser.open(e)
+        when {
+            e == null -> browser.goUp()
+            browser.placing -> browser.placeBefore(e)
+            browser.selectionMode -> browser.toggle(e)
+            else -> browser.open(e)
+        }
     }
 
     fun select() {
@@ -275,7 +282,7 @@ fun TileFrame(
                     if (currentEntry != null) menuAt = p
                 },
                 onDragOut = { currentEntry?.let { startFileDrag(view, browser.targets(it)) } },
-                onLongPress = { currentEntry?.let(browser::pressSelect) },
+                onLongPress = { currentEntry?.let { browser.pressSelect(it, desktop) } },
             )
             .onFocusChanged {
                 input.focused = it.isFocused
@@ -361,6 +368,20 @@ fun TileFrame(
             )
         }
         if (!selectionMode && entry != null && entry.path in LocalTileConfig.current.favourites) FavouriteBadge()
+        // *Place before…*: the favourites a tap would place the selection in front of are marked; the rest dim.
+        if (browser.placing && entry != null && !selected) {
+            if (browser.isFavourite(entry)) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(5.dp)
+                        .background(MaterialTheme.colorScheme.tertiary),
+                )
+            } else {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)))
+            }
+        }
         if (selectionMode && entry != null) {
             if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)))
             Icon(
@@ -589,6 +610,19 @@ private fun BoxScope.PlayingBadge() {
             .background(MaterialTheme.colorScheme.primary, CircleShape)
             .padding(4.dp),
     )
+}
+
+/** A file's still thumbnail and name, without the tile's gestures: the tiles of *Arrange favourites*. */
+@Composable
+internal fun BoxScope.StillTileContent(entry: FileEntry, gate: ScrollGate) {
+    val input = remember(entry.path) { TileInput() }
+    when (entry.type) {
+        MediaType.FOLDER -> CenterIcon(Icons.Rounded.Folder, null)
+        MediaType.IMAGE, MediaType.ANIMATED, MediaType.VIDEO -> ImageContent(entry, input, gate)
+        MediaType.PARTIAL -> OtherContent(entry, Icons.Rounded.Downloading, "incomplete")
+        MediaType.OTHER -> PreviewContent(entry, gate)
+    }
+    NameOverlay(entry.name)
 }
 
 private fun iconFor(kind: OtherKind): ImageVector = when (kind) {

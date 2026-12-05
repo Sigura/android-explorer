@@ -728,15 +728,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Moves [moving] among the open folder's favourites [shown] so that [before] others precede them; the order then stays. */
-    fun moveFavourites(shown: List<String>, moving: Collection<String>, before: Int) {
-        val l = _listing.value ?: return
-        settingsStore.setFavouriteOrder(l.path, Sorting.moveFavourites(shown, moving, before))
-    }
+    fun moveFavourites(shown: List<String>, moving: Collection<String>, before: Int) =
+        setFavouriteOrder(Sorting.moveFavourites(shown, moving, before))
 
-    /** The open folder's favourites go back to its sort. */
-    fun resetFavouriteOrder() {
-        val l = _listing.value ?: return
-        settingsStore.setFavouriteOrder(l.path, null)
+    /** The open folder's favourites in [order] (all of them, as on screen); it then stays, with 5 s to undo. */
+    fun setFavouriteOrder(order: List<String>) = changeFavouriteOrder(order, "Favourites reordered")
+
+    /** The open folder's favourites go back to its sort, with 5 s to undo. */
+    fun resetFavouriteOrder() = changeFavouriteOrder(null, "Favourites in folder order")
+
+    private fun changeFavouriteOrder(order: List<String>?, text: String) {
+        val path = _listing.value?.path ?: return
+        val before = settingsStore.favouriteOrders.value[path]
+        settingsStore.setFavouriteOrder(path, order)
+        errors.message(UiMessage(text, actionLabel = "Undo", durationMs = 5000, onAction = { settingsStore.setFavouriteOrder(path, before) }))
     }
 
     // ------------------------------------------------------------------ recent folders

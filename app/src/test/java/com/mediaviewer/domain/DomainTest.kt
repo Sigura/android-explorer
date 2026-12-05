@@ -131,6 +131,22 @@ class SortingTest {
         assertEquals(listOf("b", "c", "d", "a", "e"), Sorting.moveFavourites(shown, setOf("a", "e"), 99))
     }
 
+    @Test fun steppingFavourites() {
+        val shown = listOf("a", "b", "c", "d", "e")
+        assertEquals(listOf("a", "c", "b", "d", "e"), Sorting.stepFavourites(shown, setOf("c"), -1))
+        assertEquals(listOf("a", "b", "d", "c", "e"), Sorting.stepFavourites(shown, setOf("c"), 1))
+        // A block steps as one, past one other favourite.
+        assertEquals(listOf("a", "d", "b", "c", "e"), Sorting.stepFavourites(shown, setOf("b", "c"), 1))
+        assertEquals(listOf("b", "c", "a", "d", "e"), Sorting.stepFavourites(shown, setOf("b", "c"), -1))
+        // Already at an end: nothing changes.
+        assertEquals(shown, Sorting.stepFavourites(shown, setOf("a"), -1))
+        assertEquals(shown, Sorting.stepFavourites(shown, setOf("e"), 1))
+        // Scattered ones gather in front of the one before the first of them, or after the one after the last.
+        assertEquals(listOf("b", "d", "a", "c", "e"), Sorting.stepFavourites(shown, setOf("b", "d"), -1))
+        assertEquals(listOf("a", "c", "e", "b", "d"), Sorting.stepFavourites(shown, setOf("b", "d"), 1))
+        assertEquals(shown, Sorting.stepFavourites(shown, emptySet(), 1))
+    }
+
     @Test fun folderWithoutImagesSortsByName() {
         val global = SortSpec(SortBy.DATE, descending = true)
         val spec = Sorting.effective(global, own = null, hasImages = false)
