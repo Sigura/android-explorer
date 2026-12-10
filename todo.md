@@ -419,6 +419,8 @@ Built as planned (the plan is in the git history of this file), with two changes
 - Audio opened from a recent folder plays as a book of the file's own folder (`BookFolder` queues the real parent), and the folder's *Listen* button is not offered there. Lecture positions in the slideshow are looked up by the virtual folder (`SlideshowController` → `listenPositions(listing.path)`), so a half-watched lecture starts from the beginning there.
 - On phones, *Open folder* is in the selection ⋮ only. The tile menu that also has it opens with a right-click.
 
+**Checked on a Galaxy Z Fold 7 (2026-12-10):** the cards and their folders work, so the provider accepts `MAX(date_added, date_modified)` as the sort order (a refusal fails the query). The owner packages were not looked at.
+
 **Verify on a device:**
 - The owner package of:
   - camera photos (Samsung, Pixel);
@@ -428,7 +430,6 @@ Built as planned (the plan is in the git history of this file), with two changes
   - files written through the file path (FUSE) rather than MediaStore, such as this app's copies and Termux.
 - Where Pixel and Samsung put screen and voice recordings.
 - That `external` covers SD cards on API 29+.
-- That the provider takes `MAX(date_added, date_modified)` as the sort order; if it refuses, the error log shows it.
 - That the provider honours `QUERY_ARG_LIMIT` before Android 11. The loop stops at 20 000 rows anyway.
 - That `_data` is still filled on Android 13+ with *All files access*.
 - On Android 10 without legacy storage, whether `MediaStore.Files` shows other apps' non-media files.
