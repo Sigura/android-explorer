@@ -411,48 +411,26 @@ Built as planned, with one change: the slideshow on a device now runs over the d
 
 README §1, §2, §3.9, §3.13, §3.14 and the new §3.16; §1a, §3.7 and §8 stay marked done. Next session: [docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md](docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md).
 
-## 12. Recent files, grouped by who made them
+## 12. Recent files, grouped by who made them — done 2026-12-10 (README §1 *Browsing*, §2 *Root screen*, §3.17); device checks open
 
-Requested 2026-12-10. The home screen (`ui/root/RootScreen.kt`) gets a **Recent files** section: the files most recently added or modified on the device, newest first, in two groups. *Recent* (the recent folders row) stays as it is.
+Built as planned (the plan is in the git history of this file), with two changes. A source folder reuses the group's last result instead of querying again. The cards sit between *Continue listening* and *Recent*.
 
-1. **Mine**: camera, screenshots, screen and voice recordings, downloads, files made in this app.
-2. **From apps**: Telegram and other messengers, files written by an MCP server, anything else or unknown.
+**Still open:**
+- Audio opened from a recent folder plays as a book of the file's own folder (`BookFolder` queues the real parent), and the folder's *Listen* button is not offered there. Lecture positions in the slideshow are looked up by the virtual folder (`SlideshowController` → `listenPositions(listing.path)`), so a half-watched lecture starts from the beginning there.
+- On phones, *Open folder* is in the selection ⋮ only. The tile menu that also has it opens with a right-click.
 
-### 12.1 UI
-
-- Two cards under *Continue listening*: *Mine* and *From apps*, each with a collage of its newest images, the file count and the newest file's age ("12 files · 5 min ago"). Hidden when both are empty or the section is turned off in Settings.
-- A tap opens the group as a folder: the virtual path `recent://mine` / `recent://apps`. The grid works like any folder (thumbnails, selection, slideshow, sort, favourites); one sub-folder per source first (*Camera*, *Screenshots*, *Telegram*…; `recent://mine/Camera`), then all the group's files. Back goes from a source to its group, from a group to the home screen.
-- **Open folder** (tile context menu and the selection ⋮ with one file selected; in recent groups only): opens the file's real folder, scrolled to and focused on it.
-- What makes no sense in a virtual folder is left out there: new file / folder, paste, drop, the folder's book / lecture status, recent-folder history, the session restore on start.
-
-### 12.2 Finding the files (`data/fs/RecentFiles.kt`)
-
-- One MediaStore query over `MediaStore.Files` (`external`, all volumes on API 29+, **verify** on a phone with an SD card): rows with `date_added` or `date_modified` within the limit (default **30 days**), no directories (`format` 0x3001), newest first by `date_added`, at most 20 000 rows. Columns: `_data`, `_size`, `date_added`, `date_modified`, `owner_package_name` (API 29+). No walk of the storage.
-- Time of a file = the later of added and modified (a file copied with its old modification time counts from when it arrived). It is the entry's `mtime`, so the default *by date, newest first* order of the folder is the recent order.
-- Hidden paths (a segment starting with `.`) and files that no longer exist are dropped; **verify** that `_data` is still filled on Android 13+ with *All files access* (it is deprecated, not removed).
-- Read again each time a group is opened and when the home screen shows; nothing cached. **Verify** the time of one query with 20 000 rows on a slow phone (target: under 300 ms).
-
-### 12.3 Who made it: the source table (`domain/RecentSources.kt`, pure, tested)
-
-- The source of a file comes from rules in a table, first match wins. A rule is one line: `package | <pattern> | <source> | mine|apps` or `path | <pattern> | <source> | mine|apps`. `package` matches the file's `OWNER_PACKAGE_NAME` (API 29+; empty below that and for files MediaStore didn't see being written); `path` matches the start of the path relative to its storage volume (`DCIM/Camera/`), ignoring case, `*` = one folder name. A source of `*` takes the matched package or folder name (`Android/media/*/` → the app's package). No rule matches → *Unknown*, from apps.
-- Default table (order matters):
-  - this app's package → *This app*, mine
-  - Telegram, WhatsApp, Signal, Viber, Messenger, Discord… packages and their folders (`Telegram/`, `Download/Telegram/`, `Pictures/Telegram/`, `Movies/Telegram/`, `WhatsApp/`, `Android/media/com.whatsapp/`, …) → the messenger, from apps
-  - `DCIM/Camera/`, `DCIM/` → *Camera*; `Pictures/Screenshots/`, `DCIM/Screenshots/` → *Screenshots*; `Movies/Screen recordings/`, `DCIM/Screen recordings/` → *Screen recordings*; `Recordings/`, `Music/Recordings/`, `Sounds/` → *Recordings*; `Download/`, `Downloads/` → *Downloads*; all mine
-  - `Android/media/*/` → that app, from apps; any other package → that app, from apps
-- **MCP servers** have no standard folder: the user adds a line for the folder theirs writes to (a commented example is in the default table), or a `package` line for the app it runs in (Termux: `com.termux`).
-- The table is edited in Settings (*Recent files* → *Sources*: a text field with the lines, wrong lines named with their number and not saved). *Reset* brings the default back. Packages show as the app's name when it is installed.
-- **Verify** on devices: the owner package of camera photos (Samsung, Pixel), of screenshots (`com.android.systemui`?), of Chrome downloads (should go to *Downloads* by path before the package fallback), of Telegram files saved to `Download/Telegram`, of files written through the file path (FUSE) rather than MediaStore; where Pixel and Samsung put screen and voice recordings.
-
-### 12.4 Grouping (`domain/RecentSources.kt`, tested)
-
-- Per group: newest first, at most **500 files** (setting), counted after the hidden and missing ones are dropped. Sub-groups by source, in the order of their newest file.
-- Settings: *Recent files* on / off, days (default 30), files per group (default 500), the source table.
-
-### 12.5 Steps
-
-1. This plan.
-2. Pure part and tests: the rule parser, the default table, `relativePath`, `classify`, grouping, the `recent://` paths (`tools/pure-tests.sh`).
-3. MediaStore query, the virtual listings, Back, *Open folder*, what is left out in them.
-4. Home screen cards, Settings (on / off, limits, the source table).
-5. Docs: README §1 / §2 / §3, this section reduced to what is left to verify.
+**Verify on a device:**
+- The owner package of:
+  - camera photos (Samsung, Pixel);
+  - screenshots and Pixel screen recordings (`com.android.systemui`?);
+  - Chrome downloads, which should go to *Downloads* by path;
+  - Telegram files in `Download/Telegram`;
+  - files written through the file path (FUSE) rather than MediaStore, such as this app's copies and Termux.
+- Where Pixel and Samsung put screen and voice recordings.
+- That `external` covers SD cards on API 29+.
+- That the provider takes `MAX(date_added, date_modified)` as the sort order; if it refuses, the error log shows it.
+- That the provider honours `QUERY_ARG_LIMIT` before Android 11. The loop stops at 20 000 rows anyway.
+- That `_data` is still filled on Android 13+ with *All files access*.
+- On Android 10 without legacy storage, whether `MediaStore.Files` shows other apps' non-media files.
+- The time of one query with 20 000 rows on a slow phone; the target is under 300 ms.
+- The home screen cards and their collages after files arrive while the app is open.

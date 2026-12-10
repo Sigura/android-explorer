@@ -24,10 +24,10 @@ app/src/main/java/com/mediaviewer/
   domain/        FileEntry, NaturalOrder, Sorting, SmartCrop, SlideTimer, SlideOrder, SlideNav, Book + Playlist,
                  Highlight (syntax colours), EditHistory (undo), Lyrics + Companions (lyrics, subtitles,
                  cover names), Chapters + CueSheet, PlayerRules (shuffle order, speed steps, sleep fade),
-                 DropRules (copy / move / refuse for drops)   (pure Kotlin)
+                 DropRules (copy / move / refuse for drops), RecentSources + RecentPaths (recent files)   (pure Kotlin)
   data/fs/       FileTypes, FolderScanner, FolderListing, Volumes, Trash, FileOps,
                  TextFile (editor load / save / create / rename), Drafts (unsaved editor text),
-                 DropImport (files dropped from other apps)
+                 DropImport (files dropped from other apps), RecentFiles (MediaStore query, recent:// listings)
   data/mtp/      MtpDevices (USB devices, permission, storages), MtpConnection (calls, watchdog, listing,
                  delete, upload, events; pure Kotlin over MtpDriver), AndroidMtpDriver (android.mtp.MtpDevice),
                  MtpMirror (local copies, 2 GB budget), MtpTransfer (copy / move with a device), MtpPaths (device keys),
@@ -238,3 +238,11 @@ Tiles of other files show a picture when the file has one (todo §1.0), with a b
 - **Slide transitions:** every slide fills the whole slideshow, also before its picture is there (an empty one made `AnimatedContent` shrink its size and clip the slide going out). A video draws into a `TextureView` (`SlideVideoView`), not PlayerView's `SurfaceView`, which the slide / fade transition can't move or fade and which flashed black on every step. A video slide that goes out to an image or GIF keeps its paused player until the transition is over.
 - **Two players:** the slide's view asks `SlidePlayers.playerFor(path)`, so a prepared spare becomes the slide's player when its video is shown, and the old one pauses on its last frame while it fades out, then becomes the spare. Going back to that video is instant: the paused player still holds it. Only the slide's own player reports *ready*, *ended* and errors. The next video is prepared only within 3 s of being due (not as soon as the current item is ready), so two decoders run only briefly. **Verify** on a device: whether the spare decodes its first frame before it gets a surface, two hardware decoders on low-end phones, a 4K HEIC and a 300 MB video from an SD card, rapid tapping, a TV remote's held arrow, DeX wheel scrolling.
 - Automatic advance is unchanged (`advanceFrom` waits for the preload, then the 3 s *not ready* rule); while a manual step waits it does not advance, and goes on if the step is cancelled.
+
+## 3.17 Recent files
+
+- **Query.** `RecentFiles.load` runs one MediaStore query over `MediaStore.Files` (`external`): rows whose `date_added` or `date_modified` is within the set number of days, newest first by the later of the two dates (`MAX(date_added, date_modified)`), at most 20 000 rows. Columns: `_data`, `_size`, both dates, and `owner_package_name` on API 29+. Nothing walks the storage. A file's time is the later of the two dates, so a file copied with an old modification time counts from when it arrived. That time is the entry's `mtime`, so a recent folder's default order (*date, newest first*, set in `AppViewModel.ownSort` until the user picks another) is the recent order.
+- **Source.** `RecentSources.classify` takes the file's folder relative to its volume (`relativeFolder`: `DCIM/Camera/`) and its owner package, and returns the first matching rule's source and group (*Mine* / *From apps*). No match gives *Unknown*, from apps. The rules are text (`AppSettings.recentRules`; empty means `DEFAULT_TABLE`) so the user can edit them. A source of `*` takes the matched package or folder name. Package names show as the app's label when it is installed.
+- **Limit.** `RecentSources.pick` walks the rows newest first and keeps up to the per-group limit. It checks that a file exists (and drops hidden paths unless hidden files are shown) only while its group still has room, and stops once both groups are full.
+- **Folders.** `recent://mine` and `recent://apps` are listings like any folder (`FolderListing` with `RecentFiles.scan` as its scanner, not watched). A group lists one `FOLDER` entry per source (`recent://mine/Camera`), then its files. A group reads MediaStore again when it opens; a source folder uses the last result. Source folders get a collage from the last result (`Thumbnails.recentFolder`, not cached) and cannot be selected. In a recent folder the folder view leaves out new files and folders, paste, drop, the folder's *Listen* button and lecture choice, and the favourite star. Recent folders never enter *Recent* or the session restore.
+
