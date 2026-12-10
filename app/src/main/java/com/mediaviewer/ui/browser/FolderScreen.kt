@@ -131,6 +131,7 @@ import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.domain.Book
 import com.mediaviewer.domain.BookKind
 import com.mediaviewer.domain.ListenStatus
+import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.domain.SortSpec
 import com.mediaviewer.domain.model.FileEntry
@@ -198,6 +199,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val volumes by vm.volumes.collectAsState()
     val devices by vm.devices.collectAsState()
     val remote = MtpPaths.isMtp(listing.path)
+    // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
+    val inRecent = RecentPaths.isRecent(listing.path)
     val sort by vm.folderSort.collectAsState()
     val nowPlaying by vm.bookPlayer.state.collectAsState()
     val playingPath = nowPlaying?.path?.takeIf { nowPlaying?.folder == listing.path }
@@ -219,9 +222,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     var bookKind by remember(listing.path) { mutableStateOf<BookKind?>(null) }
     // The lecture override (todo §3.6), read once per folder and changed from the menu.
     var lecture by remember(listing.path) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(listing.path) { if (!remote) lecture = vm.lectureMode(listing.path) }
+    LaunchedEffect(listing.path) { if (!remote && !inRecent) lecture = vm.lectureMode(listing.path) }
     LaunchedEffect(entries, status, settings.longVideoMin, lecture) {
-        if (status != FolderListing.Status.DONE) return@LaunchedEffect
+        // Books play from their own folder, which a recent files folder isn't: only the slideshow there.
+        if (status != FolderListing.Status.DONE || inRecent) return@LaunchedEffect
         delay(300) // live updates come in bursts
         bookKind = vm.bookKind(entries, lecture ?: LECTURE_AUTO)
     }
@@ -272,7 +276,13 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     browser.pendingTransfer?.let { t ->
         FolderPicker(
             // From a device (todo §9.5): start in the last local folder.
-            vm, if (remote) vm.settingsStore.recent.value.firstOrNull { !MtpPaths.isMtp(it.path) }?.path ?: volumes.firstOrNull()?.path ?: "/" else listing.path, t.move,
+            vm,
+            when {
+                remote -> vm.settingsStore.recent.value.firstOrNull { !MtpPaths.isMtp(it.path) }?.path ?: volumes.firstOrNull()?.path ?: "/"
+                inRecent -> File(t.entries.first().path).parent ?: "/"
+                else -> listing.path
+            },
+            t.move,
             from = listing.path,
             onPick = { dest ->
                 browser.pendingTransfer = null
@@ -385,7 +395,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.Minus || ev.key == Key.NumPadSubtract -> zoom(-1).let { true }
                     ev.key == Key.Backspace || (ev.isAltPressed && ev.key == Key.DirectionLeft) -> vm.goUp().let { true }
                     ev.key == Key.Comma -> vm.showOverlay(Overlay.SETTINGS).let { true }
-                    ev.key == Key.N && !ev.isCtrlPressed && !browser.selectionMode && (!remote || ev.isShiftPressed) -> {
+                    ev.key == Key.N && !ev.isCtrlPressed && !browser.selectionMode && !inRecent && (!remote || ev.isShiftPressed) -> {
                         newItem = if (ev.isShiftPressed) NewItem.FOLDER else NewItem.FILE
                         true
                     }
@@ -400,7 +410,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
                     ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
                     ev.isCtrlPressed && ev.key == Key.C && !remote -> copyFiles(ctx, browser.keyTargets()).let { true }
-                    ev.isCtrlPressed && ev.key == Key.V && !remote && !browser.selectionMode -> vm.pasteInto(listing.path).let { true }
+                    ev.isCtrlPressed && ev.key == Key.V && !remote && !inRecent && !browser.selectionMode -> vm.pasteInto(listing.path).let { true }
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
                     ev.key == Key.PageUp -> focusBy(-1).let { true }
@@ -459,7 +469,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     .onFocusChanged { gridHasFocus = it.hasFocus }
                     .nestedScroll(hideOnScroll)
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
-                    .dragAndDropTarget(shouldStartDragAndDrop = { !remote && FileDrop.accepts(it) }, target = drop)
+                    .dragAndDropTarget(shouldStartDragAndDrop = { !remote && !inRecent && FileDrop.accepts(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
                 item(key = BACK_KEY, contentType = "back") {
@@ -470,8 +480,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         e, browser, gate, requestFocus = e.path == focusTarget, playing = e.path == playingPath,
                         listen = if (e.type == MediaType.FOLDER) listenStatus(e.path, nowPlaying, books) else null,
                         // Files dragged from other apps onto a folder tile go into that folder (todo §10.10).
-                        onDropInto = if (e.type == MediaType.FOLDER && !remote) { uris, shift, release -> vm.importDropped(uris, e.path, shift, release) } else null,
-                        onPlay = if (e.type == MediaType.FOLDER && !remote) { show ->
+                        onDropInto = if (e.type == MediaType.FOLDER && !remote && !inRecent) { uris, shift, release -> vm.importDropped(uris, e.path, shift, release) } else null,
+                        onPlay = if (e.type == MediaType.FOLDER && !remote && !inRecent) { show ->
                             // The book playing: ▶ pauses and plays it (a long press shows the player); any other starts or continues.
                             when {
                                 nowPlaying?.folder != e.path -> vm.playBook(e.path, show)
@@ -499,13 +509,13 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             if (browser.selectionMode) {
-                SelectionBar(browser, remote, settings.favouriteFiles, manualOrder = !favouriteOrders[listing.path].isNullOrEmpty(), onResetOrder = vm::resetFavouriteOrder)
+                SelectionBar(browser, remote, inRecent, settings.favouriteFiles, manualOrder = !favouriteOrders[listing.path].isNullOrEmpty(), onResetOrder = vm::resetFavouriteOrder)
             } else {
                 TopBar(
                     vm, listing.path,
                     if (remote) devices.firstNotNullOfOrNull { d -> d.storages.firstOrNull { it.path == MtpPaths.rootOf(listing.path) } }
                     else Volumes.rootOf(listing.path, volumes),
-                    settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote,
+                    settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent,
                     play = if (canPlay) ({ vm.playFolder(listing.path, entries, bookKind) }) else null,
                     playAndShow = if (canPlay && bookKind != null) ({ vm.playFolder(listing.path, entries, bookKind, showPlayer = true) }) else null,
                     playLabel = if (bookKind != null) "Listen" else "Slideshow",
@@ -638,6 +648,8 @@ private fun TopBar(
     compact: Boolean,
     /** A folder on an MTP device (todo §9): no new files, no favourite. */
     remote: Boolean,
+    /** A recent files folder (todo §12.1): no new files or folders, no favourite; its own crumbs. */
+    recent: Boolean,
     /** Folder Play button (todo §3.7); null hides it. */
     play: (() -> Unit)?,
     /** Long press on the Listen button: play and open the player screen (todo §4.1). */
@@ -653,6 +665,9 @@ private fun TopBar(
     // a volume name like "Internal storage" can take half a phone's width in some languages.
     val base = volume?.path ?: "/"
     val crumbs = remember(path, base) {
+        if (recent) {
+            return@remember listOfNotNull(RecentPaths.parent(path), path).map { it to vm.recentFiles.titleOf(it) }
+        }
         val list = ArrayList<Pair<String, String>>()
         val rest = path.removePrefix(base).trim('/')
         var cur = base.trimEnd('/')
@@ -670,9 +685,11 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Home, contentDescription = "Storage") }
-            val rootLabel = volume?.label ?: "/"
-            TipIconButton(rootLabel, onClick = { if (base != path) vm.openFolder(base, focus = path) }) {
-                Icon(volumeIcon(volume), contentDescription = rootLabel)
+            if (!recent) {
+                val rootLabel = volume?.label ?: "/"
+                TipIconButton(rootLabel, onClick = { if (base != path) vm.openFolder(base, focus = path) }) {
+                    Icon(volumeIcon(volume), contentDescription = rootLabel)
+                }
             }
             LazyRow(state = rowState, modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 itemsIndexed(crumbs) { i, (p, label) ->
@@ -724,7 +741,7 @@ private fun TopBar(
             }
             val fav = path in favourites
             // A device that is remembered by its serial number can have favourites (todo §11.4).
-            val canFav = !remote || MtpPaths.isRememberedPath(path)
+            val canFav = !recent && (!remote || MtpPaths.isRememberedPath(path))
             val favLabel = if (fav) "Remove favourite" else "Add favourite"
             val favIcon = if (fav) Icons.Rounded.Star else Icons.Rounded.StarBorder
             var menu by remember { mutableStateOf(false) }
@@ -744,8 +761,8 @@ private fun TopBar(
                     TipIconButton("More", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
-                        if (!remote) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
-                        Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
+                        if (!remote && !recent) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
+                        if (!recent) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                         if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(path) }
                         Item("Settings", Icons.Rounded.Settings) { vm.showOverlay(Overlay.SETTINGS) }
                         if (lecture != null) {
@@ -756,6 +773,8 @@ private fun TopBar(
                     // Opened from the menu item or `S`, in the menu's place.
                     SortMenu(sort)
                 }
+            } else if (recent) {
+                TipIconButton("Settings ( , )", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else if (!remote) {
                 Box {
                     TipIconButton("New (N)", onClick = { menu = true }) { Icon(Icons.Rounded.Add, contentDescription = "New") }
@@ -868,7 +887,7 @@ private fun TileSizeSlider(tileDp: Int, width: Dp = 112.dp, onChange: (Int) -> U
 
 /** Contextual bar of selection mode (README §4.6). */
 @Composable
-private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set<String>, manualOrder: Boolean, onResetOrder: () -> Unit) {
+private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean, favourites: Set<String>, manualOrder: Boolean, onResetOrder: () -> Unit) {
     val statusTop = topInset()
     if (browser.placing) {
         // *Place before…*: the next tap on a favourite decides.
@@ -933,6 +952,9 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, favourites: Set
                         DropdownMenuItem(text = { Text("Reset favourites order") }, onClick = { menu = false; browser.clearSelection(); onResetOrder() })
                     }
                     HorizontalDivider()
+                    // Recent files (todo §12.1): where the file really is.
+                    val single = browser.selectedEntries().singleOrNull()
+                    if (recent && single != null) DropdownMenuItem(text = { Text("Open folder") }, onClick = { menu = false; browser.openFolderOf(single) })
                     // Device folders (todo §9): no share, the files aren't on this phone.
                     if (!remote) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; browser.share(browser.selectedEntries()) })
                     DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })

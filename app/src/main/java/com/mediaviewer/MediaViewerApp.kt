@@ -11,6 +11,7 @@ import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
 import com.mediaviewer.data.CrashHandler
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.fs.RecentFiles
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.history.BookFolder
 import com.mediaviewer.data.history.HistoryStore
@@ -37,6 +38,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
         Thumbnails(meta, errors).also {
             it.remote = { entry -> mtp.thumbnail(entry) }
             it.remoteFolder = { path -> mtp.folderPreview(path) }
+            it.recentFolder = { path -> recentFiles.preview(path) }
             it.packageManager = packageManager
             it.contentResolver = contentResolver
         }
@@ -44,6 +46,9 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
 
     /** Cameras and phones over USB (todo §9). */
     val mtp by lazy { MtpDevices(this, appScope, settings) }
+
+    /** Recent files on the home screen (todo §12). */
+    val recentFiles by lazy { RecentFiles(this) { settings.settings.value } }
 
     /** Listening history (todo §3.4): user data, unlike [meta]. */
     val history by lazy { HistoryStore(this) }

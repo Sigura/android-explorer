@@ -91,6 +91,12 @@ data class AppSettings(
     val skipSilence: Boolean = false,
     /** The battery-optimisation hint has been shown once (todo §3.3). */
     val batteryHintShown: Boolean = false,
+    /** *Recent files* on the home screen (todo §12): on, how many days back, files per group. */
+    val recentFiles: Boolean = true,
+    val recentDays: Int = 30,
+    val recentPerGroup: Int = 500,
+    /** The source table (domain/RecentSources); empty = the default table. */
+    val recentRules: String = "",
 )
 
 /** README §7.2. The anchor is the key of the first visible item plus its pixel offset. */
@@ -186,6 +192,10 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         val skipMusicSec = intPreferencesKey("skip_music_sec")
         val skipSilence = booleanPreferencesKey("skip_silence")
         val batteryHint = booleanPreferencesKey("battery_hint_shown")
+        val recentFiles = booleanPreferencesKey("recent_files")
+        val recentDays = intPreferencesKey("recent_files_days")
+        val recentPerGroup = intPreferencesKey("recent_files_per_group")
+        val recentRules = stringPreferencesKey("recent_files_rules")
         val recent = stringPreferencesKey("recent")
         val session = stringPreferencesKey("session")
         val folderSorts = stringPreferencesKey("folder_sorts")
@@ -320,6 +330,10 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             skipMusicSec = (p[K.skipMusicSec] ?: d.skipMusicSec).coerceIn(5, 60),
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
             batteryHintShown = p[K.batteryHint] ?: false,
+            recentFiles = p[K.recentFiles] ?: d.recentFiles,
+            recentDays = (p[K.recentDays] ?: d.recentDays).coerceIn(1, 365),
+            recentPerGroup = (p[K.recentPerGroup] ?: d.recentPerGroup).coerceIn(10, MAX_RECENT_FILES),
+            recentRules = p[K.recentRules] ?: d.recentRules,
         )
     }
 
@@ -362,6 +376,10 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         p[K.skipMusicSec] = s.skipMusicSec
         p[K.skipSilence] = s.skipSilence
         p[K.batteryHint] = s.batteryHintShown
+        p[K.recentFiles] = s.recentFiles
+        p[K.recentDays] = s.recentDays
+        p[K.recentPerGroup] = s.recentPerGroup
+        p[K.recentRules] = s.recentRules
     }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
@@ -427,6 +445,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
 
     companion object {
         const val MAX_RECENT = 50
+        const val MAX_RECENT_FILES = 2000
 
         /** Folders whose own sort is kept; a few dozen bytes each. */
         const val MAX_FOLDER_SORTS = 2000
