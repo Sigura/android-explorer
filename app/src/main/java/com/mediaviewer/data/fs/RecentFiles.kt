@@ -79,7 +79,9 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
         val args = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "($a >= ? OR $m >= ?)")
             putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(cutoff, cutoff))
-            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "$a DESC")
+            // The same time as the file's (the later date), so the row limit cuts the oldest; that the
+            // provider takes a function here is todo §12 verify.
+            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "MAX($a, $m) DESC")
             putInt(ContentResolver.QUERY_ARG_LIMIT, MAX_ROWS)
         }
         val out = ArrayList<Row>()
