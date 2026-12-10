@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.viewModelScope
 import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.Sorting
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
@@ -55,6 +56,11 @@ class BrowserState(
      * new folders work (todo §9.8 items 1, 2).
      */
     val remote: Boolean get() = MtpPaths.isMtp(vm.listing.value?.path)
+
+    /** A recent files folder (todo §12.1): its source folders open but can't be selected; files offer *Open folder*. */
+    val inRecent: Boolean get() = RecentPaths.isRecent(vm.listing.value?.path)
+
+    private fun selectable(e: FileEntry) = !RecentPaths.isRecent(e.path)
 
     private var dragAnchor = -1
     private var clickAnchor = -1
@@ -121,6 +127,12 @@ class BrowserState(
         vm.openText(e, orElse = { openWith(e, chooser = false) })
     }
 
+    /** *Open folder*: the file's own folder, focused on it (todo §12.1). */
+    fun openFolderOf(e: FileEntry) {
+        clearSelection()
+        vm.openContainingFolder(e)
+    }
+
     /** `Shift` + Enter and "Play in slideshow": media never leave the app. */
     fun openInApp(e: FileEntry) {
         if (e.isMedia) vm.openSlideshow(e) else open(e)
@@ -171,7 +183,7 @@ class BrowserState(
         val idx = entries.indexOfFirst { it.path == e.path }
         when {
             shift && clickAnchor >= 0 && idx >= 0 -> {
-                selection = selection + (minOf(clickAnchor, idx)..maxOf(clickAnchor, idx)).map { entries[it].path }
+                selection = selection + (minOf(clickAnchor, idx)..maxOf(clickAnchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }
                 return
             }
             ctrl || shift -> toggle(e)
@@ -203,15 +215,16 @@ class BrowserState(
     }
 
     fun toggle(e: FileEntry) {
+        if (!selectable(e)) return
         selection = if (e.path in selection) selection - e.path else selection + e.path
     }
 
     fun selectAll() {
-        selection = entries.mapTo(HashSet()) { it.path }
+        selection = entries.filter(::selectable).mapTo(HashSet()) { it.path }
     }
 
     fun invert() {
-        selection = entries.mapNotNullTo(HashSet()) { if (it.path in selection) null else it.path }
+        selection = entries.mapNotNullTo(HashSet()) { if (it.path in selection || !selectable(it)) null else it.path }
     }
 
     fun clearSelection() {
@@ -266,7 +279,7 @@ class BrowserState(
             reorderTarget = entries[idx].takeIf { it.path != held.path && isFavourite(it) }?.path
             return
         }
-        val range = (minOf(dragAnchor, idx)..maxOf(dragAnchor, idx)).map { entries[it].path }
+        val range = (minOf(dragAnchor, idx)..maxOf(dragAnchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }
         selection = if (dragSelecting) dragBase + range else dragBase - range.toSet()
     }
 

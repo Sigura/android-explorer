@@ -38,6 +38,7 @@ import com.mediaviewer.data.tags.TrackExtrasLoader
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.DropRules
 import com.mediaviewer.domain.FolderSort
+import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.domain.SortSpec
 import com.mediaviewer.domain.Sorting
@@ -109,6 +110,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Cameras and phones over USB (todo §9), shown on the home screen. */
     val mtp = mv.mtp
+
+    /** Recent files, grouped by who made them (todo §12). */
+    val recentFiles = mv.recentFiles
     val devices: StateFlow<List<MtpDevices.Device>> = mtp.devices
 
     /** The open editor's state (todo §6), kept here so it survives the activity being recreated. */
@@ -198,7 +202,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     flowOf(null)
                 } else {
                     combine(
-                        settings.map { it.sort }, settingsStore.folderSorts.map { it[l.path] }, l.hasImages,
+                        settings.map { it.sort }, settingsStore.folderSorts.map { ownSort(l.path, it[l.path]) }, l.hasImages,
                         settings.map { it.favouriteFiles }.distinctUntilChanged(),
                         settingsStore.favouriteOrders.map { it[l.path].orEmpty() },
                     ) { global, own, images, favourites, manual ->
@@ -446,6 +450,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _screen.value = Screen.Root
     }
 
+    /** A recent files folder is newest first until the user picks another order for it. */
+    private fun ownSort(path: String, own: FolderSort?): FolderSort? =
+        own ?: if (RecentPaths.isRecent(path)) FolderSort(SortBy.DATE, descending = true) else null
+
     /** Off the main thread, with a short timeout so a slow USB drive can't block startup. */
     private suspend fun isAvailable(path: String): Boolean =
         abandonable(AVAILABILITY_TIMEOUT_MS) { File(path).let { it.isDirectory && it.canRead() } } == true
@@ -465,13 +473,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             current
         } else {
             // Until an image is listed, the folder is ordered as one without images.
-            val spec = Sorting.effective(settings.value.sort, settingsStore.folderSorts.value[path], hasImages = false)
+            val spec = Sorting.effective(settings.value.sort, ownSort(path, settingsStore.folderSorts.value[path]), hasImages = false)
                 .copy(favourites = settings.value.favouriteFiles, favouriteOrder = settingsStore.favouriteOrders.value[path].orEmpty())
             val remote = MtpPaths.isMtp(path)
+            val recent = RecentPaths.isRecent(path)
             FolderListing(
                 path, viewModelScope, Sorting.comparator(spec), settings.value.showHidden,
-                scanner = if (remote) mtp::scan else com.mediaviewer.data.fs.FolderScanner::scan,
-                watch = !remote,
+                scanner = when {
+                    remote -> mtp::scan
+                    recent -> { p, _ -> recentFiles.scan(p) }
+                    else -> com.mediaviewer.data.fs.FolderScanner::scan
+                },
+                watch = !remote && !recent,
                 live = if (remote) mtp.watch(path, settings.value.showHidden) else null,
                 onFailed = ::onListingFailed,
             )
@@ -485,7 +498,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _focusTarget.value = focus
         _screen.value = Screen.Folder(path)
         // Device paths are recent only when they stay valid after unplugging (todo §11.4).
-        if (!MtpPaths.isMtp(path) || MtpPaths.isRememberedPath(path)) touchRecent(path)
+        if (!RecentPaths.isRecent(path) && (!MtpPaths.isMtp(path) || MtpPaths.isRememberedPath(path))) touchRecent(path)
         if (showBusy) {
             setBusy("Reading folder…", onStop = { listing.stop() }) { listing.started.first { it } }
         }
@@ -522,6 +535,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             MtpPaths.parent(path)?.let { openFolder(it, focus = path) } ?: goRoot()
             return
         }
+        if (RecentPaths.isRecent(path)) {
+            RecentPaths.parent(path)?.let { openFolder(it, focus = path) } ?: goRoot()
+            return
+        }
         val vols = _volumes.value
         val isVolumeRoot = vols.any { it.path == path }
         val parent = File(path).parentFile
@@ -529,6 +546,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             goRoot()
         } else {
             openFolder(parent.path, focus = path)
+        }
+    }
+
+    /** *Open folder* in the recent files (todo §12.1): the file's own folder, focused on it. */
+    fun openContainingFolder(e: FileEntry) {
+        File(e.path).parent?.let { openFolder(it, focus = e.path) }
+    }
+
+    /** The newest recent files, for the home screen; null while turned off. Reads MediaStore. */
+    suspend fun loadRecentFiles(): com.mediaviewer.data.fs.RecentFiles.Result? {
+        if (!settings.value.recentFiles || !hasStoragePermission()) return null
+        return try {
+            withContext(Dispatchers.IO) { recentFiles.load() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errors.readError(RecentPaths.SCHEME, "Can't read recent files: ${e.message}", e)
+            null
         }
     }
 
@@ -1032,6 +1067,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Folder unreadable or removed (README §2.1, "Removed volume"). */
     private fun onListingFailed(path: String, reason: String) {
+        if (RecentPaths.isRecent(path)) return errors.readError(path, "Can't read recent files: $reason")
         if (MtpPaths.isMtp(path)) {
             if (mtp.isConnected(path)) errors.readError(path, "Can't read folder: $reason") else errors.notify("Device not responding — unplug it and plug it in again", path)
             return

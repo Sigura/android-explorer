@@ -101,13 +101,27 @@ class RecentSourcesTest {
         assertFalse(RecentSources.isHidden("/storage/emulated/0/DCIM/Camera/a.jpg"))
     }
 
-    @Test fun byGroupKeepsTheNewestPerGroup() {
-        data class F(val name: String, val group: Group, val time: Long)
-        val items = listOf(F("a", Group.MINE, 1), F("b", Group.APPS, 5), F("c", Group.MINE, 3), F("d", Group.MINE, 2))
-        val g = RecentSources.byGroup(items, { it.group }, { it.time }, limit = 2)
-        assertEquals(listOf("c", "d"), g.getValue(Group.MINE).map { it.name })
-        assertEquals(listOf("b"), g.getValue(Group.APPS).map { it.name })
+    @Test fun pickKeepsTheNewestPerGroupAndChecksOnlyWhatFits() {
+        data class F(val name: String, val group: Group)
+        val items = listOf(F("a", Group.MINE), F("gone", Group.MINE), F("b", Group.APPS), F("c", Group.MINE), F("d", Group.MINE), F("e", Group.APPS))
+        val checked = ArrayList<String>()
+        val g = RecentSources.pick(items.asSequence(), { it.group }, { checked += it.name; it.name != "gone" }, limit = 2)
+        assertEquals(listOf("a", "c"), g.getValue(Group.MINE).map { it.name })
+        assertEquals(listOf("b", "e"), g.getValue(Group.APPS).map { it.name })
+        // "d" came after Mine was full; the walk ended at "e", when both were.
+        assertEquals(listOf("a", "gone", "b", "c", "e"), checked)
+        assertEquals(mapOf(Group.APPS to listOf(F("b", Group.APPS))), RecentSources.pick(sequenceOf(F("b", Group.APPS)), { it.group }, { true }, 5))
         assertEquals(listOf("Camera", "Telegram", "Downloads"), RecentSources.sourcesInOrder(listOf("Camera", "Telegram", "Camera", "Downloads")) { it })
+    }
+
+    @Test fun age() {
+        val now = 10L * 24 * 3_600_000
+        assertEquals("just now", RecentSources.age(now, now - 59_000))
+        assertEquals("just now", RecentSources.age(now, now + 5_000))
+        assertEquals("5 min ago", RecentSources.age(now, now - 5 * 60_000))
+        assertEquals("3 h ago", RecentSources.age(now, now - 3 * 3_600_000 - 60_000))
+        assertEquals("yesterday", RecentSources.age(now, now - 30 * 3_600_000))
+        assertEquals("2 days ago", RecentSources.age(now, now - 48 * 3_600_000))
     }
 
     @Test fun paths() {

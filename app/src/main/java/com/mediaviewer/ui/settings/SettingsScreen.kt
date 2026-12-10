@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,11 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.settings.AppSettings
@@ -46,6 +50,7 @@ import com.mediaviewer.data.settings.ThemeMode
 import com.mediaviewer.data.settings.Transition
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.CropMode
+import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.Overlay
@@ -63,6 +68,10 @@ fun SettingsScreen(vm: AppViewModel) {
     fun up(t: (AppSettings) -> AppSettings) = vm.settingsStore.update(t)
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     var themeDialog by remember { mutableStateOf(false) }
+    var sourcesDialog by remember { mutableStateOf(false) }
+    if (sourcesDialog) {
+        RecentSourcesDialog(s.recentRules, onSave = { text -> up { it.copy(recentRules = text) } }, onDismiss = { sourcesDialog = false })
+    }
     if (themeDialog) {
         EditorThemeDialog(s.editorTheme, CodeFonts.family(s.codeFontBundled), onSelect = { id -> up { it.copy(editorTheme = id) } }, onDismiss = { themeDialog = false })
     }
@@ -185,6 +194,20 @@ fun SettingsScreen(vm: AppViewModel) {
         item {
             SliderRow("Recent folders", s.recentCount, 1..SettingsStore.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
         }
+        item {
+            SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
+        }
+        if (s.recentFiles) {
+            item { SliderRow("Recent files: days back", s.recentDays, 1..90, "${s.recentDays}") { v -> up { it.copy(recentDays = v) } } }
+            item {
+                SliderRow("Recent files: files per group", s.recentPerGroup, 50..SettingsStore.MAX_RECENT_FILES, "${s.recentPerGroup}", step = 50) { v ->
+                    up { it.copy(recentPerGroup = v) }
+                }
+            }
+            item {
+                ActionRow("Recent files: sources", if (s.recentRules.isEmpty()) "Default table: which app or folder counts as yours" else "Your own table") { sourcesDialog = true }
+            }
+        }
 
         item { Header("Appearance") }
         item {
@@ -305,4 +328,45 @@ fun ErrorLogScreen(vm: AppViewModel) {
             }
         }
     }
+}
+
+/**
+ * The source table of the recent files (todo §12.3) as text: one rule per line. Lines that don't
+ * parse are named and keep Save off. Saving the default table stores nothing, so it follows updates.
+ */
+@Composable
+private fun RecentSourcesDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(current.ifEmpty { RecentSources.DEFAULT_TABLE }) }
+    val errors = remember(text) { RecentSources.parse(text).errors }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Recent files: sources") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "package | pattern | source | mine or apps, or path | folder/ | source | mine or apps. " +
+                        "First match wins; * is one folder name or any package, and as the source the matched name.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    text, { text = it },
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                for (e in errors) Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = errors.isEmpty(), onClick = {
+                onSave(if (text.trim() == RecentSources.DEFAULT_TABLE.trim()) "" else text)
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { text = RecentSources.DEFAULT_TABLE }) { Text("Reset") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }

@@ -36,6 +36,7 @@ import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.tags.FileSource
 import com.mediaviewer.domain.Companions
 import com.mediaviewer.domain.CsvPreview
+import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
@@ -176,6 +177,9 @@ class Thumbnails(
     /** Collage candidates of a folder on an MTP device and its item count (todo §9.8 item 5). */
     @Volatile var remoteFolder: (suspend (String) -> Pair<List<FileEntry>, Int>)? = null
 
+    /** The same for the `recent://` folders (todo §12); not cached, since they change all the time. */
+    @Volatile var recentFolder: ((String) -> Pair<List<FileEntry>, Int>?)? = null
+
     /** Files whose content turned out not to be text: no preview, no retry this session. */
     private val notText: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -248,7 +252,9 @@ class Thumbnails(
         if (failed.containsKey(entry.path)) throw DecodeFailed(failed[entry.path] == true)
         active.update { it + 1 }
         try {
-            if (MtpPaths.isMtp(entry.path)) {
+            if (RecentPaths.isRecent(entry.path)) {
+                if (entry.isFolder) listedFolder(recentFolder?.invoke(entry.path), width, height)?.let { emit(it) }
+            } else if (MtpPaths.isMtp(entry.path)) {
                 // Device files: the thumbnail the device made; folders get a collage of those, other files keep their icon.
                 if (entry.isMedia) remoteStill(entry, width, height)?.let { emit(cachePut(entry.path, width, Thumb.Image(it))) }
                 else if (entry.isFolder) remoteFolder(entry.path, width, height)?.let { emit(cachePut(entry.path, width, it)) }
@@ -935,8 +941,11 @@ class Thumbnails(
     // ---------------------------------------------------------------- folders
 
     /** A device folder's collage from its files' device thumbnails; null (the icon) when none has one. */
-    private suspend fun remoteFolder(path: String, w: Int, h: Int): Thumb.Folder? {
-        val (candidates, count) = remoteFolder?.invoke(path) ?: return null
+    private suspend fun remoteFolder(path: String, w: Int, h: Int): Thumb.Folder? = listedFolder(remoteFolder?.invoke(path), w, h)
+
+    /** A collage from [listed] candidates and count; null (the icon) when none has a preview. */
+    private suspend fun listedFolder(listed: Pair<List<FileEntry>, Int>?, w: Int, h: Int): Thumb.Folder? {
+        val (candidates, count) = listed ?: return null
         if (candidates.isEmpty()) return null
         val t = Thumb.Folder(candidates, count, ConcurrentHashMap())
         return t.takeIf { loadFolderGroup(it, 0, w, h).isNotEmpty() }

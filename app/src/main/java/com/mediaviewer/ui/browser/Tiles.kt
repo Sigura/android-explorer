@@ -101,6 +101,7 @@ import com.mediaviewer.data.thumbs.Thumb
 import com.mediaviewer.data.thumbs.Thumbnails
 import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.ListenStatus
+import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SmartCrop
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
@@ -410,6 +411,9 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         fun Item(label: String, enabled: Boolean = true, action: () -> Unit) =
             DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { onDismiss(); action() })
         if (!many) Item("Open") { if (browser.selectionMode) browser.open(entry) else onOpen() }
+        // A source folder of the recent files (todo §12.1) is not a real folder: nothing else applies.
+        if (RecentPaths.isRecent(entry.path)) return@DropdownMenu
+        if (!many && browser.inRecent && !entry.isFolder) Item("Open folder") { browser.openFolderOf(entry) }
         // Other apps open only from the plain folder view (README §3.11).
         if (!many && !browser.selectionMode) {
             if (entry.type == MediaType.VIDEO && LocalTileConfig.current.longVideoMs > 0) {

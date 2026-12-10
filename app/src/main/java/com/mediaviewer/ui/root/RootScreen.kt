@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import com.mediaviewer.data.fs.RecentFiles
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.history.FolderHistory
 import com.mediaviewer.data.mtp.MtpDevices
@@ -62,6 +64,8 @@ import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.thumbs.Still
 import com.mediaviewer.data.thumbs.Thumb
 import com.mediaviewer.data.thumbs.Thumbnails
+import com.mediaviewer.domain.RecentPaths
+import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.AppViewModel
@@ -84,6 +88,10 @@ fun RootScreen(vm: AppViewModel) {
     val now by vm.bookPlayer.state.collectAsState()
     // Read again when a book starts, stops or changes file, so the row follows what was heard.
     val books by produceState(emptyList<FolderHistory>(), now?.folder, now?.index, now?.playing) { value = vm.continueListening() }
+    // Recent files (todo §12.1): read each time the home screen shows, and when the settings for it change.
+    val recentFiles by produceState<RecentFiles.Result?>(null, settings.recentFiles, settings.recentDays, settings.recentPerGroup, settings.recentRules, settings.showHidden) {
+        value = vm.loadRecentFiles()
+    }
     LaunchedEffect(Unit) {
         vm.refreshVolumes()
         vm.mtp.refresh()
@@ -131,6 +139,33 @@ fun RootScreen(vm: AppViewModel) {
         if (books.isNotEmpty()) {
             item { SectionTitle("Continue listening") }
             item { ContinueListeningRow(vm, books, now) }
+        }
+        val groups = recentFiles?.groups.orEmpty()
+        if (groups.isNotEmpty()) {
+            item { SectionTitle("Recent files") }
+            item {
+                val nowMs = System.currentTimeMillis()
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(groups.keys.sortedBy { it.ordinal }, key = { "r:" + it.name }) { g ->
+                        val items = groups.getValue(g)
+                        val path = RecentPaths.of(g)
+                        // A new result draws the collage again.
+                        key(recentFiles) {
+                            BigFolderTile(
+                                path = path,
+                                name = vm.recentFiles.titleOf(path),
+                                subtitle = "${items.size} files · ${RecentSources.age(nowMs, items.first().entry.mtime)}",
+                                onClick = { vm.openFolder(path) },
+                                onLongClick = null,
+                                onDrop = null,
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (recent.isNotEmpty()) {
             item { SectionTitle("Recent") }
@@ -256,7 +291,7 @@ private fun RootRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BigFolderTile(path: String, name: String, subtitle: String, onClick: () -> Unit, onLongClick: () -> Unit, onDrop: DropTarget?, dimmed: Boolean = false) {
+private fun BigFolderTile(path: String, name: String, subtitle: String, onClick: () -> Unit, onLongClick: (() -> Unit)?, onDrop: DropTarget?, dimmed: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     // The same cheap-first collage as folder tiles (README §4.1, §7.2).
     val thumbs = LocalThumbnails.current

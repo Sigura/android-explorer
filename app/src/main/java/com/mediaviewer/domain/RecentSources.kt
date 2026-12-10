@@ -143,11 +143,33 @@ object RecentSources {
     fun isHidden(path: String): Boolean = path.split('/').any { it.startsWith('.') && it != "." && it != ".." }
 
     /**
-     * Per group, the [limit] newest of [items] by [timeOf], newest first. Groups without items are
-     * left out.
+     * Per group, the first [limit] of [newestFirst] that [keep] accepts. [keep] (a file check) is
+     * asked only while the item's group still has room, and the walk stops once every group is
+     * full. Groups without items are left out.
      */
-    fun <T> byGroup(items: List<T>, groupOf: (T) -> Group, timeOf: (T) -> Long, limit: Int): Map<Group, List<T>> =
-        items.groupBy(groupOf).mapValues { (_, list) -> list.sortedByDescending(timeOf).take(limit) }
+    fun <T> pick(newestFirst: Sequence<T>, groupOf: (T) -> Group, keep: (T) -> Boolean, limit: Int): Map<Group, List<T>> {
+        val out = LinkedHashMap<Group, MutableList<T>>()
+        var full = 0
+        for (item in newestFirst) {
+            val list = out.getOrPut(groupOf(item)) { ArrayList() }
+            if (list.size >= limit || !keep(item)) continue
+            list += item
+            if (list.size == limit && ++full == Group.entries.size) break
+        }
+        return out.filterValues { it.isNotEmpty() }
+    }
+
+    /** How long ago [then] was, for the home screen cards: "just now", "5 min ago", "3 h ago", "2 days ago". */
+    fun age(now: Long, then: Long): String {
+        val min = (now - then).coerceAtLeast(0) / 60_000
+        return when {
+            min < 1 -> "just now"
+            min < 60 -> "$min min ago"
+            min < 24 * 60 -> "${min / 60} h ago"
+            min < 2 * 24 * 60 -> "yesterday"
+            else -> "${min / (24 * 60)} days ago"
+        }
+    }
 
     /** The sources of [newestFirst], each once, in the order of their newest item. */
     fun <T> sourcesInOrder(newestFirst: List<T>, sourceOf: (T) -> String): List<String> =
