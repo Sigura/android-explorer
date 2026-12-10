@@ -6,6 +6,10 @@
 
 Lists connected **Devices** (cameras and phones over USB, only while one is plugged in; §3.14), **Recent** folders (large tiles with previews; long press removes one; how many is a setting), **Favourites** (star a folder in its top bar; long press removes) and **Storage** volumes with free space. There is no back tile. Back exits after "Press again to exit".
 
+**Recent files** shows two cards under *Continue listening*: **Mine** (camera, screenshots, screen and voice recordings, downloads, files made in this app) and **From apps** (Telegram and other messengers, other apps, files from an unknown source), each with the number of files and the age of the newest. Only files added or changed in the last 30 days count, at most 500 per group (both are settings). A card opens like a folder: first one folder per source (*Camera*, *Screenshots*, *Telegram*…), then all the group's files, newest first. Thumbnails, selection, the slideshow, sorting and favourites work as anywhere. **Open folder** (in the selection ⋮ with one file selected, or the right-click menu) goes to the folder the file is really in. Nothing can be made, pasted or dropped there. Back goes from a source to its group and then home.
+
+Which group and source a file belongs to comes from a table under *Settings → Recent files: sources*: one rule per line, `package | <app package> | <source> | mine|apps` or `path | <folder>/ | <source> | mine|apps`, and the first matching line wins. A file written by an MCP server, for example, has no standard folder: add `path | Documents/mcp/ | MCP | apps` (with the folder yours writes to) above the other lines. *Reset* brings back the default table.
+
 Folders on a camera or phone that has a serial number are remembered like any other: they appear in *Recent* and can be starred, and show the device's name. While it is unplugged they are dimmed, and a tap says to plug it in. Plugged in again while the app is open, the device asks for access by itself (Android asks once per plug), and its folders open as before.
 
 On launch the app opens the first recent folder that is still available, at its saved scroll position. If the app was stopped during a slideshow, it goes straight back into it, with a 3 s *"Resumed slideshow — tap to go to folder"* message. This is configurable (§2.5).
@@ -227,6 +231,6 @@ Other apps are opened only from the folder view: never from the slideshow, and n
 Slideshow: interval, transition, invert swipe direction, random order, video muted by default, restore on launch (off / folder only / folder and slideshow).
 Folder view: automatic thumbnail size or a fixed size, image tile mode (smart / crop / fit) and smart-crop threshold (0–30 %), large-GIF threshold, long videos open externally (off / 1–30 min), text files without encoding (auto by device language / a fixed code page), default sort (for folders with images and without their own sort), descending, folders first, show hidden files, mouse clicks (auto / gallery / desktop), always show file names.
 Editor: open text files in the app, text size (10–28 sp), wrap lines, JetBrains Mono for code, colour theme, line numbers, tabs and trailing spaces.
-Home screen: number of recent folders shown (1–50).
+Home screen: number of recent folders shown (1–50); recent files on / off, days back (1–90), files per group (50–2000), the source table.
 Appearance: theme (system / light / dark / AMOLED black).
 Maintenance: clear thumbnail cache, error log, favourite folders.
