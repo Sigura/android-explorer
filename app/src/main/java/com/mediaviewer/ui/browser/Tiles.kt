@@ -419,6 +419,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         if (!many) Item("Open") { if (browser.selectionMode) browser.open(entry) else onOpen() }
         // A source folder of the recent files (todo §12.1) is not a real folder: only the one it stands for, if any.
         if (RecentPaths.isRecent(entry.path)) {
+            Item("Select its files") { browser.selectFilesOf(entry) }
             browser.realFolderOf(entry)?.let { real ->
                 Item("Open folder") { browser.openRealFolder(real) }
                 Item(if (browser.isFavouriteFolder(real)) "Remove from favourites" else "Add to favourites") { browser.toggleFavouriteFolder(real) }

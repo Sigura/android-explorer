@@ -179,13 +179,17 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
         return items.map { it.entry }.filter { it.isMedia }.take(PREVIEWS) to items.size
     }
 
+    /** The files of a source folder, from the last result. */
+    fun filesOf(path: String): List<String> {
+        val group = RecentPaths.groupOf(path) ?: return emptyList()
+        return last?.sources(group)?.firstOrNull { RecentPaths.of(group, it.first) == path }?.second.orEmpty().map { it.entry.path }
+    }
+
     /** The real folder a source folder (`recent://mine/Camera`) stands for, from the last result; null when there is none. */
     fun realFolder(path: String): String? {
         val r = last ?: return null
-        val group = RecentPaths.groupOf(path) ?: return null
         if (RecentPaths.sourceOf(path) == null) return null
-        val items = r.sources(group).firstOrNull { RecentPaths.of(group, it.first) == path }?.second ?: return null
-        return RecentSources.commonFolder(items.map { it.entry.path }, r.roots)
+        return RecentSources.commonFolder(filesOf(path), r.roots)
     }
 
     /** A package's app name when it is installed; other sources as they are. */
