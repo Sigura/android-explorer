@@ -136,6 +136,10 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
     var session: SlideshowSession? = null
         private set
 
+    /** The recent files folder open when the app stopped (todo §12): restored before *Recent*, which it never enters. */
+    var lastRecentFolder: String? = null
+        private set
+
     private val _folderSorts = MutableStateFlow<Map<String, FolderSort>>(emptyMap())
     /** Sort chosen in a folder's top bar, by folder path (README §2, "Folder view"); oldest dropped first. */
     val folderSorts: StateFlow<Map<String, FolderSort>> = _folderSorts.asStateFlow()
@@ -198,6 +202,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         val recentRules = stringPreferencesKey("recent_files_rules")
         val recent = stringPreferencesKey("recent")
         val session = stringPreferencesKey("session")
+        val lastRecentFolder = stringPreferencesKey("last_recent_files_folder")
         val folderSorts = stringPreferencesKey("folder_sorts")
         val favouriteOrders = stringPreferencesKey("favourite_orders")
     }
@@ -212,6 +217,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             _settings.value = read(p)
             _recent.value = p[K.recent]?.let(::parseRecent) ?: emptyList()
             session = p[K.session]?.let(::parseSession)
+            lastRecentFolder = p[K.lastRecentFolder]
             _folderSorts.value = p[K.folderSorts]?.let(::parseFolderSorts) ?: emptyMap()
             _favouriteOrders.value = p[K.favouriteOrders]?.let(::parseFavouriteOrders) ?: emptyMap()
         }
@@ -263,6 +269,12 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             next.forEach { (p, o) -> put(JSONObject().put("path", p).put("order", JSONArray(o))) }
         }.toString()
         write { it[K.favouriteOrders] = json }
+    }
+
+    fun saveLastRecentFolder(path: String?) {
+        if (path == lastRecentFolder) return
+        lastRecentFolder = path
+        write { if (path == null) it.remove(K.lastRecentFolder) else it[K.lastRecentFolder] = path }
     }
 
     fun saveSession(s: SlideshowSession?) {
