@@ -77,6 +77,7 @@ import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.middleEllipsis
 import com.mediaviewer.ui.common.volumeIcon
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
+import kotlinx.coroutines.delay
 
 /** README §4 "Root": connected devices, recent folders, favourites and storage volumes. No back tile. */
 @Composable
@@ -88,9 +89,13 @@ fun RootScreen(vm: AppViewModel) {
     val now by vm.bookPlayer.state.collectAsState()
     // Read again when a book starts, stops or changes file, so the row follows what was heard.
     val books by produceState(emptyList<FolderHistory>(), now?.folder, now?.index, now?.playing) { value = vm.continueListening() }
-    // Recent files (todo §12.1): read each time the home screen shows, and when the settings for it change.
+    // Recent files (todo §12.1): read each time the home screen shows, when the settings for it change and a moment after MediaStore does.
     val recentFiles by produceState<RecentFiles.Result?>(null, settings.recentFiles, settings.recentDays, settings.recentPerGroup, settings.recentRules, settings.showHidden) {
-        value = vm.loadRecentFiles()
+        value = vm.loadRecentFiles() ?: return@produceState
+        vm.recentFiles.changes().collect {
+            delay(RecentFiles.SETTLE_MS)
+            value = vm.loadRecentFiles()
+        }
     }
     LaunchedEffect(Unit) {
         vm.refreshVolumes()

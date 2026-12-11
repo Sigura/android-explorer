@@ -1,5 +1,7 @@
 package com.mediaviewer.domain
 
+import com.mediaviewer.domain.model.FileEntry
+
 /**
  * Who made a recent file (todo §12.3): rules in a table the user can edit, first match wins. A rule
  * is one line, `package | <pattern> | <source> | mine|apps` or `path | <pattern> | <source> | mine|apps`;
@@ -155,6 +157,13 @@ object RecentSources {
             }
         }
         return common.takeUnless { c -> c.isEmpty() || roots.any { r -> r.trimEnd('/').let { it == c || it.startsWith("$c/") } } }
+    }
+
+    /** What changed from [old] to [new] by path: entries new or different, and the paths gone. */
+    fun changes(old: List<FileEntry>, new: List<FileEntry>): Pair<List<FileEntry>, List<String>> {
+        val before = old.associateBy { it.path }
+        val after = new.mapTo(HashSet()) { it.path }
+        return new.filter { before[it.path] != it } to old.map { it.path }.filter { it !in after }
     }
 
     /** A file in or under a dot folder, or a dot file: left out, as in folder listings. */
