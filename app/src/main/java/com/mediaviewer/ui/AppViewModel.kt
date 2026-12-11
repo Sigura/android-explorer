@@ -492,7 +492,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> com.mediaviewer.data.fs.FolderScanner::scan
                 },
                 watch = !remote && !recent,
-                live = if (remote) mtp.watch(path, settings.value.showHidden) else null,
+                live = when {
+                    remote -> mtp.watch(path, settings.value.showHidden)
+                    recent -> recentFiles.watch(path)
+                    else -> null
+                },
                 onFailed = ::onListingFailed,
             )
                 .also {

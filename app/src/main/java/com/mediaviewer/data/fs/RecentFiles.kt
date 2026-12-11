@@ -2,9 +2,12 @@ package com.mediaviewer.data.fs
 
 import android.content.ContentResolver
 import android.content.Context
+import android.database.ContentObserver
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
 import com.mediaviewer.data.settings.AppSettings
@@ -15,7 +18,11 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.io.File
@@ -118,13 +125,48 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
             emit(FolderScanner.Event.Failed(e.message ?: e.javaClass.simpleName))
             return@flow
         }
-        if (source == null) {
+        emit(FolderScanner.Event.Batch(listingOf(path, group, result)))
+    }.flowOn(Dispatchers.IO)
+
+    private fun listingOf(path: String, group: Group, result: Result): List<FileEntry> =
+        if (RecentPaths.sourceOf(path) == null) {
             val folders = result.sources(group).map { (name, items) ->
                 FileEntry(RecentPaths.of(group, name), labelOf(name), MediaType.FOLDER, 0, items.first().entry.mtime)
             }
-            emit(FolderScanner.Event.Batch(folders + result.items(group).map { it.entry }))
+            folders + result.items(group).map { it.entry }
         } else {
-            emit(FolderScanner.Event.Batch(result.sources(group).firstOrNull { RecentPaths.of(group, it.first) == path }?.second.orEmpty().map { it.entry }))
+            result.sources(group).firstOrNull { RecentPaths.of(group, it.first) == path }?.second.orEmpty().map { it.entry }
+        }
+
+    /** Fires when files in MediaStore change; bursts are merged. */
+    fun changes(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+        }
+        context.contentResolver.registerContentObserver(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), true, observer)
+        awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+    }.conflate()
+
+    /** Live updates of an open `recent://` folder: MediaStore is read again a moment after its files change. */
+    fun watch(path: String): Flow<FolderListing.Change> = flow {
+        val group = RecentPaths.groupOf(path) ?: return@flow
+        var shown = last?.let { listingOf(path, group, it) }.orEmpty()
+        changes().collect {
+            delay(SETTLE_MS)
+            val now = try {
+                listingOf(path, group, load())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Recent files: query after a change failed", e)
+                return@collect
+            }
+            val (changed, removed) = RecentSources.changes(shown, now)
+            removed.forEach { emit(FolderListing.Change.Removed(it)) }
+            changed.forEach { emit(FolderListing.Change.Added(it)) }
+            shown = now
         }
     }.flowOn(Dispatchers.IO)
 
@@ -166,6 +208,8 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
     companion object {
         private const val MAX_ROWS = 20_000
         private const val PREVIEWS = 16
+        /** MediaStore changes come in bursts while a file is written. */
+        const val SETTLE_MS = 1000L
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
 }

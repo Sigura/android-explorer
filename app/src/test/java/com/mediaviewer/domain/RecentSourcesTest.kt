@@ -2,6 +2,8 @@ package com.mediaviewer.domain
 
 import com.mediaviewer.domain.RecentSources.Group
 import com.mediaviewer.domain.RecentSources.Source
+import com.mediaviewer.domain.model.FileEntry
+import com.mediaviewer.domain.model.MediaType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -107,6 +109,13 @@ class RecentSourcesTest {
         assertNull(RecentSources.commonFolder(listOf("$cam/a.jpg", "/storage/1234-ABCD/DCIM/b.jpg"), roots))
         assertNull(RecentSources.commonFolder(listOf("/storage/1234-ABCD/c.jpg"), roots))
         assertNull(RecentSources.commonFolder(emptyList(), roots))
+    }
+
+    @Test fun changes() {
+        fun e(name: String, mtime: Long = 1) = FileEntry("/s/$name", name, MediaType.IMAGE, 1, mtime)
+        val (changed, removed) = RecentSources.changes(listOf(e("a"), e("b"), e("c")), listOf(e("d"), e("a"), e("c", 2)))
+        assertEquals(listOf(e("d"), e("c", 2)), changed)
+        assertEquals(listOf("/s/b"), removed)
     }
 
     @Test fun hiddenPaths() {
