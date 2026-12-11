@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 class RecentFiles(private val context: Context, private val settings: () -> AppSettings) {
     data class Item(val entry: FileEntry, val source: String)
 
-    class Result(val groups: Map<Group, List<Item>>) {
+    class Result(val groups: Map<Group, List<Item>>, val roots: List<String>) {
         fun items(group: Group): List<Item> = groups[group].orEmpty()
 
         /** The group's sources, in the order of their newest file, with their files. */
@@ -58,7 +58,7 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
             .filter { s.showHidden || !RecentSources.isHidden(it.path) }
             .map { it to RecentSources.classify(RecentSources.relativeFolder(it.path, roots), it.owner, rules) }
         val picked = RecentSources.pick(classified, { it.second.group }, { File(it.first.path).isFile }, s.recentPerGroup)
-        return Result(picked.mapValues { (_, list) -> list.map { (row, src) -> Item(entryOf(row), src.name) } }).also { last = it }
+        return Result(picked.mapValues { (_, list) -> list.map { (row, src) -> Item(entryOf(row), src.name) } }, roots).also { last = it }
     }
 
     private fun entryOf(r: Row): FileEntry {
@@ -135,6 +135,15 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
         val items = if (RecentPaths.sourceOf(path) == null) r.items(group)
         else r.sources(group).firstOrNull { RecentPaths.of(group, it.first) == path }?.second.orEmpty()
         return items.map { it.entry }.filter { it.isMedia }.take(PREVIEWS) to items.size
+    }
+
+    /** The real folder a source folder (`recent://mine/Camera`) stands for, from the last result; null when there is none. */
+    fun realFolder(path: String): String? {
+        val r = last ?: return null
+        val group = RecentPaths.groupOf(path) ?: return null
+        if (RecentPaths.sourceOf(path) == null) return null
+        val items = r.sources(group).firstOrNull { RecentPaths.of(group, it.first) == path }?.second ?: return null
+        return RecentSources.commonFolder(items.map { it.entry.path }, r.roots)
     }
 
     /** A package's app name when it is installed; other sources as they are. */

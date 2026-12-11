@@ -411,8 +411,14 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         fun Item(label: String, enabled: Boolean = true, action: () -> Unit) =
             DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { onDismiss(); action() })
         if (!many) Item("Open") { if (browser.selectionMode) browser.open(entry) else onOpen() }
-        // A source folder of the recent files (todo §12.1) is not a real folder: nothing else applies.
-        if (RecentPaths.isRecent(entry.path)) return@DropdownMenu
+        // A source folder of the recent files (todo §12.1) is not a real folder: only the one it stands for, if any.
+        if (RecentPaths.isRecent(entry.path)) {
+            browser.realFolderOf(entry)?.let { real ->
+                Item("Open folder") { browser.openRealFolder(real) }
+                Item(if (browser.isFavouriteFolder(real)) "Remove from favourites" else "Add to favourites") { browser.toggleFavouriteFolder(real) }
+            }
+            return@DropdownMenu
+        }
         if (!many && browser.inRecent && !entry.isFolder) Item("Open folder") { browser.openFolderOf(entry) }
         // Other apps open only from the plain folder view (README §3.11).
         if (!many && !browser.selectionMode) {

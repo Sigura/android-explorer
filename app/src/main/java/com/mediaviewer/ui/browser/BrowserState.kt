@@ -247,6 +247,18 @@ class BrowserState(
     fun favouriteCandidates(list: List<FileEntry>): List<String> =
         list.filter { !it.isFolder && (!remote || MtpPaths.isRememberedPath(it.path)) }.map { it.path }
 
+    /** The real folder a recent source folder [e] stands for (todo §12.1); null for other entries or when there is none. */
+    fun realFolderOf(e: FileEntry): String? = if (RecentPaths.isRecent(e.path)) vm.recentFiles.realFolder(e.path) else null
+
+    fun isFavouriteFolder(path: String) = path in vm.settings.value.favourites
+
+    fun toggleFavouriteFolder(path: String) = vm.toggleFavourite(path)
+
+    fun openRealFolder(path: String) {
+        clearSelection()
+        vm.openFolder(path)
+    }
+
     fun toggleFavourites(list: List<FileEntry>) {
         clearSelection()
         vm.toggleFavouriteFiles(favouriteCandidates(list))

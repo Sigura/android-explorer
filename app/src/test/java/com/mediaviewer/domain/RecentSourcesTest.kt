@@ -95,6 +95,20 @@ class RecentSourcesTest {
         assertEquals("storage/emulated/01/", RecentSources.relativeFolder("/storage/emulated/01/e.txt", roots))
     }
 
+    @Test fun commonFolder() {
+        val roots = listOf("/storage/emulated/0", "/storage/1234-ABCD/")
+        val cam = "/storage/emulated/0/DCIM/Camera"
+        assertEquals(cam, RecentSources.commonFolder(listOf("$cam/a.jpg", "$cam/b.mp4"), roots))
+        val tg = "/storage/emulated/0/Android/media/org.telegram.messenger/Telegram"
+        assertEquals(tg, RecentSources.commonFolder(listOf("$tg/Telegram Images/a.jpg", "$tg/Telegram Video/b.mp4"), roots))
+        // A folder whose name starts like another is not their common folder.
+        assertEquals("/storage/emulated/0/DCIM", RecentSources.commonFolder(listOf("$cam/a.jpg", "${cam}2/b.jpg"), roots))
+        assertNull(RecentSources.commonFolder(listOf("/storage/emulated/0/a.jpg", "$cam/b.jpg"), roots))
+        assertNull(RecentSources.commonFolder(listOf("$cam/a.jpg", "/storage/1234-ABCD/DCIM/b.jpg"), roots))
+        assertNull(RecentSources.commonFolder(listOf("/storage/1234-ABCD/c.jpg"), roots))
+        assertNull(RecentSources.commonFolder(emptyList(), roots))
+    }
+
     @Test fun hiddenPaths() {
         assertTrue(RecentSources.isHidden("/storage/emulated/0/.thumbnails/a.jpg"))
         assertTrue(RecentSources.isHidden("/storage/emulated/0/DCIM/.pending-1-a.jpg"))
