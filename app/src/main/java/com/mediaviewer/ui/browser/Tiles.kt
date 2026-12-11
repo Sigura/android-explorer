@@ -283,7 +283,13 @@ fun TileFrame(
                     if (currentEntry != null) menuAt = p
                 },
                 onDragOut = { currentEntry?.let { startFileDrag(view, browser.targets(it)) } },
-                onLongPress = { currentEntry?.let { browser.pressSelect(it, desktop) } },
+                onLongPress = {
+                    currentEntry?.let { e ->
+                        // Recent source folders can't be selected: a long press opens their menu, as a right-click does.
+                        if (RecentPaths.isRecent(e.path)) coords?.size?.let { menuAt = Offset(it.width / 2f, it.height / 2f) }
+                        else browser.pressSelect(e, desktop)
+                    }
+                },
             )
             .onFocusChanged {
                 input.focused = it.isFocused
