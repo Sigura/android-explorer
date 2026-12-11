@@ -374,6 +374,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Listening positions of [folder]'s files, for the slideshow (todo §3.6). */
     suspend fun listenPositions(folder: String): Map<String, FileHistory> = withContext(Dispatchers.IO) { mv.history.files(folder) }
 
+    /** The listening positions of [paths], read from each one's folder. */
+    suspend fun listenPositionsOf(paths: List<String>): Map<String, FileHistory> = withContext(Dispatchers.IO) {
+        val wanted = paths.toHashSet()
+        paths.mapNotNullTo(HashSet()) { File(it).parent }.flatMap { mv.history.files(it).entries }
+            .filter { it.key in wanted }.associate { it.key to it.value }
+    }
+
     /** A video's listening position, or 0: the external player starts there (todo §3.6). */
     suspend fun listenPosition(path: String): Long = withContext(Dispatchers.IO) { mv.history.file(path)?.takeIf { !it.finished }?.positionMs ?: 0L }
 
