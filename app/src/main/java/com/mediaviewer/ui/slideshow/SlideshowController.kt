@@ -22,6 +22,7 @@ import com.mediaviewer.domain.SlideOrder
 import com.mediaviewer.domain.SlideTimer
 import com.mediaviewer.domain.SlideTiming
 import com.mediaviewer.domain.Sorting
+import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.AppViewModel
@@ -137,7 +138,12 @@ class SlideshowController(
 
     init {
         scope.launch {
-            listened = vm.listenPositions(listing.path)
+            // A recent files folder (todo §12) holds files of many folders: their positions are kept by their own folders.
+            listened = if (RecentPaths.isRecent(listing.path)) {
+                vm.listenPositionsOf(listing.snapshot().filter { it.type == MediaType.VIDEO }.map { it.path })
+            } else {
+                vm.listenPositions(listing.path)
+            }
             // A device folder (todo §11.4) is already listed; its files have no local path.
             val e = if (onDevice) listing.snapshot().firstOrNull { it.path == startPath }
             else withContext(Dispatchers.IO) { FolderScanner.entryFor(File(startPath), true) }

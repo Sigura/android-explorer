@@ -416,7 +416,7 @@ README §1, §2, §3.9, §3.13, §3.14 and the new §3.16; §1a, §3.7 and §8 s
 Built as planned (the plan is in the git history of this file), with two changes. A source folder reuses the group's last result instead of querying again. The cards sit between *Continue listening* and *Recent*.
 
 **Still open:**
-- Audio opened from a recent folder plays as a book of the file's own folder (`BookFolder` queues the real parent), and the folder's *Listen* button is not offered there. Lecture positions in the slideshow are looked up by the virtual folder (`SlideshowController` → `listenPositions(listing.path)`), so a half-watched lecture starts from the beginning there.
+- Audio opened from a recent folder plays as a book of the file's own folder (`BookFolder` queues the real parent), and the folder's *Listen* button is not offered there.
 - On phones, *Open folder* is in the selection ⋮ only. The tile menu that also has it opens with a right-click.
 
 **Checked on a Galaxy Z Fold 7 (2026-12-10):** the cards and their folders work, so the provider accepts `MAX(date_added, date_modified)` as the sort order (a refusal fails the query). The owner packages were not looked at.
