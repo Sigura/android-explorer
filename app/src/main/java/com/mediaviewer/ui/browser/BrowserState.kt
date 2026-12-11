@@ -223,6 +223,12 @@ class BrowserState(
         selection = entries.filter(::selectable).mapTo(HashSet()) { it.path }
     }
 
+    /** In a recent group, the listed files of the source folder [e] join the selection. */
+    fun selectFilesOf(e: FileEntry) {
+        val files = vm.recentFiles.filesOf(e.path).toHashSet()
+        selection = selection + entries.filter { it.path in files }.map { it.path }
+    }
+
     fun invert() {
         selection = entries.mapNotNullTo(HashSet()) { if (it.path in selection || !selectable(it)) null else it.path }
     }
