@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
@@ -201,6 +202,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val remote = MtpPaths.isMtp(listing.path)
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
+    val realFolder = remember(listing.path, entries) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
     val sort by vm.folderSort.collectAsState()
     val nowPlaying by vm.bookPlayer.state.collectAsState()
     val playingPath = nowPlaying?.path?.takeIf { nowPlaying?.folder == listing.path }
@@ -515,7 +517,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     vm, listing.path,
                     if (remote) devices.firstNotNullOfOrNull { d -> d.storages.firstOrNull { it.path == MtpPaths.rootOf(listing.path) } }
                     else Volumes.rootOf(listing.path, volumes),
-                    settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent,
+                    settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent, realFolder = realFolder,
                     play = if (canPlay) ({ vm.playFolder(listing.path, entries, bookKind) }) else null,
                     playAndShow = if (canPlay && bookKind != null) ({ vm.playFolder(listing.path, entries, bookKind, showPlayer = true) }) else null,
                     playLabel = if (bookKind != null) "Listen" else "Slideshow",
@@ -648,8 +650,10 @@ private fun TopBar(
     compact: Boolean,
     /** A folder on an MTP device (todo §9): no new files, no favourite. */
     remote: Boolean,
-    /** A recent files folder (todo §12.1): no new files or folders, no favourite; its own crumbs. */
+    /** A recent files folder (todo §12.1): no new files or folders; its own crumbs. */
     recent: Boolean,
+    /** The real folder a recent source folder stands for: *Open folder* and its favourite star. */
+    realFolder: String?,
     /** Folder Play button (todo §3.7); null hides it. */
     play: (() -> Unit)?,
     /** Long press on the Listen button: play and open the player screen (todo §4.1). */
@@ -739,9 +743,10 @@ private fun TopBar(
                     Icon(if (playLabel == "Listen") Icons.Rounded.Headphones else Icons.Rounded.PlayArrow, contentDescription = playLabel)
                 }
             }
-            val fav = path in favourites
+            val favPath = realFolder ?: path
+            val fav = favPath in favourites
             // A device that is remembered by its serial number can have favourites (todo §11.4).
-            val canFav = !recent && (!remote || MtpPaths.isRememberedPath(path))
+            val canFav = if (recent) realFolder != null else !remote || MtpPaths.isRememberedPath(path)
             val favLabel = if (fav) "Remove favourite" else "Add favourite"
             val favIcon = if (fav) Icons.Rounded.Star else Icons.Rounded.StarBorder
             var menu by remember { mutableStateOf(false) }
@@ -763,7 +768,8 @@ private fun TopBar(
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
                         if (!remote && !recent) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
                         if (!recent) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
-                        if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(path) }
+                        if (realFolder != null) Item("Open folder", Icons.Rounded.FolderOpen) { vm.openFolder(realFolder) }
+                        if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(favPath) }
                         Item("Settings", Icons.Rounded.Settings) { vm.showOverlay(Overlay.SETTINGS) }
                         if (lecture != null) {
                             HorizontalDivider()
@@ -774,6 +780,10 @@ private fun TopBar(
                     SortMenu(sort)
                 }
             } else if (recent) {
+                if (realFolder != null) {
+                    TipIconButton("Open folder", onClick = { vm.openFolder(realFolder) }) { Icon(Icons.Rounded.FolderOpen, contentDescription = "Open folder") }
+                    TipIconButton(favLabel, onClick = { vm.toggleFavourite(favPath) }) { Icon(favIcon, contentDescription = favLabel) }
+                }
                 TipIconButton("Settings ( , )", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else if (!remote) {
                 Box {

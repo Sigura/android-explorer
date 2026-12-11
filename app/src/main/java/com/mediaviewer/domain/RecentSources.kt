@@ -139,6 +139,24 @@ object RecentSources {
         return if (rest.isEmpty()) "" else "$rest/"
     }
 
+    /**
+     * The deepest folder that holds all [files], `/storage/emulated/0/DCIM/Camera` for a camera
+     * source: the real folder a source folder stands for. Null when it would be a volume root (of
+     * [roots]), above one, or the file-system root, e.g. files on two volumes.
+     */
+    fun commonFolder(files: List<String>, roots: List<String>): String? {
+        if (files.isEmpty()) return null
+        var common = files[0].substringBeforeLast('/', "")
+        for (f in files) {
+            val parent = f.substringBeforeLast('/', "")
+            while (parent != common && !parent.startsWith("$common/")) {
+                if (common.isEmpty()) return null
+                common = common.substringBeforeLast('/', "")
+            }
+        }
+        return common.takeUnless { c -> c.isEmpty() || roots.any { r -> r.trimEnd('/').let { it == c || it.startsWith("$c/") } } }
+    }
+
     /** A file in or under a dot folder, or a dot file: left out, as in folder listings. */
     fun isHidden(path: String): Boolean = path.split('/').any { it.startsWith('.') && it != "." && it != ".." }
 
