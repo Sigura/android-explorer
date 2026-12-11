@@ -672,9 +672,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** New text file in the current folder (todo §6.1); [onError] gets the reason it failed. */
-    fun createFile(name: String, onError: (String) -> Unit) {
-        val folder = _listing.value?.path ?: return
+    /** New text file in [into], the current folder by default (todo §6.1); [onError] gets the reason it failed. */
+    fun createFile(name: String, onError: (String) -> Unit, into: String? = null) {
+        val folder = into ?: _listing.value?.path ?: return
         val file = File(folder, name)
         viewModelScope.launch {
             when (val r = abandonable(TEXT_IO_TIMEOUT_MS) { TextFile.create(file) ?: TextFile.newDoc(file) }) {
@@ -685,9 +685,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** New folder in the current folder, then opens it (todo §6.1). */
-    fun createFolder(name: String, onError: (String) -> Unit) {
-        val folder = _listing.value?.path ?: return
+    /** New folder in [into], the current folder by default, then opens it (todo §6.1). */
+    fun createFolder(name: String, onError: (String) -> Unit, into: String? = null) {
+        val folder = into ?: _listing.value?.path ?: return
         if (MtpPaths.isMtp(folder)) {
             viewModelScope.launch {
                 try {

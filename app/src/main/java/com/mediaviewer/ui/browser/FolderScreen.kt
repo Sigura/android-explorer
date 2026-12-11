@@ -204,6 +204,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val inRecent = RecentPaths.isRecent(listing.path)
     val realFolder = remember(listing.path, entries) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
     // Books play from their own folder: a recent source folder listens when all its files are right in its real folder.
+    // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
+    val makeIn = if (inRecent) realFolder else listing.path
     val bookFolder = if (!inRecent) listing.path else remember(realFolder, entries) { realFolder?.takeIf { r -> entries.all { File(it.path).parent == r } } }
     val sort by vm.folderSort.collectAsState()
     val nowPlaying by vm.bookPlayer.state.collectAsState()
@@ -255,7 +257,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     newItem?.let { kind ->
         NewItemDialog(
             kind, entries,
-            onCreate = { name, onError -> if (kind == NewItem.FILE) vm.createFile(name, onError) else vm.createFolder(name, onError) },
+            onCreate = { name, onError -> makeIn?.let { if (kind == NewItem.FILE) vm.createFile(name, onError, it) else vm.createFolder(name, onError, it) } },
             onDismiss = { newItem = null },
         )
     }
@@ -398,7 +400,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.Minus || ev.key == Key.NumPadSubtract -> zoom(-1).let { true }
                     ev.key == Key.Backspace || (ev.isAltPressed && ev.key == Key.DirectionLeft) -> vm.goUp().let { true }
                     ev.key == Key.Comma -> vm.showOverlay(Overlay.SETTINGS).let { true }
-                    ev.key == Key.N && !ev.isCtrlPressed && !browser.selectionMode && !inRecent && (!remote || ev.isShiftPressed) -> {
+                    ev.key == Key.N && !ev.isCtrlPressed && !browser.selectionMode && makeIn != null && (!remote || ev.isShiftPressed) -> {
                         newItem = if (ev.isShiftPressed) NewItem.FOLDER else NewItem.FILE
                         true
                     }
@@ -413,7 +415,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
                     ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
                     ev.isCtrlPressed && ev.key == Key.C && !remote -> copyFiles(ctx, browser.keyTargets()).let { true }
-                    ev.isCtrlPressed && ev.key == Key.V && !remote && !inRecent && !browser.selectionMode -> vm.pasteInto(listing.path).let { true }
+                    ev.isCtrlPressed && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
                     ev.key == Key.PageUp -> focusBy(-1).let { true }
@@ -456,8 +458,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
         // Drop files from other apps into this folder (todo §10.5); MTP folders are read-only.
         var dropHover by remember { mutableStateOf(false) }
-        val drop = remember(listing.path) {
-            FileDrop(ctx as? Activity, onHover = { dropHover = it }) { uris, shift, release -> vm.importDropped(uris, listing.path, shift, release) }
+        val drop = remember(listing.path, makeIn) {
+            FileDrop(ctx as? Activity, onHover = { dropHover = it }) { uris, shift, release -> vm.importDropped(uris, makeIn ?: listing.path, shift, release) }
         }
         CompositionLocalProvider(LocalTileConfig provides cfg) {
             LazyVerticalGrid(
@@ -472,7 +474,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     .onFocusChanged { gridHasFocus = it.hasFocus }
                     .nestedScroll(hideOnScroll)
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
-                    .dragAndDropTarget(shouldStartDragAndDrop = { !remote && !inRecent && FileDrop.accepts(it) }, target = drop)
+                    .dragAndDropTarget(shouldStartDragAndDrop = { !remote && makeIn != null && FileDrop.accepts(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
                 item(key = BACK_KEY, contentType = "back") {
@@ -483,7 +485,9 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         e, browser, gate, requestFocus = e.path == focusTarget, playing = e.path == playingPath,
                         listen = if (e.type == MediaType.FOLDER) listenStatus(e.path, nowPlaying, books) else null,
                         // Files dragged from other apps onto a folder tile go into that folder (todo §10.10).
-                        onDropInto = if (e.type == MediaType.FOLDER && !remote && !inRecent) { uris, shift, release -> vm.importDropped(uris, e.path, shift, release) } else null,
+                        onDropInto = (if (inRecent) browser.realFolderOf(e) else e.path)?.takeIf { e.type == MediaType.FOLDER && !remote }?.let { dir ->
+                            { uris, shift, release -> vm.importDropped(uris, dir, shift, release) }
+                        },
                         onPlay = if (e.type == MediaType.FOLDER && !remote && !inRecent) { show ->
                             // The book playing: ▶ pauses and plays it (a long press shows the player); any other starts or continues.
                             when {
@@ -651,9 +655,9 @@ private fun TopBar(
     compact: Boolean,
     /** A folder on an MTP device (todo §9): no new files, no favourite. */
     remote: Boolean,
-    /** A recent files folder (todo §12.1): no new files or folders; its own crumbs. */
+    /** A recent files folder (todo §12.1): its own crumbs; new files and folders only in a source folder's real folder. */
     recent: Boolean,
-    /** The real folder a recent source folder stands for: *Open folder* and its favourite star. */
+    /** The real folder a recent source folder stands for: *Open folder*, its favourite star and new items there. */
     realFolder: String?,
     /** Folder Play button (todo §3.7); null hides it. */
     play: (() -> Unit)?,
@@ -767,8 +771,8 @@ private fun TopBar(
                     TipIconButton("More", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
-                        if (!remote && !recent) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
-                        if (!recent) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
+                        if (!remote && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
+                        if (!recent || realFolder != null) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                         if (realFolder != null) Item("Open folder", Icons.Rounded.FolderOpen) { vm.openFolder(realFolder) }
                         if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(favPath) }
                         Item("Settings", Icons.Rounded.Settings) { vm.showOverlay(Overlay.SETTINGS) }
@@ -780,13 +784,12 @@ private fun TopBar(
                     // Opened from the menu item or `S`, in the menu's place.
                     SortMenu(sort)
                 }
-            } else if (recent) {
-                if (realFolder != null) {
-                    TipIconButton("Open folder", onClick = { vm.openFolder(realFolder) }) { Icon(Icons.Rounded.FolderOpen, contentDescription = "Open folder") }
-                    TipIconButton(favLabel, onClick = { vm.toggleFavourite(favPath) }) { Icon(favIcon, contentDescription = favLabel) }
-                }
+            } else if (recent && realFolder == null) {
                 TipIconButton("Settings ( , )", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else if (!remote) {
+                if (realFolder != null) {
+                    TipIconButton("Open folder", onClick = { vm.openFolder(realFolder) }) { Icon(Icons.Rounded.FolderOpen, contentDescription = "Open folder") }
+                }
                 Box {
                     TipIconButton("New (N)", onClick = { menu = true }) { Icon(Icons.Rounded.Add, contentDescription = "New") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -794,7 +797,7 @@ private fun TopBar(
                         Item("New folder (Shift+N)", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                     }
                 }
-                TipIconButton(favLabel, onClick = { vm.toggleFavourite(path) }) { Icon(favIcon, contentDescription = favLabel) }
+                TipIconButton(favLabel, onClick = { vm.toggleFavourite(favPath) }) { Icon(favIcon, contentDescription = favLabel) }
                 if (lecture != null) {
                     var lectureMenu by remember { mutableStateOf(false) }
                     Box {
