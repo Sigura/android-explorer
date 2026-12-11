@@ -447,6 +447,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         // README §7.2: the first recent folder that is still available.
         if (s.restore != RestoreMode.OFF) {
+            settingsStore.lastRecentFolder?.takeIf { s.recentFiles && hasStoragePermission() }?.let {
+                openFolder(it, showBusy = false)
+                return
+            }
             for (r in settingsStore.recent.value) {
                 if (!MtpPaths.isMtp(r.path) && isAvailable(r.path)) {
                     openFolder(r.path, focus = r.lastViewed, showBusy = false)
@@ -510,6 +514,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _screen.value = Screen.Folder(path)
         // Device paths are recent only when they stay valid after unplugging (todo §11.4).
         if (!RecentPaths.isRecent(path) && (!MtpPaths.isMtp(path) || MtpPaths.isRememberedPath(path))) touchRecent(path)
+        settingsStore.saveLastRecentFolder(path.takeIf { RecentPaths.isRecent(it) })
         if (showBusy) {
             setBusy("Reading folder…", onStop = { listing.stop() }) { listing.started.first { it } }
         }
