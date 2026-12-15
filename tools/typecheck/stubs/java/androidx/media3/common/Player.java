@@ -49,6 +49,7 @@ public interface Player {
     default void onVolumeChanged(float volume) {}
     default void onVideoSizeChanged(VideoSize videoSize) {}
     default void onRenderedFirstFrame() {}
+    default void onTracksChanged(Tracks tracks) {}
   }
 
   void addListener(Listener listener);
@@ -118,5 +119,6 @@ public interface Player {
   void setVideoTextureView(@Nullable TextureView textureView);
   void clearVideoTextureView(@Nullable TextureView textureView);
   VideoSize getVideoSize();
+  Tracks getCurrentTracks();
   boolean isCommandAvailable(int command);
 }
