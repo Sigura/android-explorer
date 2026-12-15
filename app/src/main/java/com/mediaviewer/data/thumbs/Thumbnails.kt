@@ -138,8 +138,8 @@ class Thumbnails(
     private val meta: MetaStore,
     private val errors: ErrorReporter,
 ) {
-    /** A thumbnail and the tile width it was decoded for. */
-    private class Cached(val thumb: Thumb, val width: Int)
+    /** A thumbnail, the tile width it was decoded for, and the file's size and mtime then. */
+    private class Cached(val thumb: Thumb, val width: Int, val size: Long, val mtime: Long)
 
     private val cache = LruCache<String, Cached>(MIN_CACHE)
     private val failed = ConcurrentHashMap<String, Boolean>() // path -> timed out
@@ -199,6 +199,9 @@ class Thumbnails(
      * [firstOnly], or a large GIF that the user hasn't asked to animate yet ([full]).
      */
     fun usable(entry: FileEntry, width: Int, full: Boolean, firstOnly: Boolean): Thumb? {
+        // A file changed in place by another app (same path): decode the new content. Not folders:
+        // the home screen asks for their collages without a size or mtime.
+        if (!entry.isFolder) cache.get(entry.path)?.takeIf { it.size != entry.size || it.mtime != entry.mtime }?.let { forget(entry.path) }
         val hit = cached(entry.path, width) ?: return null
         if (hit is Thumb.Text) return hit.takeIf { it.textPx == textPx && (it.mono == null || it.mono === monoTypeface) }
         if (hit !is Thumb.Strip || hit.complete || firstOnly) return hit
@@ -256,16 +259,16 @@ class Thumbnails(
                 if (entry.isFolder) listedFolder(recentFolder?.invoke(entry.path), width, height)?.let { emit(it) }
             } else if (MtpPaths.isMtp(entry.path)) {
                 // Device files: the thumbnail the device made; folders get a collage of those, other files keep their icon.
-                if (entry.isMedia) remoteStill(entry, width, height)?.let { emit(cachePut(entry.path, width, Thumb.Image(it))) }
-                else if (entry.isFolder) remoteFolder(entry.path, width, height)?.let { emit(cachePut(entry.path, width, it)) }
+                if (entry.isMedia) remoteStill(entry, width, height)?.let { emit(cachePut(entry, width, Thumb.Image(it))) }
+                else if (entry.isFolder) remoteFolder(entry.path, width, height)?.let { emit(cachePut(entry, width, it)) }
             } else when (entry.type) {
                 MediaType.IMAGE ->
                     if (mayAnimate(entry)) animatedStill(entry, width, height, full, firstOnly) { emit(it) }
-                    else emit(cachePut(entry.path, width, Thumb.Image(still(entry.path, width, height))))
+                    else emit(cachePut(entry, width, Thumb.Image(still(entry.path, width, height))))
                 MediaType.ANIMATED -> gif(entry, width, height, full, firstOnly) { emit(it) }
                 MediaType.VIDEO -> video(entry, width, height, firstOnly) { emit(it) }
-                MediaType.FOLDER -> emit(cachePut(entry.path, width, folder(entry.path, width, height)))
-                MediaType.OTHER -> other(entry, width, height)?.let { emit(cachePut(entry.path, width, it)) }
+                MediaType.FOLDER -> emit(cachePut(entry, width, folder(entry.path, width, height)))
+                MediaType.OTHER -> other(entry, width, height)?.let { emit(cachePut(entry, width, it)) }
                 else -> return@flow
             }
             timeouts.remove(entry.path)
@@ -294,8 +297,8 @@ class Thumbnails(
         throw DecodeFailed(timedOut)
     }
 
-    private fun cachePut(path: String, width: Int, t: Thumb): Thumb {
-        cache.put(path, Cached(t, width))
+    private fun cachePut(entry: FileEntry, width: Int, t: Thumb): Thumb {
+        cache.put(entry.path, Cached(t, width, entry.size, entry.mtime))
         return t
     }
 
@@ -400,7 +403,7 @@ class Thumbnails(
         val file = File(entry.path)
         // A GIF that isn't a GIF (wrong extension): decode it as a still image.
         if (FileTypes.sniff(file).type != MediaType.ANIMATED) {
-            emit(cachePut(entry.path, w, Thumb.Image(still(entry.path, w, h))))
+            emit(cachePut(entry, w, Thumb.Image(still(entry.path, w, h))))
             return
         }
         val first = cached(entry.path, w) as? Thumb.Strip ?: run {
@@ -411,19 +414,19 @@ class Thumbnails(
         emit(first)
         val large = entry.size > largeGifBytes
         if (firstOnly || (large && !full)) {
-            cachePut(entry.path, w, first)
+            cachePut(entry, w, first)
             return
         }
         val m = gifMeta(entry)
         if (m.frameCount <= 1) {
-            emit(cachePut(entry.path, w, Thumb.Image(Still(first.frames[0], first.srcWidth, first.srcHeight))))
+            emit(cachePut(entry, w, Thumb.Image(Still(first.frames[0], first.srcWidth, first.srcHeight))))
             return
         }
         val targets = FRACTIONS.map { (it * m.frameCount).toInt().coerceIn(0, m.frameCount - 1) }.distinct().toIntArray()
         // Every frame up to 90 % is decompressed (~30 ms/MB on a desktop JVM), so the limit grows with size.
         val limit = if (large) LARGE_GIF_MS else DECODE_MS + entry.size / (1024 * 1024) * 250
         val frames = watchdog(limit) { gifFrames(file, targets, w, h) }
-        emit(cachePut(entry.path, w, Thumb.Strip(frames.map { it.first }, first.srcWidth, first.srcHeight, m.durationMs, gif = true, complete = true)))
+        emit(cachePut(entry, w, Thumb.Strip(frames.map { it.first }, first.srcWidth, first.srcHeight, m.durationMs, gif = true, complete = true)))
     }
 
     private fun gifFrames(file: File, targets: IntArray, w: Int, h: Int): List<Triple<ImageBitmap, Int, Int>> {
@@ -481,7 +484,7 @@ class Thumbnails(
         }
         val m = animMeta(entry)
         if (m.frameCount <= 1) {
-            emit(cachePut(entry.path, w, Thumb.Image(shown ?: still(entry.path, w, h))))
+            emit(cachePut(entry, w, Thumb.Image(shown ?: still(entry.path, w, h))))
             return
         }
         val first = cached(entry.path, w) as? Thumb.Strip ?: run {
@@ -491,13 +494,13 @@ class Thumbnails(
         emit(first)
         val large = entry.size > largeGifBytes
         if (firstOnly || (large && !full)) {
-            cachePut(entry.path, w, first)
+            cachePut(entry, w, first)
             return
         }
         val targets = FRACTIONS.map { (it * m.frameCount).toInt().coerceIn(0, m.frameCount - 1) }.distinct().toIntArray()
         val limit = if (large) LARGE_GIF_MS else DECODE_MS + entry.size / (1024 * 1024) * 250
         val frames = watchdog(limit) { if (isWebp(entry)) webpFrames(File(entry.path), targets, w, h) else apngFrames(File(entry.path), targets, w, h) }
-        emit(cachePut(entry.path, w, Thumb.Strip(frames, m.width, m.height, m.durationMs, gif = true, complete = true, badge = badge)))
+        emit(cachePut(entry, w, Thumb.Strip(frames, m.width, m.height, m.durationMs, gif = true, complete = true, badge = badge)))
     }
 
     /**
@@ -631,7 +634,7 @@ class Thumbnails(
             val strip = Thumb.Strip(listOf(ms.image), known?.width?.takeIf { it > 0 } ?: ms.srcWidth, known?.height?.takeIf { it > 0 } ?: ms.srcHeight, known?.durationMs, gif = false, complete = false)
             // Still listing: that frame is all the tile wants for now; no video decoder at all.
             if (firstOnly) {
-                emit(cachePut(entry.path, w, strip))
+                emit(cachePut(entry, w, strip))
                 return
             }
             emit(strip)
@@ -680,8 +683,8 @@ class Thumbnails(
                 }
             }
             emit(early)
-            if (!early.complete && !firstOnly) emit(cachePut(entry.path, w, withTimeout(DECODE_MS * 2 * scale) { job.await() }))
-            else cachePut(entry.path, w, early)
+            if (!early.complete && !firstOnly) emit(cachePut(entry, w, withTimeout(DECODE_MS * 2 * scale) { job.await() }))
+            else cachePut(entry, w, early)
         } catch (e: TimeoutCancellationException) {
             abandon(job)
             throw DecodeTimeout()
