@@ -208,18 +208,19 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
         }
     }
 
-    /** Updates a file's position when it already has one (watched in the slideshow, todo §3.6); never adds files. */
+    /** A video's position reached in the slideshow (todo §3.6); a long video seen for the first time is added. */
     fun updateFilePosition(path: String, positionMs: Long, finished: Boolean) = write { db ->
-        db.update(
-            "audio_file",
-            ContentValues().apply {
-                put("position", if (finished) 0 else positionMs)
-                put("finished", if (finished) 1 else 0)
-                put("played", System.currentTimeMillis())
-            },
-            "path = ?",
-            arrayOf(path),
-        )
+        val values = ContentValues().apply {
+            put("position", if (finished) 0 else positionMs)
+            put("finished", if (finished) 1 else 0)
+            put("played", System.currentTimeMillis())
+        }
+        // A long video watched in the slideshow gets its first row here.
+        if (db.update("audio_file", values, "path = ?", arrayOf(path)) == 0) {
+            values.put("path", path)
+            values.put("size", if (com.mediaviewer.data.mtp.MtpPaths.isMtp(path)) 0L else java.io.File(path).length())
+            db.insert("audio_file", null, values)
+        }
     }
 
     /** Books whose folder is gone, with the files their history recorded: candidates for a moved book (todo §3.4). */

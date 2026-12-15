@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Notes
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AudioFile
@@ -125,8 +124,6 @@ data class TileConfig(
     val desktopClicks: Boolean = false,
     /** The folder is still being listed: GIF and video tiles show their first frame only, without scrubbing or previews. */
     val firstFrameOnly: Boolean = false,
-    /** Videos longer than this open in an external player (README §3.11); 0 = off or no player installed. */
-    val longVideoMs: Long = 0,
     /** Favourite files (README §2, "Folder view"): a star on their tiles. */
     val favourites: Set<String> = emptySet(),
 )
@@ -429,9 +426,6 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         if (!many && browser.inRecent && !entry.isFolder) Item("Open folder") { browser.openFolderOf(entry) }
         // Other apps open only from the plain folder view (README §3.11).
         if (!many && !browser.selectionMode) {
-            if (entry.type == MediaType.VIDEO && LocalTileConfig.current.longVideoMs > 0) {
-                Item("Play in slideshow") { browser.openInApp(entry) }
-            }
             if (browser.offersEdit(entry)) Item("Edit") { browser.edit(entry) }
             if (!entry.isFolder && entry.type != MediaType.PARTIAL) Item("Open with…") { browser.openWith(entry) }
         }
@@ -519,22 +513,6 @@ private fun BoxScope.FavouriteBadge() {
             .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
             .padding(2.dp)
             .size(14.dp),
-    )
-}
-
-/** Bottom-left ↗: a tap opens this long video in another app (README §3.11). */
-@Composable
-private fun BoxScope.ExternalBadge() {
-    Icon(
-        Icons.AutoMirrored.Rounded.OpenInNew,
-        contentDescription = "Opens in external player",
-        tint = Color.White,
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .padding(5.dp)
-            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-            .padding(2.dp)
-            .size(12.dp),
     )
 }
 
@@ -719,8 +697,6 @@ private fun BoxScope.StripContent(entry: FileEntry, input: TileInput, gate: Scro
         CircularProgressIndicator(Modifier.align(Alignment.TopStart).padding(6.dp).size(18.dp), strokeWidth = 2.dp, color = Color.White)
     }
     if (strip.gif) Badge(strip.badge) else strip.durationMs?.let { Badge(formatDuration(it)) }
-    val longMs = LocalTileConfig.current.longVideoMs
-    if (!strip.gif && longMs > 0 && (strip.durationMs ?: 0) > longMs) ExternalBadge()
 }
 
 /**

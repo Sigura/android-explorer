@@ -53,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -141,7 +142,6 @@ import com.mediaviewer.playback.NowPlaying
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.common.CodeFonts
-import com.mediaviewer.ui.common.ExternalApps
 import com.mediaviewer.ui.common.StepSlider
 import com.mediaviewer.ui.common.stepIn
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
@@ -221,7 +221,6 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val density = LocalDensity.current
     val grid = rememberLazyGridState()
     val browser = remember { BrowserState(vm, ctx, grid) }
-    val hasPlayer by ExternalApps.hasVideoPlayer.collectAsState()
     val miniHeight = LocalMiniPlayerHeight.current
     // Play button (todo §3.7): book playback for audio, mixed and lecture folders, else the slideshow.
     // Classified on IO once the listing is complete, and again when the folder changes.
@@ -413,6 +412,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = ev.isShiftPressed).let { true }
                     ev.key == Key.Escape && browser.placing -> { browser.placing = false; true }
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
+                    ev.key == Key.O && !ev.isCtrlPressed && browser.openWithTarget() != null -> browser.openWithTargetFile().let { true }
                     ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
                     ev.isCtrlPressed && ev.key == Key.C && !remote -> copyFiles(ctx, browser.keyTargets()).let { true }
                     ev.isCtrlPressed && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
@@ -449,7 +449,6 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val cfg = TileConfig(
             sizePx, settings.cropMode, settings.cropThresholdPct, isTv, settings.showNames, desktopClicks(settings.mouseMode),
             firstFrameOnly = status == FolderListing.Status.LOADING,
-            longVideoMs = if (hasPlayer) settings.longVideoMin * 60_000L else 0L,
             favourites = settings.favouriteFiles,
         )
         LaunchedEffect(columns, maxHeight) {
@@ -944,6 +943,11 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                 val label = if (all) "Remove from favourites" else "Add to favourites"
                 TipIconButton(label, onClick = { browser.toggleFavourites(browser.selectedEntries()) }) {
                     Icon(if (all) Icons.Rounded.Star else Icons.Rounded.StarBorder, contentDescription = label)
+                }
+            }
+            if (browser.openWithTarget() != null) {
+                TipIconButton("Open with… (O)", onClick = browser::openWithTargetFile) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open with…")
                 }
             }
             var menu by remember { mutableStateOf(false) }

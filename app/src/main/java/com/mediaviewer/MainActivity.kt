@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.onPermissionMaybeChanged()
-        vm.refreshExternalApps()
+        vm.connectPlayerIfRunning()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

@@ -124,7 +124,7 @@ fun SettingsScreen(vm: AppViewModel) {
         }
         item {
             SliderRow(
-                "Long videos open externally",
+                "Long videos resume where you stopped",
                 s.longVideoMin,
                 0..30,
                 if (s.longVideoMin == 0) "off" else "> ${s.longVideoMin} min",

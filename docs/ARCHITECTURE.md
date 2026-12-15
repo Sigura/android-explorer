@@ -53,7 +53,7 @@ app/src/main/java/com/mediaviewer/
   ui/slideshow/  SlideshowScreen, SlideshowController, SlidePlayers (on-screen + spare video player), SlideGestures, SlideshowMenu
   ui/settings/   SettingsScreen, ErrorLogScreen
   ui/playback/   MiniPlayer, PlayerScreen
-  ui/common/     Common (share, copy), ExternalApps (open with other apps, external player lookup)
+  ui/common/     Common (share, copy), ExternalApps (open with other apps)
 tools/check-media-folder.sh             runs the app code over a real folder
 tools/pure-tests.sh                     the pure-Kotlin tests without Gradle or the SDK
 tools/typecheck/                        whole-app type check without the SDK (run.sh, stubs, resolve.py)
@@ -147,12 +147,12 @@ Tiles of text files show their first lines instead of an icon.
 ## 3.11 Opening files with other apps
 
 - **Audio files** play in the app (§3.12); *Open with…* in the context menu still offers other apps.
-- **Listening position:** a long video that has a listening position (§3.12, lectures) is opened at that position.
+- **Listening position:** *Open with…* on a video that has a listening position (§3.12) opens it at that position.
 - **Other files** open with a plain `ACTION_VIEW` (not a chooser), so the system's *Always* choice works. The MIME type comes from `FileTypes` (PDF, Office, EPUB, audio, archives, APK…), then `MimeTypeMap`. If no app handles that type, a chooser for `*/*` opens; if that fails too, a snackbar. **Open with…** in the context menu always shows the chooser.
-- **Long videos.** A tap on a video longer than the setting (default 3 min; 0 = off) opens the external player when one is installed; otherwise the slideshow. The duration comes from `MetaStore`; on the first tap in a new folder it is read with `MediaMetadataRetriever` under the watchdog, on IO. Tiles of such videos show ↗ bottom-left. `Shift` + Enter and the context menu's *Play in slideshow* keep them in the app; a long video reached inside a running slideshow plays there.
-- **Player lookup:** `queryIntentActivities(ACTION_VIEW, video/*)` on IO, again on every resume (manifest `PACKAGE_ADDED` receivers don't fire on Android 8+). Android 11+ needs the `<queries>` entry in the manifest.
+- **Videos** always play in the slideshow. One longer than the setting (default 3 min; 0 = off; the duration the player reports) gets a row in the listening history when the slideshow leaves it (`HistoryStore.updateFilePosition` adds it), so it starts there next time; near its end it counts as finished and starts from the beginning. Shorter videos start from the beginning unless they already have a listening position (lectures).
+- Android 11+ needs the `<queries>` entry in the manifest for `resolveActivity`.
 - **Resume position:** VLC reads the extra `"position"` as a `Long` (ms), MX Player as an `Int` — the same key with different types. The app resolves the default handler first and sets the type per package; the chooser uses `EXTRA_REPLACEMENT_EXTRAS` for MX Player. `"title"` is passed as well.
-- **Where:** other apps are opened only from the folder view — never from the slideshow, and never in selection mode.
+- **Where:** other apps are opened only from the folder view — never from the slideshow. With one file selected, the selection bar shows ↗ *Open with…* (touch has no context menu); `O` does the same for that file or the focused tile. Both end the selection.
 
 ## 3.12 Listening (books, albums, lectures)
 

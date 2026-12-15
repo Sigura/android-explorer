@@ -17,10 +17,7 @@ import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.common.ExternalApps
 import com.mediaviewer.ui.common.shareFiles
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** A move or copy waiting for its destination in the folder picker. */
 data class Transfer(val move: Boolean, val entries: List<FileEntry>)
@@ -89,8 +86,6 @@ class BrowserState(
         if (MtpPaths.isMtp(e.path)) return openRemote(e)
         when {
             e.isFolder -> vm.openFolder(e.path)
-            // Other apps open only from the plain folder view, never in selection mode.
-            e.type == MediaType.VIDEO && !selectionMode -> openVideo(e)
             e.isMedia -> vm.openSlideshow(e)
             e.type == MediaType.PARTIAL || selectionMode -> Unit
             // The book player (todo §4.1); other apps from the context menu.
@@ -143,26 +138,9 @@ class BrowserState(
         if (selectionMode) return
         if (MtpPaths.isMtp(e.path)) return vm.openDeviceFileWith(e) { local -> ExternalApps.open(context, local, chooser) }
         vm.viewModelScope.launch {
-            if (!ExternalApps.open(context, e, chooser)) vm.errors.notify("No app can open ${e.name}", e.path, log = false)
-        }
-    }
-
-    /** Long videos open in the external player when one is installed (README §3.11), the rest in the slideshow. */
-    private fun openVideo(e: FileEntry) {
-        val limit = vm.settings.value.longVideoMin * 60_000L
-        if (limit <= 0 || !ExternalApps.hasVideoPlayer.value) return vm.openSlideshow(e)
-        vm.viewModelScope.launch {
-            // Usually cached in MetaStore; otherwise a short read under the thumbnail watchdog.
-            val duration = try {
-                withContext(Dispatchers.IO) { vm.thumbnails.videoMeta(e).durationMs }
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Exception) {
-                0L
-            }
-            // A lecture listened to halfway starts there in the other player too (todo §3.6).
-            if (duration > limit && ExternalApps.open(context, e, positionMs = vm.listenPosition(e.path))) return@launch
-            vm.openSlideshow(e)
+            // A video watched halfway starts there in the other player too (todo §3.6).
+            val position = if (e.type == MediaType.VIDEO) vm.listenPosition(e.path) else 0L
+            if (!ExternalApps.open(context, e, chooser, position)) vm.errors.notify("No app can open ${e.name}", e.path, log = false)
         }
     }
 
@@ -194,6 +172,16 @@ class BrowserState(
 
     /** What a context-menu action applies to: the selection if [e] is part of it, else [e] alone. */
     fun targets(e: FileEntry): List<FileEntry> = if (e.path in selection) selectedEntries() else listOf(e)
+
+    /** The file *Open with…* in the selection bar and `O` act on: the one selected, or the focused tile. */
+    fun openWithTarget(): FileEntry? = keyTargets().singleOrNull()?.takeIf { !it.isFolder && it.type != MediaType.PARTIAL }
+
+    /** Touch has no context menu: the selection bar and `O` reach other apps (README §3.11). Ends the selection. */
+    fun openWithTargetFile() {
+        val e = openWithTarget() ?: return
+        clearSelection()
+        openWith(e)
+    }
 
     /** Delete key and `Ctrl` + C: the selection, or the focused tile. */
     fun keyTargets(): List<FileEntry> = if (selectionMode) selectedEntries() else listOfNotNull(focused)

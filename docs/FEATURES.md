@@ -41,9 +41,9 @@
 | Favourite files: kept right after the folders; their own order with ◀ ▶ / *Place first, last, before…* in selection mode, **Arrange favourites** (drag handles, live reflow, edge scroll, TalkBack actions), or dragging a selected favourite with desktop clicks; *Undo* on every change | ◐ not yet checked on a device |
 | Selection actions: select all, invert, share, **move / copy to…**, delete with undo                                                                   | ✅                           |
 | Back to the last viewed item (scrolled and focused) after the slideshow                                                                               | ✅                           |
-| Open other files with an external app (`ACTION_VIEW`, so "Always" works); **Open with…** in the context menu                                          | ✅                           |
+| Open other files with an external app (`ACTION_VIEW`, so "Always" works); **Open with…** in the context menu, ↗ for one selected file, `O`| ✅                           |
 | **New text file** and **New folder** (`N` / `Shift` + `N`): `+` in the top bar, or the ⋮ menu on phones                                              | ✅                           |
-| Long videos (> 3 min, configurable) open in an external player when one is installed; ↗ on the tile                                                   | ✅                           |
+| Every video plays in the slideshow; long ones (> 3 min, configurable) start where they were left                                                      | ✅                           |
 | ▶ Play in the folder top bar (`P`): listen to audio, mixed and lecture folders; slideshow from the first item elsewhere                               | ✅                           |
 | Background listening: lock screen, notification, Bluetooth and headset controls; resumes after the app is killed                                      | ✅                           |
 | Books: position saved per file and folder, smart rewind, `.m3u` / `.m3u8` play order, natural name order otherwise                                    | ✅                           |
@@ -54,7 +54,7 @@
 | Shuffle per folder (music mode: own skip length, repeat, no resume rewind, no book bar); a tap on an audio file plays its folder from it              | ✅                           |
 | ▶ on folder tiles of books and audio folders; *Continue listening* on the home screen; *Start over?* for finished books                               | ✅                           |
 | Skip lengths for books and music (5–60 s), also on the lock screen and headsets; skip silence                                                         | ✅                           |
-| Lectures: ⋮ *Listen as audio* / *Not a lecture folder*; one position per video shared with the slideshow and the external player                      | ✅                           |
+| Lectures: ⋮ *Listen as audio* / *Not a lecture folder*; one position per video shared with the slideshow and *Open with…*                             | ✅                           |
 | Subtitle tracks inside MKV / MP4 videos; CC switch per folder; a video frame as the cover                                                             | ✅                           |
 | Player ⋮: *File info*, *Share*; time bubble while seeking; a renamed or moved book keeps its history                                                  | ✅                           |
 | Chapters (M4B / MP4, MP3 `CHAP`, Matroska, `.cue`); lyrics and subtitles (`.lrc`, `.srt`, `.vtt`, embedded `USLT` / `©lyr`)                           | ✅                           |
