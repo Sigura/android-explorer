@@ -239,7 +239,10 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
         val prepared = players.show(uri, e.path, c.resumePositionMs)
         // A prepared player is READY already: no state change will report it.
         val p = players.current
-        if (prepared && p.playbackState == Player.STATE_READY) c.onReady(e, p.duration.takeIf { it > 0 }, p.videoSize.width, p.videoSize.height)
+        if (prepared && p.playbackState == Player.STATE_READY) {
+            val size = p.shownVideoSize()
+            c.onReady(e, p.duration.takeIf { it > 0 }, size.width, size.height)
+        }
         while (true) {
             delay(1000)
             c.videoPositionMs = players.current.currentPosition
@@ -274,7 +277,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
                     if (e.type != MediaType.VIDEO || player !== players.current) return
                     when (state) {
                         Player.STATE_READY -> {
-                            val size = player.videoSize
+                            val size = player.shownVideoSize()
                             c.onReady(e, player.duration.takeIf { it > 0 }, size.width, size.height)
                         }
                         Player.STATE_ENDED -> c.onPlaybackEnded(e)

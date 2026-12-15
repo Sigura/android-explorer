@@ -4,7 +4,9 @@ import android.content.Context
 import android.view.Gravity
 import android.view.TextureView
 import android.widget.FrameLayout
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.ui.AspectRatioFrameLayout
 
@@ -33,7 +35,7 @@ class SlideVideoView(context: Context) : FrameLayout(context), Player.Listener {
             p?.let {
                 it.setVideoTextureView(texture)
                 it.addListener(this)
-                onVideoSizeChanged(it.videoSize)
+                onVideoSizeChanged(it.shownVideoSize())
             }
         }
 
@@ -46,4 +48,23 @@ class SlideVideoView(context: Context) : FrameLayout(context), Player.Listener {
             frame.setAspectRatio(videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
         }
     }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        player?.let { onVideoSizeChanged(it.shownVideoSize()) }
+    }
+}
+
+/**
+ * The size the video is shown at. The player reports its video size only once a frame is drawn on
+ * a surface, so a video prepared ahead without one (the spare player) has none yet; until then the
+ * selected video track's size is used, or the slide would show the first frame stretched.
+ */
+fun Player.shownVideoSize(): VideoSize {
+    if (videoSize.width > 0 && videoSize.height > 0) return videoSize
+    val group = currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected } ?: return videoSize
+    val f = (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) ?: return videoSize
+    if (f.width <= 0 || f.height <= 0) return videoSize
+    // The track's size is before rotation; the player's video size is as shown.
+    return if (f.rotationDegrees % 180 == 90) VideoSize(f.height, f.width, 1f / f.pixelWidthHeightRatio)
+    else VideoSize(f.width, f.height, f.pixelWidthHeightRatio)
 }

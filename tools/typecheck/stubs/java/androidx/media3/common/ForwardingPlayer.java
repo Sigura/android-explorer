@@ -74,5 +74,6 @@ public class ForwardingPlayer implements Player {
   @Override public void setVideoTextureView(@Nullable TextureView textureView) {  }
   @Override public void clearVideoTextureView(@Nullable TextureView textureView) {  }
   @Override public VideoSize getVideoSize() { return null; }
+  @Override public Tracks getCurrentTracks() { return null; }
   @Override public boolean isCommandAvailable(int command) { return false; }
 }
