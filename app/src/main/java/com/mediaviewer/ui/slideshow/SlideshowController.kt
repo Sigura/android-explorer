@@ -606,11 +606,17 @@ class SlideshowController(
         current?.takeIf { canFavourite }?.let { vm.toggleFavouriteFiles(listOf(it.path)) }
     }
 
-    /** A video that has a listening position: where the slideshow left it goes back to the book. */
+    /**
+     * A video that has a listening position, or one longer than the long-video setting: where the
+     * slideshow left it is where it starts next time, and goes back to the book.
+     */
     private fun saveListened(e: FileEntry) {
-        if (e.type != MediaType.VIDEO || e.path !in listened) return
+        if (e.type != MediaType.VIDEO) return
+        val duration = meta?.durationMs ?: 0L
+        val longMs = vm.settings.value.longVideoMin * 60_000L
+        if (e.path !in listened && (longMs <= 0 || duration <= longMs)) return
         val pos = positionOf(e).takeIf { it > 0 } ?: videoPositionMs
-        val finished = meta?.durationMs?.let { Book.isFinished(pos, it) } == true
+        val finished = duration > 0 && Book.isFinished(pos, duration)
         listened = listened + (e.path to FileHistory(e.path, if (finished) 0 else pos, finished))
         vm.saveListenPosition(e.path, pos, finished)
     }

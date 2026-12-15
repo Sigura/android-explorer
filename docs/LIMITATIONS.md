@@ -29,8 +29,8 @@
 - Text previews: 10 sp at least, growing with the system font size up to 13 sp; whole lines only; code, logs and tables in monospace (§3.10).
 - Code font: **JetBrains Mono** is bundled (SIL Open Font License 1.1, licence in `assets/licenses/`), in its no-ligature edition (*JetBrains Mono NL*: code reads character by character), regular, bold and italic, subset to Latin, Cyrillic, Greek, punctuation, arrows and box drawing, without hinting: ~250 KB, ~130 KB compressed in the APK. Chosen over Fira Code, Source Code Pro and Cascadia Code for its clear `0/O`, `1/l/I`, tall x-height at small sizes and full Cyrillic; Google's downloadable fonts were not used because they need Play services. *Settings → Editor → JetBrains Mono for code* switches back to the system font. The crash screen keeps the system font (it must work whatever failed).
 - Legacy charsets: a charset the file declares, then the Cyrillic check, then the *Text files without encoding* setting (§3.10).
-- Long videos (default > 3 min) open in an external player when one is installed, otherwise in the slideshow (§3.11).
-- Other apps are opened only from the folder view: never from the slideshow, never in selection mode (§3.11).
+- Every video plays in the slideshow; a long one (default > 3 min) starts where it was left (§3.11).
+- Other apps are opened only from the folder view: never from the slideshow; in selection mode only *Open with…* (↗, `O`) with one file selected (§3.11).
 - Every audio folder plays in book mode; folders with audio and videos play both as one queue (§2, Listening).
 - Shuffle is kept per folder and turns it into music mode (its own skip length, no resume rewind, no book bar); repeat exists only there. A tap on an audio file plays its folder in the app, starting at that file (§2, Listening).
 - Play order: the folder's `.m3u` / `.m3u8` playlist, otherwise natural file-name order (§3.12).

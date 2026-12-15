@@ -46,7 +46,6 @@ import com.mediaviewer.domain.Book
 import com.mediaviewer.domain.BookKind
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
-import com.mediaviewer.ui.common.ExternalApps
 import com.mediaviewer.ui.editor.EditorState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -381,7 +380,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .filter { it.key in wanted }.associate { it.key to it.value }
     }
 
-    /** A video's listening position, or 0: the external player starts there (todo §3.6). */
+    /** A video's listening position, or 0: *Open with…* starts other players there (todo §3.6). */
     suspend fun listenPosition(path: String): Long = withContext(Dispatchers.IO) { mv.history.file(path)?.takeIf { !it.finished }?.positionMs ?: 0L }
 
     /** The slideshow reached [positionMs] in a video that has a listening position. */
@@ -412,9 +411,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Books inside [parent] with listening history, by folder path (folder tiles, todo §10.1). */
     suspend fun booksIn(parent: String): Map<String, FolderHistory> = withContext(Dispatchers.IO) { mv.history.foldersIn(parent) }
 
-    /** Called on resume: an external video player may have been installed or removed (README §3.11). */
-    fun refreshExternalApps() {
-        viewModelScope.launch { ExternalApps.refresh(getApplication()) }
+    /** Called on resume: the mini player shows if the service is still playing. */
+    fun connectPlayerIfRunning() {
         bookPlayer.connectIfRunning()
     }
 

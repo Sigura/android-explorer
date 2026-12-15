@@ -12,9 +12,6 @@ import androidx.core.content.FileProvider
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.domain.model.FileEntry
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -25,28 +22,8 @@ private const val TAG = "ExternalApps"
  * `startActivity` runs on the main thread.
  */
 object ExternalApps {
-    private val _hasVideoPlayer = MutableStateFlow(false)
-
-    /** Another app can play video, so long videos open there. Refreshed on every resume. */
-    val hasVideoPlayer: StateFlow<Boolean> = _hasVideoPlayer.asStateFlow()
-
     /** MX Player reads `"position"` as an `Int`; VLC and most others as a `Long`. */
     private val INT_POSITION_PACKAGES = listOf("com.mxtech.videoplayer.ad", "com.mxtech.videoplayer.pro")
-
-    suspend fun refresh(context: Context) {
-        val app = context.applicationContext
-        _hasVideoPlayer.value = withContext(Dispatchers.IO) {
-            try {
-                val probe = Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(Uri.parse("content://${app.packageName}.files/probe.mp4"), "video/*")
-                app.packageManager.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY)
-                    .any { it.activityInfo.packageName != app.packageName }
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Can't query video players", e)
-                false
-            }
-        }
-    }
 
     /**
      * Opens [e] in another app. A plain `ACTION_VIEW` keeps the system's "Always" choice;
