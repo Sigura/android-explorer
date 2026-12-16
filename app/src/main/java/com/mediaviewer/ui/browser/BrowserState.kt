@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.viewModelScope
 import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.domain.OpenWith
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.Sorting
 import com.mediaviewer.domain.model.FileEntry
@@ -29,8 +30,15 @@ class BrowserState(
     private val context: Context,
     val grid: LazyGridState,
 ) {
-    var selection by mutableStateOf<Set<String>>(emptySet())
-        private set
+    private var picked by mutableStateOf<Set<String>>(emptySet())
+
+    /** In the order picked (insertion-ordered sets): *Open with…* hands the files over in that order. */
+    var selection: Set<String>
+        get() = picked
+        private set(value) {
+            picked = value
+            vm.saveSelection(vm.listing.value?.path, value)
+        }
     val selectionMode: Boolean get() = selection.isNotEmpty()
 
     /** Current entries, without the back tile (grid index = entry index + 1). */
@@ -173,14 +181,28 @@ class BrowserState(
     /** What a context-menu action applies to: the selection if [e] is part of it, else [e] alone. */
     fun targets(e: FileEntry): List<FileEntry> = if (e.path in selection) selectedEntries() else listOf(e)
 
-    /** The file *Open with…* in the selection bar and `O` act on: the one selected, or the focused tile. */
-    fun openWithTarget(): FileEntry? = keyTargets().singleOrNull()?.takeIf { !it.isFolder && it.type != MediaType.PARTIAL }
+    /**
+     * The files *Open with…* in the selection bar and `O` act on: the selected ones in the order picked, or the
+     * focused tile. Empty when a folder is among them, or for several files on a device (they'd need fetching first).
+     */
+    fun openWithTargets(): List<FileEntry> {
+        val list = if (selectionMode) OpenWith.inSelectionOrder(selection, entries) { it.path } else listOfNotNull(focused)
+        if (list.any { it.isFolder || it.type == MediaType.PARTIAL } || list.size > 1 && remote) return emptyList()
+        return list
+    }
 
-    /** Touch has no context menu: the selection bar and `O` reach other apps (README §3.11). Ends the selection. */
-    fun openWithTargetFile() {
-        val e = openWithTarget() ?: return
+    /**
+     * Touch has no context menu: the selection bar and `O` reach other apps (README §3.11). One file opens as
+     * before (`ACTION_VIEW`, the chooser); several go to one app together. Ends the selection.
+     */
+    fun openWithTargetFiles() {
+        val list = openWithTargets()
+        if (list.isEmpty()) return
         clearSelection()
-        openWith(e)
+        if (list.size == 1) return openWith(list[0])
+        vm.viewModelScope.launch {
+            if (!ExternalApps.openAll(context, list)) vm.errors.notify("No app can open these ${list.size} files", log = false)
+        }
     }
 
     /** Delete key and `Ctrl` + C: the selection, or the focused tile. */
@@ -208,7 +230,7 @@ class BrowserState(
     }
 
     fun selectAll() {
-        selection = entries.filter(::selectable).mapTo(HashSet()) { it.path }
+        selection = entries.filter(::selectable).mapTo(LinkedHashSet()) { it.path }
     }
 
     /** In a recent group, the listed files of the source folder [e] join the selection. */
@@ -218,7 +240,7 @@ class BrowserState(
     }
 
     fun invert() {
-        selection = entries.mapNotNullTo(HashSet()) { if (it.path in selection || !selectable(it)) null else it.path }
+        selection = entries.mapNotNullTo(LinkedHashSet()) { if (it.path in selection || !selectable(it)) null else it.path }
     }
 
     fun clearSelection() {
@@ -230,12 +252,25 @@ class BrowserState(
     fun prune(valid: List<FileEntry>) {
         if (selection.isEmpty()) return
         val paths = valid.mapTo(HashSet()) { it.path }
-        val kept = selection.filterTo(HashSet()) { it in paths }
+        val kept = selection.filterTo(LinkedHashSet()) { it in paths }
         if (kept.size != selection.size) selection = kept
         if (kept.isEmpty()) placing = false
     }
 
     fun selectedEntries(): List<FileEntry> = entries.filter { it.path in selection }
+
+    /** The selection saved before the process was killed, once [entries] are listed in full. */
+    fun restoreSelection() {
+        val folder = vm.listing.value?.path ?: return
+        val saved = vm.takeSavedSelection(folder)
+        if (saved.isEmpty()) {
+            // Drops a selection left in another folder, so it never comes back here.
+            vm.saveSelection(folder, selection)
+            return
+        }
+        val paths = entries.mapTo(HashSet()) { it.path }
+        selection = saved.filterTo(LinkedHashSet()) { it in paths }
+    }
 
     /** Files of [list] that can be favourites: no folders; on a device, only one remembered by its serial number (todo §11.4). */
     fun favouriteCandidates(list: List<FileEntry>): List<String> =

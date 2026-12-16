@@ -28,6 +28,11 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />
         </intent>
+        <!-- Open with… for several files: the apps that take them, else a snackbar. -->
+        <intent>
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <data android:mimeType="*/*" />
+        </intent>
     </queries>
 
     <!-- One APK for phone, tablet, Chromebook and TV. -->
