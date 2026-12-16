@@ -1,15 +1,18 @@
 package com.mediaviewer.ui.common
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.TransactionTooLargeException
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.mediaviewer.data.fs.FileTypes
+import com.mediaviewer.domain.OpenWith
 import com.mediaviewer.domain.model.FileEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,6 +75,34 @@ object ExternalApps {
             if (start(context, Intent.createChooser(any, null))) return true
         }
         return false
+    }
+
+    /**
+     * *Open with…* for several files: one `ACTION_SEND_MULTIPLE` through the chooser, the URIs in [entries]' order.
+     * Every URI is also in the clip data, or the read grant would cover only the first. False when no app
+     * takes them, a file has no content URI, or the list is too large for one Binder transaction.
+     */
+    suspend fun openAll(context: Context, entries: List<FileEntry>): Boolean {
+        val files = entries.map { e -> (uriFor(context, e.path) ?: return false) to e }
+        val (send, takers) = withContext(Dispatchers.IO) {
+            val plan = OpenWith.send(files.map { (uri, e) -> uri to mimeFor(e) })
+            val intent = Intent(Intent.ACTION_SEND_MULTIPLE)
+                .setType(plan.mime)
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(plan.uris))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            intent.clipData = ClipData.newRawUri(null, plan.uris[0]).also { c -> plan.uris.drop(1).forEach { c.addItem(ClipData.Item(it)) } }
+            intent to context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).size
+        }
+        // An empty chooser only says "No apps can perform this action"; the caller's snackbar names the files.
+        if (takers == 0) return false
+        return try {
+            start(context, Intent.createChooser(send, null))
+        } catch (e: RuntimeException) {
+            // Thousands of files overflow the Binder transaction limit; the system wraps that in a RuntimeException.
+            if (e.cause !is TransactionTooLargeException) throw e
+            Log.w(TAG, "Can't open ${entries.size} files", e)
+            false
+        }
     }
 
     private fun start(context: Context, intent: Intent): Boolean = try {

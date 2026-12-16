@@ -262,6 +262,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
 
     LaunchedEffect(entries) { browser.prune(entries) }
+    LaunchedEffect(status) { if (status == FolderListing.Status.DONE) browser.restoreSelection() }
     // Back leaves selection mode first, instead of going up and losing the selection.
     BackHandler(enabled = browser.selectionMode) { browser.clearSelection() }
     // … and *Place before…* before that.
@@ -412,7 +413,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = ev.isShiftPressed).let { true }
                     ev.key == Key.Escape && browser.placing -> { browser.placing = false; true }
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
-                    ev.key == Key.O && !ev.isCtrlPressed && browser.openWithTarget() != null -> browser.openWithTargetFile().let { true }
+                    ev.key == Key.O && !ev.isCtrlPressed && browser.openWithTargets().isNotEmpty() -> browser.openWithTargetFiles().let { true }
                     ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
                     ev.isCtrlPressed && ev.key == Key.C && !remote -> copyFiles(ctx, browser.keyTargets()).let { true }
                     ev.isCtrlPressed && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
@@ -945,8 +946,8 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                     Icon(if (all) Icons.Rounded.Star else Icons.Rounded.StarBorder, contentDescription = label)
                 }
             }
-            if (browser.openWithTarget() != null) {
-                TipIconButton("Open with… (O)", onClick = browser::openWithTargetFile) {
+            if (browser.openWithTargets().isNotEmpty()) {
+                TipIconButton("Open with… (O)", onClick = browser::openWithTargetFiles) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open with…")
                 }
             }

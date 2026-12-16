@@ -284,7 +284,7 @@ fun shareFiles(context: Context, entries: List<FileEntry>) {
 }
 
 /** Null (and logged) for a path the provider can't resolve; that file is left out. */
-private fun uriFor(context: Context, path: String): Uri? = try {
+fun uriFor(context: Context, path: String): Uri? = try {
     FileProvider.getUriForFile(context, context.packageName + ".files", File(path))
 } catch (e: IllegalArgumentException) {
     Log.w(TAG, "No content URI for $path", e)

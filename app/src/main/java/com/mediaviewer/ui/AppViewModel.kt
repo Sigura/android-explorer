@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.mediaviewer.MediaViewerApp
 import com.mediaviewer.data.UiMessage
@@ -98,7 +99,7 @@ data class Busy(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AppViewModel(app: Application) : AndroidViewModel(app) {
+class AppViewModel(app: Application, private val savedState: SavedStateHandle) : AndroidViewModel(app) {
     private val mv = app as MediaViewerApp
     val settingsStore = mv.settings
     val settings = mv.settings.settings
@@ -113,6 +114,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Recent files, grouped by who made them (todo §12). */
     val recentFiles = mv.recentFiles
     val devices: StateFlow<List<MtpDevices.Device>> = mtp.devices
+
+    /** The folder view's selection from before the process was killed, for the folder it was made in to take once. */
+    private var restoredSelection: Pair<String, List<String>>? =
+        savedState.get<String>(SELECTION_FOLDER)?.let { folder -> savedState.get<ArrayList<String>>(SELECTION)?.let { folder to it } }
+
+    /** Keeps the selection, in the order picked, through process death. A larger one is dropped: the saved state must fit one Binder transaction. */
+    fun saveSelection(folder: String?, paths: Collection<String>) {
+        val keep = folder != null && paths.isNotEmpty() && paths.size <= MAX_SAVED_SELECTION
+        savedState[SELECTION_FOLDER] = if (keep) folder else null
+        savedState[SELECTION] = if (keep) ArrayList(paths) else null
+    }
+
+    fun takeSavedSelection(folder: String): List<String> {
+        val saved = restoredSelection
+        restoredSelection = null
+        return if (saved?.first == folder) saved.second else emptyList()
+    }
 
     /** The open editor's state (todo §6), kept here so it survives the activity being recreated. */
     var editorState: EditorState? = null
@@ -1222,5 +1240,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Folders with more videos aren't checked for lectures (each needs its duration). */
         private const val MAX_LECTURE_VIDEOS = 300
+
+        private const val SELECTION_FOLDER = "selectionFolder"
+        private const val SELECTION = "selection"
+
+        /** About 100 KB of paths, well under the 1 MB the saved state shares with the rest of the activity. */
+        private const val MAX_SAVED_SELECTION = 1000
     }
 }
