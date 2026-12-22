@@ -18,7 +18,10 @@ import java.io.File
 
 data class ErrorRecord(val time: Long, val path: String, val reason: String)
 
-/** A non-blocking message at the bottom of the screen (README §2.1). Never a dialog. */
+/**
+ * A non-blocking message at the bottom of the screen (README §2.1). Never a dialog. One shows at a time:
+ * a new one replaces it, unless the one showing is [important] (a delete or move to undo) and the new one isn't.
+ */
 data class UiMessage(
     val text: String,
     val actionLabel: String? = null,
@@ -26,6 +29,7 @@ data class UiMessage(
     val onAction: (() -> Unit)? = null,
     val onDismiss: (() -> Unit)? = null,
     val opensErrorLog: Boolean = false,
+    val important: Boolean = false,
 )
 
 /**
@@ -88,12 +92,15 @@ class ErrorReporter(context: Context, private val scope: CoroutineScope) {
     }
 
     /** A failed user operation, or a status message. */
-    fun notify(text: String, path: String = "", log: Boolean = true) {
-        if (log) {
-            Log.w(TAG, "$text $path")
-            record(ErrorRecord(System.currentTimeMillis(), path, text))
-        }
-        _messages.tryEmit(UiMessage(text))
+    fun notify(text: String, path: String = "", log: Boolean = true, important: Boolean = false) {
+        if (log) log(text, path)
+        _messages.tryEmit(UiMessage(text, important = important))
+    }
+
+    /** Into the error log only, for a failure told inside another message. */
+    fun log(text: String, path: String) {
+        Log.w(TAG, "$text $path")
+        record(ErrorRecord(System.currentTimeMillis(), path, text))
     }
 
     fun message(msg: UiMessage) {

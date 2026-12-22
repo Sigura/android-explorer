@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.mediaviewer.data.CrashHandler
+import com.mediaviewer.data.UiMessage
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.CrashActivity
 import com.mediaviewer.ui.MouseBack
@@ -65,6 +66,9 @@ import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
 import com.mediaviewer.ui.slideshow.SlideshowScreen
 import com.mediaviewer.ui.theme.MediaViewerTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
@@ -192,17 +196,32 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
         }
     }
 
-    // README §2.1: auto-dismissing, grouped, never steals focus.
+    // README §2.1: auto-dismissing, grouped, never steals focus. One at a time: the newest replaces the one showing
+    // instead of waiting behind it, except that only another important one replaces an important one (the rest are dropped).
     LaunchedEffect(Unit) {
+        var showing: UiMessage? = null
+        var job: Job? = null
         vm.errors.messages.collect { m ->
-            val result = withTimeoutOrNull(m.durationMs) {
-                snackbar.showSnackbar(m.text, actionLabel = m.actionLabel, duration = SnackbarDuration.Indefinite)
+            if (job?.isActive == true) {
+                if (showing?.important == true && !m.important) return@collect m.onDismiss?.invoke() ?: Unit
+                job?.cancelAndJoin()
             }
-            if (result == null) snackbar.currentSnackbarData?.dismiss()
-            when {
-                result == SnackbarResult.ActionPerformed && m.opensErrorLog -> vm.showOverlay(Overlay.ERROR_LOG)
-                result == SnackbarResult.ActionPerformed -> m.onAction?.invoke()
-                else -> m.onDismiss?.invoke()
+            showing = m
+            job = launch {
+                var result: SnackbarResult? = null
+                try {
+                    result = withTimeoutOrNull(m.durationMs) {
+                        snackbar.showSnackbar(m.text, actionLabel = m.actionLabel, duration = SnackbarDuration.Indefinite)
+                    }
+                    if (result == null) snackbar.currentSnackbarData?.dismiss()
+                } finally {
+                    // Also when replaced: a delete is only made final here, so its trash entry must not be left behind.
+                    when {
+                        result == SnackbarResult.ActionPerformed && m.opensErrorLog -> vm.showOverlay(Overlay.ERROR_LOG)
+                        result == SnackbarResult.ActionPerformed -> m.onAction?.invoke()
+                        else -> m.onDismiss?.invoke()
+                    }
+                }
             }
         }
     }
