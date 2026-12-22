@@ -798,17 +798,15 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     fun moveFavourites(shown: List<String>, moving: Collection<String>, before: Int) =
         setFavouriteOrder(Sorting.moveFavourites(shown, moving, before))
 
-    /** The open folder's favourites in [order] (all of them, as on screen); it then stays, with 5 s to undo. */
-    fun setFavouriteOrder(order: List<String>) = changeFavouriteOrder(order, "Favourites reordered")
+    /** The open folder's favourites in [order] (all of them, as on screen); it then stays. No message: moving back is the undo. */
+    fun setFavouriteOrder(order: List<String>) = changeFavouriteOrder(order)
 
-    /** The open folder's favourites go back to its sort, with 5 s to undo. */
-    fun resetFavouriteOrder() = changeFavouriteOrder(null, "Favourites in folder order")
+    /** The open folder's favourites go back to its sort. */
+    fun resetFavouriteOrder() = changeFavouriteOrder(null)
 
-    private fun changeFavouriteOrder(order: List<String>?, text: String) {
+    private fun changeFavouriteOrder(order: List<String>?) {
         val path = _listing.value?.path ?: return
-        val before = settingsStore.favouriteOrders.value[path]
         settingsStore.setFavouriteOrder(path, order)
-        errors.message(UiMessage(text, actionLabel = "Undo", durationMs = 5000, onAction = { settingsStore.setFavouriteOrder(path, before) }))
     }
 
     // ------------------------------------------------------------------ recent folders
@@ -873,19 +871,25 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                 }
             }
             tickets.forEach { listing?.remove(it.first.path) }
-            if (failed.isNotEmpty()) {
-                errors.notify(
-                    if (failed.size == 1) "Couldn't delete ${failed[0].name}" else "Couldn't delete ${failed.size} files",
-                    failed[0].path,
-                )
+            val failure = when (failed.size) {
+                0 -> null
+                1 -> "Couldn't delete ${failed[0].name}"
+                else -> "Couldn't delete ${failed.size} files"
             }
-            if (tickets.isEmpty()) return@launch
-            val text = if (tickets.size == 1) "Deleted ${tickets[0].first.name}" else "Deleted ${tickets.size} files"
+            if (tickets.isEmpty()) {
+                if (failure != null) errors.notify(failure, failed[0].path, important = true)
+                return@launch
+            }
+            // One message at a time: a failure goes into the Undo message rather than being replaced by it at once.
+            if (failure != null) errors.log(failure, failed[0].path)
+            val deleted = if (tickets.size == 1) "Deleted ${tickets[0].first.name}" else "Deleted ${tickets.size} files"
+            val text = if (failure == null) deleted else "$deleted. $failure"
             errors.message(
                 UiMessage(
                     text,
                     actionLabel = "Undo",
                     durationMs = 5000,
+                    important = true,
                     onAction = {
                         viewModelScope.launch {
                             val back = withContext(Dispatchers.IO) { tickets.filter { mv.trash.restore(it.second) }.map { it.first } }
@@ -923,6 +927,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                 text,
                 actionLabel = "Undo",
                 durationMs = 5000,
+                important = true,
                 onAction = {
                     restore(held)
                     onRestored(held.map { it.shown })
@@ -1079,7 +1084,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                         val name = destDir.substringAfterLast('/')
                         when {
                             r.failed.isEmpty() && undo != null && r.done > 0 ->
-                                errors.message(UiMessage("Moved ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo))
+                                errors.message(UiMessage("Moved ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, important = true))
                             r.failed.isEmpty() -> if (r.done > 0 || !quietIfNothing) errors.notify("${if (move) "Moved" else "Copied"} ${r.done} to $name", log = false)
                             else -> {
                                 r.failed.forEach { (p, why) -> errors.readError(p, why) }
