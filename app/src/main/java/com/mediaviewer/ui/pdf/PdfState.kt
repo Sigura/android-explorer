@@ -66,6 +66,9 @@ class PdfState(private val vm: AppViewModel, val screen: Screen.Pdf) {
 
     var selection by mutableStateOf<PdfSelection?>(null)
     var pagesOpen by mutableStateOf(false)
+
+    /** A touch tap on the page hides the top bar for reading, and the next one brings it back. */
+    var barsHidden by mutableStateOf(false)
     var goTo by mutableStateOf(false)
 
     suspend fun loadAnchor() {

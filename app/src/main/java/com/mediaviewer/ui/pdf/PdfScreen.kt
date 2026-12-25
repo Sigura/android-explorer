@@ -9,9 +9,12 @@ import android.graphics.Point
 import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,6 +68,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -77,13 +81,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -101,6 +105,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -111,14 +116,17 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -146,17 +154,17 @@ import com.mediaviewer.ui.common.middleEllipsis
 import com.mediaviewer.ui.common.shareFiles
 import com.mediaviewer.ui.common.topInset
 import com.mediaviewer.ui.common.uriFor
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.pow
-import kotlin.math.roundToInt
 
 /** A rendered page or tile and the scale (px per point) it was rendered at. */
 private class Rendered(val bitmap: Bitmap, val scale: Float) {
@@ -420,13 +428,16 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
             .focusable(),
     ) {
         val compact = maxWidth < 600.dp
+        val bars = !state.barsHidden || state.findOpen || state.pagesOpen || state.selection != null || state.error != null
         Column(Modifier.fillMaxSize()) {
-            TopBar(
-                state, view, compact,
-                onBack = ::close, onFind = { if (state.findOpen) closeFind() else openFind() },
-                onShare = { shareFiles(context, listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
-                onCopy = ::copySelection, onCopyPage = ::copyPage,
-            )
+            AnimatedVisibility(bars, enter = expandVertically(), exit = shrinkVertically()) {
+                TopBar(
+                    state, view, compact,
+                    onBack = ::close, onFind = { if (state.findOpen) closeFind() else openFind() },
+                    onShare = { shareFiles(context, listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
+                    onCopy = ::copySelection, onCopyPage = ::copyPage,
+                )
+            }
             if (state.findOpen) FindBar(state, findFocus, onStep = ::findStep, onClose = ::closeFind)
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.navigationBars)) {
@@ -435,6 +446,21 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     when {
                         err != null -> Message(err, state, onOpenWith = ::openWith)
                         session != null && sz != null -> Pages(state, session, sz, view, viewFocus, context)
+                        // Opening: a long file reads every page's size first.
+                        else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    }
+                    // Reading with the bar hidden: where you are, out of the way.
+                    if (!bars && sz != null) {
+                        Text(
+                            "${view.page() + 1} / ${state.pageCount}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
                     }
                 }
                 if (state.pagesOpen && session != null && sizes != null && state.error == null) {
@@ -453,7 +479,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     }
 }
 
-/** `ACTION_SEND` of the file as `application/pdf`, through the chooser, for a PDF editor to open (README §3.11). */
+/** `ACTION_EDIT` of the file as `application/pdf`, through the chooser, for a PDF editor to open (README §3.11). */
 private fun sendForEditing(context: Context, path: String) {
     val uri = uriFor(context, path) ?: return
     val edit = Intent(Intent.ACTION_EDIT)
@@ -729,8 +755,21 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                 }
             }
         }
-        fun tap(at: Offset) {
-            val (p, pt) = view.hit(at.x, at.y) ?: return run { state.selection = null }
+        // Waits out a double tap, which zooms instead.
+        var barsJob by remember { mutableStateOf<Job?>(null) }
+        val doubleTapMs = LocalViewConfiguration.current.doubleTapTimeoutMillis
+        val haptics = LocalHapticFeedback.current
+        fun toggleBars() {
+            barsJob = scope.launch {
+                delay(doubleTapMs)
+                state.barsHidden = !state.barsHidden
+            }
+        }
+        fun tap(at: Offset, touch: Boolean) {
+            fun empty() {
+                if (state.selection != null) state.selection = null else if (touch) toggleBars()
+            }
+            val (p, pt) = view.hit(at.x, at.y) ?: return empty()
             val link = links[p]?.firstOrNull { l -> l.bounds.any { it.contains(pt.x.toFloat(), pt.y.toFloat()) } }
             when (link) {
                 // The address comes from the file: only web and mail links leave the app (a file:// one would throw).
@@ -747,7 +786,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                     }
                 }
                 is PdfLink.Page -> view.show(link.page.coerceIn(0, sizes.size - 1), RectF(0f, link.y, 1f, link.y + 1f))
-                null -> state.selection = null
+                null -> empty()
             }
         }
 
@@ -763,6 +802,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                     var lastPos = Offset.Zero
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        barsJob?.cancel()
                         // A right-click is not a tap: no link, no double-tap zoom.
                         val secondary = currentEvent.buttons.isSecondaryPressed
                         var cancelled = false
@@ -779,6 +819,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                             val ev = if (wait == Long.MAX_VALUE) awaitPointerEvent() else withTimeoutOrNull(max(1L, wait)) { awaitPointerEvent() }
                             if (ev == null) {
                                 mode = Gesture.SELECT
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 selectFrom = view.hit(down.position.x, down.position.y)
                                 select(down.position)
                                 continue
@@ -829,7 +870,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                             } else {
                                 lastUp = upAt
                                 lastPos = down.position
-                                tap(down.position)
+                                tap(down.position, down.type == PointerType.Touch)
                             }
                             Gesture.PAN -> {
                                 val v = tracker.calculateVelocity()

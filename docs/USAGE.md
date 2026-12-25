@@ -78,7 +78,7 @@ Names of media tiles show on focus, hover and in selection mode, or always with 
 
 A field with a broken regular expression shows the reason, and Search stays off until it is fixed. Results stream in while the search runs, with the number found, the files and folders checked and the folder being read; **Stop** ends it. The form folds into a one-line summary (tap it to change the search). Each result shows its folder, size and date; a text match shows up to 3 matching lines with the matches marked and how many more lines match. A search stops at 5,000 results.
 
-A tap on a result opens its folder with the file focused (a folder opens itself); a tap on a matching line opens the file in the editor with Find on that match. Back returns to the results. The last search, the last 10 searches (*Recent searches*, a tap fills the form) and 20 searched folders are kept between visits; the results stay until the app is closed.
+A tap on a result opens the file where the app can show it (a PDF in the viewer, a text or code file in the editor) and otherwise its folder with the file focused (a folder opens itself); a tap on a matching line opens the file in the editor with Find on that match. Back returns to the results. The form's fields have a ✕ to clear them, and *Search* is also in the top bar, above the keyboard. The last search, the last 10 searches (*Recent searches*, a tap fills the form) and 20 searched folders are kept between visits; the results stay until the app is closed.
 
 ## PDF viewer
 
@@ -87,8 +87,9 @@ A tap (or `Enter`) on a PDF opens it in the app; *Open with…* in the context m
 - Every page one under another on grey, fitted to the width. It opens where it was left: the same page, place and zoom.
 - **Zoom:** pinch, double tap (2.5× and back), `Ctrl` + wheel, `+` / `-`, the zoom buttons (⋮ on phones), `Ctrl` + 0 or *Fit width*. From 0.25× to 20×; text stays sharp when zoomed in.
 - **Move:** drag and fling, the wheel (`Shift` + wheel sideways), `Page Up` / `Page Down`, `Space` / `Shift` + `Space`, `Home` / `End`, arrows. On a TV remote: ↑ ↓ scroll (↑ at the top goes to the top bar), ← → previous / next page (sideways when zoomed in), the centre button zooms in and back.
+- **Reading on a touch screen:** a tap on the page (not on a link) hides the top bar, leaving the page number in a corner; another tap brings it back. Find, the page grid, a selection and messages keep it shown. A spinner shows while a long file opens.
 - **Page n / N** under the name in the top bar: a tap (or `G`, `Ctrl` + G) asks for a page number. The grid button shows every page as a thumbnail: a tap goes there (on phones the grid fills the screen and closes).
-- **Top bar:** *Share*, *Open with…*, *Edit* (sends the file to a PDF editor), *Print* (`Ctrl` + P); on phones in ⋮.
+- **Top bar:** *Share*, *Open with…*, *Edit* (opens the file in a PDF editor), *Print* (`Ctrl` + P); on phones in ⋮.
 - **Android 15, or Android 12–14 with the PDF module update** (Google Play system updates): 🔍 *Find* (`Ctrl` + F: `3 / 17`, `Enter` / `Shift` + `Enter`, `F3`, `Esc`), a long press selects a word and a drag extends it (*Copy*, `Ctrl` + C), *Copy page text* in ⋮, links open (web addresses in the browser, pages of the file scroll there), and protected files ask for their password. Older versions don't have these: the controls are hidden, and a protected file shows a message.
 - A file that can't be shown (protected, damaged, empty, too slow, a page too large for memory, or one that closed the app last time) shows why, with *Open with…* (and *Try again* where it may help).
 
