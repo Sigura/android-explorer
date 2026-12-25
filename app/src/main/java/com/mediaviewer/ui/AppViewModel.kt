@@ -523,6 +523,8 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     // ------------------------------------------------------------------ navigation
 
     fun openFolder(path: String, focus: String? = null, showBusy: Boolean = true) {
+        // Back returns to the search results only from the folder a result opened ([openSearchHit] sets it again).
+        searchReturn = null
         _listing.value?.let { if (it.path != path) it.close() }
         val current = _listing.value
         val listing = if (current != null && current.path == path) {
@@ -629,6 +631,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     }
 
     fun goRoot() {
+        searchReturn = null
         _listing.value?.close()
         _listing.value = null
         prefetchJob?.cancel()
@@ -748,7 +751,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         searchReturn = parent
         if (find != null) {
             searchReturn = entry.path
-            openText(entry, orElse = {}, find = find)
+            openText(entry, orElse = { searchReturn = parent }, find = find)
         }
     }
 

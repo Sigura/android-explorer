@@ -3,6 +3,8 @@ package com.mediaviewer.ui.common
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -225,8 +227,9 @@ private class ImageAdapter(context: Context, private val file: File) : DrawnAdap
             BitmapFactory.decodeFile(file.path, o)
             var sample = 1
             while (max(o.outWidth, o.outHeight) / sample > MAX_SIDE) sample *= 2
-            bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            val raw = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: throw IOException("Can't decode ${file.name}")
+            bitmap = upright(raw)
         }
         return 1
     }
@@ -244,6 +247,27 @@ private class ImageAdapter(context: Context, private val file: File) : DrawnAdap
     override fun onFinish() {
         bitmap?.recycle()
         bitmap = null
+    }
+
+    /** Camera photos often keep their pixels sideways with an EXIF orientation; BitmapFactory ignores it. */
+    private fun upright(b: Bitmap): Bitmap {
+        val o = try {
+            ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } catch (e: IOException) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        val m = Matrix()
+        when (o) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { m.setRotate(90f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { m.setRotate(-90f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.setRotate(-90f)
+            else -> return b
+        }
+        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true).also { if (it !== b) b.recycle() }
     }
 
     private companion object {

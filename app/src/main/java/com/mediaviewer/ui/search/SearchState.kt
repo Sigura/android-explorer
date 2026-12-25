@@ -77,6 +77,9 @@ class SearchState(private val vm: AppViewModel) {
         vm.settingsStore.saveSearch(vm.settingsStore.search.value.after(q))
         val started = SystemClock.elapsedRealtime()
         job = vm.viewModelScope.launch {
+            // A search replaced by a newer one must not mark the newer one stopped.
+            val me = coroutineContext[Job]
+            fun current() = job === me
             try {
                 finder.run(roots, q).collect { u ->
                     hits.addAll(u.hits)
@@ -86,11 +89,13 @@ class SearchState(private val vm: AppViewModel) {
                     limited = u.limited
                 }
             } catch (e: CancellationException) {
-                stopped = true
+                if (current()) stopped = true
                 throw e
             } finally {
-                running = false
-                tookMs = SystemClock.elapsedRealtime() - started
+                if (current()) {
+                    running = false
+                    tookMs = SystemClock.elapsedRealtime() - started
+                }
             }
         }
     }

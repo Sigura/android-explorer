@@ -64,6 +64,11 @@ object PdfGuard {
 
     fun isCrashed(f: File): Boolean = key(f) in list()
 
+    /** Called by the crash handler: an uncaught Java exception says nothing about the PDFs being rendered. */
+    fun clearMarkers() {
+        dir?.listFiles { f -> f.name.endsWith(".open") }?.forEach { it.delete() }
+    }
+
     /** *Try again* on the message screen. */
     @Synchronized
     fun forget(f: File) {
