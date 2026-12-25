@@ -715,10 +715,18 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
             val (p, pt) = view.hit(at.x, at.y) ?: return run { state.selection = null }
             val link = links[p]?.firstOrNull { l -> l.bounds.any { it.contains(pt.x.toFloat(), pt.y.toFloat()) } }
             when (link) {
-                is PdfLink.Web -> try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.uri)))
-                } catch (e: android.content.ActivityNotFoundException) {
-                    state.selection = null
+                // The address comes from the file: only web and mail links leave the app (a file:// one would throw).
+                is PdfLink.Web -> {
+                    val uri = Uri.parse(link.uri)
+                    if (uri.scheme?.lowercase() in LINK_SCHEMES) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            state.selection = null
+                        } catch (e: SecurityException) {
+                            state.selection = null
+                        }
+                    }
                 }
                 is PdfLink.Page -> view.show(link.page.coerceIn(0, sizes.size - 1), RectF(0f, link.y, 1f, link.y + 1f))
                 null -> state.selection = null
@@ -1016,3 +1024,4 @@ private val SELECTION = Color(0x553D8BFF)
 private const val RENDER_DELAY_MS = 90L
 private const val WHEEL_PX = 48f
 private const val MAX_THUMBS = 120
+private val LINK_SCHEMES = setOf("http", "https", "mailto")

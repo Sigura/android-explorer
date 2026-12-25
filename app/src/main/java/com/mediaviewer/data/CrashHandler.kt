@@ -31,6 +31,8 @@ object CrashHandler {
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             try {
                 Log.e(TAG, "Uncaught exception in ${thread.name}", e)
+                // A Java crash is not the PDF's fault: its markers would blame a file being rendered meanwhile.
+                com.mediaviewer.data.pdf.PdfGuard.clearMarkers()
                 File(app.filesDir, PENDING).writeText(report(thread, e))
                 app.startActivity(
                     Intent(app, CrashActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
