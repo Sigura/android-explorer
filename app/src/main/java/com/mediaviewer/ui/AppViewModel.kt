@@ -983,8 +983,21 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
             }
             // One message at a time: a failure goes into the Undo message rather than being replaced by it at once.
             if (failure != null) errors.log(failure, failed[0].path)
+            // A file the trash couldn't take (no trash folder, or the rename failed) is already gone: no Undo for it.
+            val (undoable, gone) = tickets.partition { it.second.trashed.isNotEmpty() }
             val deleted = if (tickets.size == 1) "Deleted ${tickets[0].first.name}" else "Deleted ${tickets.size} files"
-            val text = if (failure == null) deleted else "$deleted. $failure"
+            val permanent = when {
+                gone.isEmpty() -> null
+                gone.size == tickets.size -> "Deleted for good: it couldn't go to the trash"
+                gone.size == 1 -> "${gone[0].first.name} was deleted for good: it couldn't go to the trash"
+                else -> "${gone.size} were deleted for good: they couldn't go to the trash"
+            }
+            if (permanent != null) errors.log(permanent, gone[0].first.path)
+            val text = listOfNotNull(deleted, permanent, failure).joinToString(". ")
+            if (undoable.isEmpty()) {
+                errors.notify(text, log = false, important = true)
+                return@launch
+            }
             errors.message(
                 UiMessage(
                     text,
@@ -993,13 +1006,13 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                     important = true,
                     onAction = {
                         viewModelScope.launch {
-                            val back = withContext(Dispatchers.IO) { tickets.filter { mv.trash.restore(it.second) }.map { it.first } }
+                            val back = withContext(Dispatchers.IO) { undoable.filter { mv.trash.restore(it.second) }.map { it.first } }
                             back.forEach { listing?.add(it) }
                             onRestored(back)
                         }
                     },
                     onDismiss = {
-                        viewModelScope.launch(Dispatchers.IO) { tickets.forEach { mv.trash.purge(it.second) } }
+                        viewModelScope.launch(Dispatchers.IO) { undoable.forEach { mv.trash.purge(it.second) } }
                     },
                 ),
             )

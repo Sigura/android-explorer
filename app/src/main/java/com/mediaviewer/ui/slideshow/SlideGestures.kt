@@ -87,7 +87,8 @@ fun Modifier.slideGestures(
                 val ev = awaitPointerEvent()
                 if (ev.changes.count { it.pressed } > 1) return 2
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: return 3
-                if (!ch.pressed) return 0
+                // A release consumed elsewhere: the system took the touch (palm, a system gesture), not a tap.
+                if (!ch.pressed) return if (ch.isConsumed) 3 else 0
                 last = ch.position
                 if ((ch.position - down.position).getDistance() > slop) return 1
             }

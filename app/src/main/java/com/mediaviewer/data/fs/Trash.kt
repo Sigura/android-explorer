@@ -30,6 +30,7 @@ class Trash(context: Context) {
         var n = 1
         while (dst.exists()) dst = File(dir, "${n++}_${src.name}")
         if (!src.renameTo(dst)) return directDelete(src)
+        FileChanges.changed(path)
         val t = Ticket(path, dst.path)
         pending[t.trashed] = t
         save()
@@ -42,6 +43,7 @@ class Trash(context: Context) {
         save()
         if (t.trashed.isEmpty()) return false // deleted directly, nothing to restore
         val ok = File(t.trashed).renameTo(File(t.original))
+        if (ok) FileChanges.changed(t.original)
         cleanupDir(File(t.trashed).parentFile)
         return ok
     }
@@ -57,7 +59,7 @@ class Trash(context: Context) {
     }
 
     private fun directDelete(src: File): Ticket? =
-        if (src.deleteRecursively()) Ticket(src.path, "") else null
+        if (src.deleteRecursively()) Ticket(src.path, "").also { FileChanges.changed(src.path) } else null
 
     private fun cleanupDir(dir: File?) {
         if (dir != null && dir.name == TRASH_DIR && dir.list()?.isEmpty() == true) dir.delete()

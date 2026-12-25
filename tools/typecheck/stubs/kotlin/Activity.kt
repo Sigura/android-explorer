@@ -18,6 +18,12 @@ interface OnBackPressedDispatcherOwner : LifecycleOwner {
 
 class OnBackPressedDispatcher {
     fun onBackPressed() {}
+    fun addCallback(onBackPressedCallback: OnBackPressedCallback) {}
+}
+
+abstract class OnBackPressedCallback(enabled: Boolean) {
+    abstract fun handleOnBackPressed()
+    fun remove() {}
 }
 
 class SystemBarStyle private constructor() {

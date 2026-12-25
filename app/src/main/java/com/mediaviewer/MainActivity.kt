@@ -5,12 +5,15 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -74,6 +77,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
+    private val backGuardEnd = Handler(Looper.getMainLooper())
+    private val dropBack = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() = Unit
+    }
+    private val endBackGuard = Runnable { dropBack.remove() }
     private val vm: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -136,12 +144,22 @@ class MainActivity : ComponentActivity() {
         vm.connectPlayerIfRunning()
     }
 
+    private fun rightPressed() {
+        MouseBack.lastSecondaryPress = SystemClock.uptimeMillis()
+        // From Android 13 on a Back can come only through the dispatcher, with no key event: for
+        // that short while a callback takes it. The dispatcher asks the last one added first.
+        backGuardEnd.removeCallbacks(endBackGuard)
+        dropBack.remove()
+        onBackPressedDispatcher.addCallback(dropBack)
+        backGuardEnd.postDelayed(endBackGuard, MouseBack.RIGHT_CLICK_BACK_MS)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         FileDrop.shiftHeld = ev.metaState and KeyEvent.META_SHIFT_ON != 0
         if (ev.actionMasked == MotionEvent.ACTION_DOWN && ev.isFromSource(InputDevice.SOURCE_MOUSE) &&
             ev.buttonState and MotionEvent.BUTTON_SECONDARY != 0
         ) {
-            MouseBack.lastSecondaryPress = SystemClock.uptimeMillis()
+            rightPressed()
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -150,7 +168,7 @@ class MainActivity : ComponentActivity() {
         // Mouse hover and wheel carry the keyboard's modifiers too (todo §11.3).
         FileDrop.shiftHeld = ev.metaState and KeyEvent.META_SHIFT_ON != 0
         if (ev.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && ev.actionButton == MotionEvent.BUTTON_SECONDARY) {
-            MouseBack.lastSecondaryPress = SystemClock.uptimeMillis()
+            rightPressed()
         }
         return super.dispatchGenericMotionEvent(ev)
     }

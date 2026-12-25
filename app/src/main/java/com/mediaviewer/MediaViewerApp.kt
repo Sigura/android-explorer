@@ -12,6 +12,7 @@ import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
 import com.mediaviewer.data.CrashHandler
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.fs.MediaScan
 import com.mediaviewer.data.fs.RecentFiles
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.history.BookFolder
@@ -71,6 +72,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
         if (CrashHandler.isCrashProcess(this)) return
         CrashHandler.install(this)
         PdfGuard.init(filesDir)
+        MediaScan.install(this)
         // Books on a camera or phone over USB (todo §11.4): their folders come from the device.
         BookFolder.device = object : BookFolder.Device {
             override fun list(folder: String): List<FileEntry>? = try {
