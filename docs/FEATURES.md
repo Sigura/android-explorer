@@ -63,6 +63,14 @@
 | Drop files or folders from other apps into the open folder, onto a folder tile, or onto a home screen folder or volume; `Ctrl` + V pastes copied files | ✅ (§2 Desktops)             |
 | Own tiles dropped with `Shift` held (in one window or between two) are moved, with *Undo*                                                             | ✅ (untested on a device)    |
 
+### Search files
+
+| Feature                                                                                                                         | Status                    |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| By name (wildcards or regular expressions), names to skip, file types, in every volume, picked folders or a device             | ✅ (untested on a device) |
+| By text inside text and code files (plain or regex, match case, whole word), with the matching lines                            | ✅ (untested on a device) |
+| Results stream in and open their folder, or the editor at the match; Back returns to them; recent searches and folders are kept | ✅ (untested on a device) |
+
 ### Text editor
 
 | Feature                                                                                                                             | Status |

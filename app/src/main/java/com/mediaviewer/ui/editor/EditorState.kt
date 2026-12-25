@@ -20,6 +20,7 @@ import com.mediaviewer.domain.Spans
 import com.mediaviewer.domain.TextChange
 import com.mediaviewer.domain.TextSearch
 import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.FindAt
 import com.mediaviewer.ui.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,7 +41,7 @@ class EditorState(private val vm: AppViewModel, screen: Screen.Editor) {
     var language by mutableStateOf(Highlight.language(screen.doc.name))
         private set
 
-    var value by mutableStateOf(TextFieldValue(screen.draft ?: screen.doc.text))
+    var value by mutableStateOf((screen.draft ?: screen.doc.text).let { TextFieldValue(it, TextRange(findOffset(it, screen.find))) })
         private set
 
     /** Colours for [value]; moved along with each edit until the next lexing pass. */
@@ -66,10 +67,11 @@ class EditorState(private val vm: AppViewModel, screen: Screen.Editor) {
 
     // ------------------------------------------------------------------ find (todo §10.6)
 
-    var findOpen by mutableStateOf(false)
+    // Opened from a *Search files* result: Find shows the matched text on its line.
+    var findOpen by mutableStateOf(screen.find != null)
         private set
-    var query by mutableStateOf("")
-    var matchCase by mutableStateOf(false)
+    var query by mutableStateOf(screen.find?.query ?: "")
+    var matchCase by mutableStateOf(screen.find != null)
 
     /** The replace row under the find field (`Ctrl` + H); never for read-only files. */
     var replaceOpen by mutableStateOf(false)
@@ -86,6 +88,13 @@ class EditorState(private val vm: AppViewModel, screen: Screen.Editor) {
     /** Bumped on each jump, so the read-only list scrolls even to the same line again. */
     var jumps by mutableIntStateOf(0)
         private set
+
+    private fun findOffset(text: String, at: FindAt?): Int {
+        if (at == null) return 0
+        val starts = TextSearch.lineStarts(text)
+        val line = starts.getOrNull(at.line - 1) ?: return 0
+        return minOf(text.length, line + at.column)
+    }
 
     fun openFind() {
         if (!findOpen) {

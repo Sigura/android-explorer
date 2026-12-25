@@ -48,7 +48,16 @@ import java.io.File
  * the files are in) can't be picked.
  */
 @Composable
-fun FolderPicker(vm: AppViewModel, start: String, move: Boolean, from: String = start, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun FolderPicker(
+    vm: AppViewModel,
+    start: String,
+    move: Boolean,
+    from: String = start,
+    title: String = if (move) "Move to…" else "Copy to…",
+    confirm: String = if (move) "Move here" else "Copy here",
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val volumes by vm.volumes.collectAsState()
     val devices by vm.devices.collectAsState()
     val settings by vm.settings.collectAsState()
@@ -81,10 +90,9 @@ fun FolderPicker(vm: AppViewModel, start: String, move: Boolean, from: String = 
             recent.take(6).map { it.path to it.path.substringAfterLast('/') })
             .distinctBy { it.first }
     }
-    val verb = if (move) "Move" else "Copy"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("$verb to…") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -118,7 +126,7 @@ fun FolderPicker(vm: AppViewModel, start: String, move: Boolean, from: String = 
             }
         },
         confirmButton = {
-            TextButton(onClick = { onPick(dir) }, enabled = dir != from) { Text("$verb here") }
+            TextButton(onClick = { onPick(dir) }, enabled = dir != from) { Text(confirm) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

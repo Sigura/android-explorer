@@ -55,6 +55,7 @@ import com.mediaviewer.ui.browser.FileDrop
 import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.common.WaitIndicator
+import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.editor.EditorScreen
 import com.mediaviewer.ui.playback.FULL_PLAYER_HEIGHT
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
@@ -269,6 +270,7 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
             Overlay.SETTINGS -> SettingsScreen(vm)
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.PLAYER -> PlayerScreen(vm)
+            Overlay.SEARCH -> SearchScreen(vm)
             null -> Unit
         }
         val startOver by vm.startOver.collectAsState()
