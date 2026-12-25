@@ -12,8 +12,10 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -59,6 +62,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
@@ -71,6 +75,8 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -79,6 +85,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -89,6 +96,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -107,6 +115,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -138,6 +148,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -266,6 +277,8 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     val rootFocus = remember { FocusRequester() }
     val viewFocus = remember { FocusRequester() }
     val findFocus = remember { FocusRequester() }
+    val settings by vm.settings.collectAsState()
+    val night = settings.pdfNight
 
     // The renderer is open only while the screen is visible: closed on ON_STOP, opened again on ON_START.
     // Closed right in the observer: no frame runs while stopped, so a stop and start can both pass
@@ -325,6 +338,15 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     fun copySelection() {
         val text = state.selection?.text ?: return
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(state.entry.name, text))
+    }
+    fun shareSelection() {
+        val text = state.selection?.text ?: return
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        try {
+            context.startActivity(Intent.createChooser(send, null))
+        } catch (e: android.content.ActivityNotFoundException) {
+            vm.errors.notify("No app can share text", log = false)
+        }
     }
     fun copyPage() {
         val s = session ?: return
@@ -458,6 +480,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     onBack = ::close, onFind = { if (state.findOpen) closeFind() else openFind() },
                     onShare = { shareFiles(context, listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
                     onCopy = ::copySelection, onCopyPage = ::copyPage,
+                    night = night, onNight = { vm.settingsStore.update { it.copy(pdfNight = !it.pdfNight) } },
                 )
             }
             if (state.findOpen) FindBar(state, findFocus, onStep = ::findStep, onClose = ::closeFind)
@@ -467,7 +490,11 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     val sz = sizes
                     when {
                         err != null -> Message(err, state, onOpenWith = ::openWith)
-                        session != null && sz != null -> Pages(state, session, sz, view, viewFocus, context)
+                        session != null && sz != null -> Pages(
+                            state, session, sz, view, viewFocus, context, night,
+                            onCopy = { copySelection(); state.selection = null },
+                            onShare = { shareSelection(); state.selection = null },
+                        )
                         // Opening: a long file reads every page's size first.
                         else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     }
@@ -488,7 +515,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                 }
                 if (state.pagesOpen && session != null && sizes != null && state.error == null) {
                     PageGrid(
-                        session, sizes!!, view.page(),
+                        session, sizes!!, view.page(), night,
                         modifier = if (compact) Modifier.fillMaxSize() else Modifier.width(232.dp).fillMaxHeight(),
                         onPick = { p ->
                             view.goTo(p)
@@ -546,6 +573,8 @@ private fun BoxScope.ScrollHandle(view: PdfView, count: Int) {
                 Modifier
                     .offset { IntOffset(0, offset.roundToInt()) }
                     .size(44.dp, thumbH)
+                    // On the right edge, where gesture navigation's Back starts: a drag here moves the handle.
+                    .systemGestureExclusion()
                     .pointerInput(l, track) {
                         var at = 0f
                         detectVerticalDragGestures(
@@ -601,6 +630,8 @@ private fun TopBar(
     onPrint: () -> Unit,
     onCopy: () -> Unit,
     onCopyPage: () -> Unit,
+    night: Boolean,
+    onNight: () -> Unit,
 ) {
     val ready = state.pageCount > 0 && state.error == null
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
@@ -649,13 +680,16 @@ private fun TopBar(
                     @Composable
                     fun Item(label: String, enabled: Boolean = true, action: () -> Unit) =
                         DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { menu = false; action() })
-                    if (compact) {
-                        Item("Zoom in", ready) { view.zoomTo(view.zoom * PdfLayout.ZOOM_STEP) }
-                        Item("Zoom out", ready) { view.zoomTo(view.zoom / PdfLayout.ZOOM_STEP) }
-                    }
+                    // A phone pinches: no zoom steps here, so Share and Print sit higher.
                     Item("Fit width (Ctrl+0)", ready) { view.zoomTo(1f) }
                     Item("Go to page… (Ctrl+G)", ready) { state.goTo = true }
                     if (state.extended) Item("Copy page text", ready, onCopyPage)
+                    else if (ready) Item("Find and copy need Android 15 or a newer PDF module", enabled = false) {}
+                    DropdownMenuItem(
+                        text = { Text("Night reading") },
+                        trailingIcon = { if (night) Icon(Icons.Rounded.Check, contentDescription = "On") },
+                        onClick = { menu = false; onNight() },
+                    )
                     if (compact) {
                         Item("Share", action = onShare)
                         Item("Open with…", action = onOpenWith)
@@ -709,6 +743,7 @@ private fun FindBar(state: PdfState, focus: FocusRequester, onStep: (Boolean) ->
 private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit) {
     val password = kind == PdfError.Kind.PASSWORD || kind == PdfError.Kind.WRONG_PASSWORD
     var typed by remember { mutableStateOf("") }
+    var shown by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -730,7 +765,12 @@ private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit
                 onValueChange = { typed = it },
                 singleLine = true,
                 label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { shown = !shown }) {
+                        Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = if (shown) "Hide password" else "Show password")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (typed.isNotEmpty()) state.retry(typed) }),
                 modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
@@ -757,7 +797,17 @@ private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit
  */
 @Composable
 @OptIn(FlowPreview::class)
-private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, view: PdfView, focus: FocusRequester, context: Context) {
+private fun Pages(
+    state: PdfState,
+    session: PdfSession,
+    sizes: List<PageSize>,
+    view: PdfView,
+    focus: FocusRequester,
+    context: Context,
+    night: Boolean,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+) {
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.toPx() }
     val budget = remember { min(Runtime.getRuntime().maxMemory() / 5, 160L shl 20) }
@@ -851,6 +901,25 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                 }
             }
         }
+        fun animateZoom(to: Float, fx: Float, fy: Float) {
+            fling?.cancel()
+            fling = scope.launch { animate(view.zoom, to, animationSpec = tween(ZOOM_ANIM_MS)) { z, _ -> view.zoomTo(z, fx, fy) } }
+        }
+        // A link tapped shows for a moment; after a jump inside the file, a way back for a while.
+        var flash by remember { mutableStateOf<Pair<Int, List<RectF>>?>(null) }
+        LaunchedEffect(flash) {
+            if (flash != null) {
+                delay(LINK_FLASH_MS)
+                flash = null
+            }
+        }
+        var back by remember { mutableStateOf<Pair<PdfAnchor, Int>?>(null) }
+        LaunchedEffect(back) {
+            if (back != null) {
+                delay(BACK_SHOWN_MS)
+                back = null
+            }
+        }
         // Waits out a double tap, which zooms instead.
         var barsJob by remember { mutableStateOf<Job?>(null) }
         val doubleTapMs = LocalViewConfiguration.current.doubleTapTimeoutMillis
@@ -867,6 +936,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
             }
             val (p, pt) = view.hit(at.x, at.y) ?: return empty()
             val link = links[p]?.firstOrNull { l -> l.bounds.any { it.contains(pt.x.toFloat(), pt.y.toFloat()) } }
+            if (link != null) flash = p to link.bounds
             when (link) {
                 // The address comes from the file: only web and mail links leave the app (a file:// one would throw).
                 is PdfLink.Web -> {
@@ -881,7 +951,10 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                         }
                     }
                 }
-                is PdfLink.Page -> view.show(link.page.coerceIn(0, sizes.size - 1), RectF(0f, link.y, 1f, link.y + 1f))
+                is PdfLink.Page -> {
+                    view.anchor()?.let { back = it to view.page() }
+                    view.show(link.page.coerceIn(0, sizes.size - 1), RectF(0f, link.y, 1f, link.y + 1f))
+                }
                 null -> empty()
             }
         }
@@ -890,7 +963,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
             Modifier
                 .fillMaxSize()
                 .focusRequester(focus)
-                .onKeyEvent { ev -> keys(ev, view, state) }
+                .onKeyEvent { ev -> keys(ev, view, state) { animateZoom(PdfLayout.doubleTapZoom(view.zoom), layout.viewW / 2, layout.viewH / 2) } }
                 .focusable()
                 .pointerInput(layout) {
                     val slop = viewConfiguration.touchSlop
@@ -962,7 +1035,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                                 lastUp = 0L
                             } else if (second) {
                                 lastUp = 0L
-                                view.zoomTo(PdfLayout.doubleTapZoom(view.zoom), down.position.x, down.position.y)
+                                animateZoom(PdfLayout.doubleTapZoom(view.zoom), down.position.x, down.position.y)
                             } else {
                                 lastUp = upAt
                                 lastPos = down.position
@@ -1006,7 +1079,51 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                 },
         ) {
             if (view.layout !== layout) return@Canvas
-            drawPages(layout, view, pages, tiles, state)
+            drawPages(layout, view, pages, tiles, state, night, flash)
+        }
+
+        state.selection?.takeIf { it.bounds.isNotEmpty() }?.let { sel ->
+            val barH = with(density) { 48.dp.toPx() }
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 6.dp,
+                tonalElevation = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset {
+                        // Above the selection, or below it when there is no room above.
+                        val r = layout.pageRect(sel.page, view.zoom)
+                        val sc = layout.scale(view.zoom)
+                        val top = r.top + sel.bounds.minOf { it.top } * sc - view.y
+                        val bottom = r.top + sel.bounds.maxOf { it.bottom } * sc - view.y
+                        val y = if (top - barH - gap >= 0) top - barH - gap else min(bottom + gap, h - barH)
+                        IntOffset(0, y.coerceAtLeast(0f).roundToInt())
+                    },
+            ) {
+                Row(Modifier.height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onCopy) { Text("Copy") }
+                    TextButton(onClick = onShare) { Text("Share") }
+                }
+            }
+        }
+
+        back?.let { (a, page) ->
+            Surface(
+                onClick = {
+                    view.place(layout, a)
+                    back = null
+                },
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 6.dp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp),
+            ) {
+                Row(Modifier.height(48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, Modifier.size(18.dp))
+                    Text("Back to page ${page + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
         }
     }
 }
@@ -1014,7 +1131,7 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
 private enum class Gesture { NONE, PAN, ZOOM, SELECT }
 
 /** Keys of the page area (README §2 "PDF viewer"); an Up at the top lets the focus move to the top bar. */
-private fun keys(ev: KeyEvent, view: PdfView, state: PdfState): Boolean {
+private fun keys(ev: KeyEvent, view: PdfView, state: PdfState, toggleZoom: () -> Unit): Boolean {
     if (ev.type != KeyEventType.KeyDown) return false
     val l = view.layout ?: return false
     val line = l.viewH * 0.1f
@@ -1038,7 +1155,7 @@ private fun keys(ev: KeyEvent, view: PdfView, state: PdfState): Boolean {
             true
         }
         // TV remotes have no + and -: the centre button zooms in and back like a double tap.
-        ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter -> view.zoomTo(PdfLayout.doubleTapZoom(view.zoom)).let { true }
+        ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter -> toggleZoom().let { true }
         ev.key == Key.G && state.pageCount > 0 -> {
             state.goTo = true
             true
@@ -1047,7 +1164,16 @@ private fun keys(ev: KeyEvent, view: PdfView, state: PdfState): Boolean {
     }
 }
 
-private fun DrawScope.drawPages(layout: PdfLayout, view: PdfView, pages: Map<Int, Rendered>, tiles: Map<TileKey, Rendered>, state: PdfState) {
+private fun DrawScope.drawPages(
+    layout: PdfLayout,
+    view: PdfView,
+    pages: Map<Int, Rendered>,
+    tiles: Map<TileKey, Rendered>,
+    state: PdfState,
+    night: Boolean,
+    flash: Pair<Int, List<RectF>>?,
+) {
+    val filter = if (night) NIGHT_FILTER else null
     val z = view.zoom
     val s = layout.scale(z)
     val byPage = tiles.entries.groupBy { it.key.page }
@@ -1055,13 +1181,14 @@ private fun DrawScope.drawPages(layout: PdfLayout, view: PdfView, pages: Map<Int
         val r = layout.pageRect(p, z)
         val left = r.left - view.x
         val top = r.top - view.y
-        drawRect(Color.White, Offset(left, top), Size(r.width, r.height))
+        drawRect(if (night) NIGHT_PAPER else Color.White, Offset(left, top), Size(r.width, r.height))
         pages[p]?.let { img ->
             drawImage(
                 img.image,
                 dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
                 dstSize = IntSize((left + r.width).roundToInt() - left.roundToInt(), (top + r.height).roundToInt() - top.roundToInt()),
                 filterQuality = FilterQuality.Medium,
+                colorFilter = filter,
             )
         }
         // Lower-resolution tiles first, so the sharpest end up on top.
@@ -1072,7 +1199,7 @@ private fun DrawScope.drawPages(layout: PdfLayout, view: PdfView, pages: Map<Int
             val y0 = (top + k.row * tl).roundToInt()
             val x1 = (left + k.col * tl + t.bitmap.width * f).roundToInt()
             val y1 = (top + k.row * tl + t.bitmap.height * f).roundToInt()
-            drawImage(t.image, dstOffset = IntOffset(x0, y0), dstSize = IntSize(max(1, x1 - x0), max(1, y1 - y0)), filterQuality = FilterQuality.Low)
+            drawImage(t.image, dstOffset = IntOffset(x0, y0), dstSize = IntSize(max(1, x1 - x0), max(1, y1 - y0)), filterQuality = FilterQuality.Low, colorFilter = filter)
         }
         drawRect(PAGE_EDGE, Offset(left, top), Size(r.width, r.height), style = Stroke(1f))
         fun mark(rects: List<RectF>, colour: Color) {
@@ -1080,12 +1207,13 @@ private fun DrawScope.drawPages(layout: PdfLayout, view: PdfView, pages: Map<Int
         }
         state.matches.forEachIndexed { i, m -> if (m.page == p) mark(m.rects, if (i == state.current) CURRENT_MATCH else MATCH) }
         state.selection?.takeIf { it.page == p }?.let { mark(it.bounds, SELECTION) }
+        flash?.takeIf { it.first == p }?.let { mark(it.second, LINK_FLASH) }
     }
 }
 
 /** Thumbnails of every page to jump to one; drawn small on the renderer's thread as they scroll in. */
 @Composable
-private fun PageGrid(session: PdfSession, sizes: List<PageSize>, current: Int, modifier: Modifier, onPick: (Int) -> Unit) {
+private fun PageGrid(session: PdfSession, sizes: List<PageSize>, current: Int, night: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
     val thumbs = remember(session) { mutableStateMapOf<Int, Rendered>() }
     val order = remember(session) { ArrayDeque<Int>() }
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = current)
@@ -1133,10 +1261,10 @@ private fun PageGrid(session: PdfSession, sizes: List<PageSize>, current: Int, m
                         Modifier
                             .fillMaxWidth()
                             .aspectRatio(max(1, size.width).toFloat() / max(1, size.height))
-                            .background(Color.White)
+                            .background(if (night) NIGHT_PAPER else Color.White)
                             .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else PAGE_EDGE),
                     ) {
-                        thumbs[p]?.let { Image(it.image, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+                        thumbs[p]?.let { Image(it.image, contentDescription = null, modifier = Modifier.fillMaxSize(), colorFilter = if (night) NIGHT_FILTER else null) }
                     }
                     Text("${p + 1}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -1189,3 +1317,22 @@ private const val MAX_THUMBS = 120
 private val LINK_SCHEMES = setOf("http", "https", "mailto")
 
 private const val HANDLE_SHOWN_MS = 1500L
+private const val ZOOM_ANIM_MS = 220
+private const val LINK_FLASH_MS = 350L
+private const val BACK_SHOWN_MS = 8000L
+private val LINK_FLASH = Color(0x553D8BFF)
+
+// Night reading: colours inverted and softened, white paper to near black and black text to light grey.
+private const val NIGHT_SCALE = -0.88f
+private const val NIGHT_OFFSET = 240f
+private val NIGHT_PAPER = Color(0xFF101010)
+private val NIGHT_FILTER = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            NIGHT_SCALE, 0f, 0f, 0f, NIGHT_OFFSET,
+            0f, NIGHT_SCALE, 0f, 0f, NIGHT_OFFSET,
+            0f, 0f, NIGHT_SCALE, 0f, NIGHT_OFFSET,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    ),
+)

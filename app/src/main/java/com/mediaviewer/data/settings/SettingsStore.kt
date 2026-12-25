@@ -82,6 +82,8 @@ data class AppSettings(
     val editorTheme: String = "",
     /** Line numbers in a gutter, and tabs / trailing spaces marked (todo §10.8). */
     val editorLineNumbers: Boolean = false,
+    /** PDF viewer: pages drawn with their colours inverted, light text on dark. */
+    val pdfNight: Boolean = false,
     val editorWhitespace: Boolean = false,
     /** A tap on a text file opens the editor; otherwise another app (todo §6.2). */
     val textInApp: Boolean = true,
@@ -196,6 +198,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         val codeFontBundled = booleanPreferencesKey("code_font_bundled")
         val editorTheme = stringPreferencesKey("editor_theme")
         val editorLineNumbers = booleanPreferencesKey("editor_line_numbers")
+        val pdfNight = booleanPreferencesKey("pdf_night")
         val editorWhitespace = booleanPreferencesKey("editor_whitespace")
         val textInApp = booleanPreferencesKey("text_open_in_app")
         val playerCompact = booleanPreferencesKey("player_compact")
@@ -387,6 +390,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             codeFontBundled = p[K.codeFontBundled] ?: d.codeFontBundled,
             editorTheme = p[K.editorTheme] ?: d.editorTheme,
             editorLineNumbers = p[K.editorLineNumbers] ?: d.editorLineNumbers,
+            pdfNight = p[K.pdfNight] ?: d.pdfNight,
             editorWhitespace = p[K.editorWhitespace] ?: d.editorWhitespace,
             textInApp = p[K.textInApp] ?: d.textInApp,
             playerCompact = p[K.playerCompact] ?: d.playerCompact,
@@ -433,6 +437,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         p[K.codeFontBundled] = s.codeFontBundled
         p[K.editorTheme] = s.editorTheme
         p[K.editorLineNumbers] = s.editorLineNumbers
+        p[K.pdfNight] = s.pdfNight
         p[K.editorWhitespace] = s.editorWhitespace
         p[K.textInApp] = s.textInApp
         p[K.playerCompact] = s.playerCompact
