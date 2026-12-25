@@ -3,6 +3,7 @@ package com.mediaviewer.ui.search
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -15,18 +16,22 @@ import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.FileSearch
+import com.mediaviewer.domain.NaturalOrder
 import com.mediaviewer.domain.SearchPrefs
 import com.mediaviewer.domain.SearchQuery
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.ui.AppViewModel
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.io.File
-import java.io.IOException
 
 /** *Search files* (README §2): the form, the running search and its results. Lives in the view model. */
 @Stable
+/** How the results are listed: in the order found (folder by folder), or sorted. */
+enum class ResultSort(val label: String) { FOUND("Order found"), NAME("Name"), DATE("Newest first"), SIZE("Largest first") }
+
 class SearchState(private val vm: AppViewModel) {
     var query by mutableStateOf(vm.settingsStore.search.value.last)
 
@@ -34,6 +39,21 @@ class SearchState(private val vm: AppViewModel) {
     var formOpen by mutableStateOf(true)
 
     val hits = mutableStateListOf<FileFinder.Hit>()
+
+    var sort by mutableStateOf(ResultSort.FOUND)
+
+    /** Results as thumbnail tiles instead of rows. */
+    var tiles by mutableStateOf(false)
+
+    /** [hits] in [sort] order. */
+    val shown: List<FileFinder.Hit> by derivedStateOf {
+        when (sort) {
+            ResultSort.FOUND -> hits.toList()
+            ResultSort.NAME -> hits.sortedWith { a, b -> NaturalOrder.compare(a.entry.name, b.entry.name) }
+            ResultSort.DATE -> hits.sortedByDescending { it.entry.mtime }
+            ResultSort.SIZE -> hits.sortedByDescending { if (it.entry.isFolder) -1L else it.entry.size }
+        }
+    }
 
     /** Kept here so Back from a result returns to the same place in the list. */
     val list = LazyListState()

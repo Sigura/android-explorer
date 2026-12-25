@@ -69,13 +69,15 @@
 | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 | By name (wildcards or regular expressions), names to skip, file types, in every volume, picked folders or a device             | ✅ (untested on a device) |
 | By text inside text and code files (plain or regex, match case, whole word), with the matching lines                            | ✅ (untested on a device) |
-| Results stream in and open their folder, or the editor at the match; Back returns to them; recent searches and folders are kept | ✅ (untested on a device) |
+| Results stream in and open PDFs in the viewer, text in the editor (at the match), others their folder; Back returns to them; recent searches and folders are kept | ✅ (untested on a device) |
+| Results with thumbnails, as rows or tiles; sort by name, date or size; a menu: Open folder (selected), Share, Open with…, Copy path | ✅ (untested on a device) |
 
 ### PDF viewer
 
 | Feature                                                                                                                                  | Status                    |
 | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 | Tap a PDF to read it in the app: all pages in one scroll, fit to width; *Open with…* for other apps                                         | ✅ (untested on a device) |
+| A tap hides the bars for full-screen reading (immersive), with the page number in a corner                                             | ✅ (untested on a device) |
 | Pinch, double-tap, `Ctrl` + wheel and `+` / `-` zoom (0.25×–20×) with sharp tiles; drag, fling, wheel and keys to move; TV remote          | ✅ (untested on a device) |
 | Page n / N with Go to page, a grid of page thumbnails, back at the last page and zoom next time                                              | ✅ (untested on a device) |
 | Share, Open with, Edit (to a PDF editor), Print                                                                                          | ✅ (untested on a device) |

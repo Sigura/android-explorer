@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Point
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.widget.Toast
@@ -289,6 +290,12 @@ fun uriFor(context: Context, path: String): Uri? = try {
 } catch (e: IllegalArgumentException) {
     Log.w(TAG, "No content URI for $path", e)
     null
+}
+
+/** *Copy path*: the full path as text. Android 13 and later confirm a copy themselves. */
+fun copyPath(context: Context, path: String) {
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Path", path))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Path copied", Toast.LENGTH_SHORT).show()
 }
 
 /** `Ctrl` + C: the files go to the clipboard as content URIs, for pasting into another app (README §2, "Desktops"). */
