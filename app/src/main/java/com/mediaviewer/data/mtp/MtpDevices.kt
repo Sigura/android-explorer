@@ -341,6 +341,9 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
     /** Whether a device file can play straight from the device (todo §11.4) instead of from a copy. */
     fun streams(path: String): Boolean = connection(path)?.streams(path) == true
 
+    /** Everything in a device folder, hidden files too, for *Search files*. */
+    suspend fun list(dir: String): List<FileEntry> = connection(dir)?.list(dir, showHidden = true) ?: throw DeviceGone()
+
     /** Subfolders of a device folder, for the folder picker. */
     suspend fun subfolders(dir: String): List<FileEntry> = connection(dir)?.list(dir, showHidden = false)?.filter { it.isFolder } ?: throw DeviceGone()
 

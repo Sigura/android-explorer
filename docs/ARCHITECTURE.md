@@ -24,10 +24,12 @@ app/src/main/java/com/mediaviewer/
   domain/        FileEntry, NaturalOrder, Sorting, SmartCrop, SlideTimer, SlideOrder, SlideNav, Book + Playlist,
                  Highlight (syntax colours), EditHistory (undo), Lyrics + Companions (lyrics, subtitles,
                  cover names), Chapters + CueSheet, PlayerRules (shuffle order, speed steps, sleep fade),
-                 DropRules (copy / move / refuse for drops), RecentSources + RecentPaths (recent files)   (pure Kotlin)
+                 DropRules (copy / move / refuse for drops), RecentSources + RecentPaths (recent files),
+                 FileSearch (Search files patterns)   (pure Kotlin)
   data/fs/       FileTypes, FolderScanner, FolderListing, Volumes, Trash, FileOps,
                  TextFile (editor load / save / create / rename), Drafts (unsaved editor text),
-                 DropImport (files dropped from other apps), RecentFiles (MediaStore query, recent:// listings)
+                 DropImport (files dropped from other apps), RecentFiles (MediaStore query, recent:// listings),
+                 FileFinder (the Search files walk)
   data/mtp/      MtpDevices (USB devices, permission, storages), MtpConnection (calls, watchdog, listing,
                  delete, upload, events; pure Kotlin over MtpDriver), AndroidMtpDriver (android.mtp.MtpDevice),
                  MtpMirror (local copies, 2 GB budget), MtpTransfer (copy / move with a device), MtpPaths (device keys),
@@ -52,6 +54,7 @@ app/src/main/java/com/mediaviewer/
   ui/editor/     EditorScreen, EditorState (text, undo, saving, find, rename), EditorFind (find bar, rename dialog)
   ui/slideshow/  SlideshowScreen, SlideshowController, SlidePlayers (on-screen + spare video player), SlideGestures, SlideshowMenu
   ui/settings/   SettingsScreen, ErrorLogScreen
+  ui/search/     SearchScreen (form, results), SearchState (query, running search, results)
   ui/playback/   MiniPlayer, PlayerScreen
   ui/common/     Common (share, copy), ExternalApps (open with other apps)
 tools/check-media-folder.sh             runs the app code over a real folder
@@ -246,3 +249,11 @@ Tiles of other files show a picture when the file has one (todo §1.0), with a b
 - **Limit.** `RecentSources.pick` walks the rows newest first and keeps up to the per-group limit. It checks that a file exists (and drops hidden paths unless hidden files are shown) only while its group still has room, and stops once both groups are full.
 - **Folders.** `recent://mine` and `recent://apps` are listings like any folder (`FolderListing` with `RecentFiles.scan` as its scanner; no folder watcher, but `RecentFiles.watch` as its live updates: a `ContentObserver` on `MediaStore.Files`, MediaStore read again 1 s after a change and the difference applied, `RecentSources.changes`; the home screen cards reload the same way). A group lists one `FOLDER` entry per source (`recent://mine/Camera`), then its files. A group reads MediaStore again when it opens; a source folder uses the last result. Source folders get a collage from the last result (`Thumbnails.recentFolder`, not cached) and cannot be selected; a long press opens their menu, as a right-click does, where *Select its files* selects the source's files listed in the group. New files and folders, paste and drops go into a source folder's real folder (below), also a drop onto a source tile; a group, or a source without one, has none of them. The folder's *Listen* button and lecture choice are there only in a source folder whose files are all right in its real folder (below), and act on that folder. A source folder whose files share a real folder below a volume root (`RecentSources.commonFolder`: `DCIM/Camera`, `…/Telegram`) offers *Open folder* and the favourite star for that folder, in the top bar and in its tile's menu (`RecentFiles.realFolder`, from the last result). Recent folders never enter *Recent*; the one open when the app stopped is kept on its own (`last_recent_files_folder`) and restored before *Recent* while recent files are on.
 
+
+## 3.18 Search files
+
+- **Patterns** (`FileSearch`, pure Kotlin, `FileSearchTest`): wildcards become one `java.util.regex` pattern (`*` → `.*`, `?` → `.`, the rest quoted; anchored only when the pattern has a wildcard), regular expressions are used as typed. Case-insensitive matching uses `CASE_INSENSITIVE | UNICODE_CASE`; *Whole word* wraps the pattern in look-arounds on letters, digits and `_`. `FileSearch.problem` compiles each field for the form and returns the first error with its position.
+- **Walk** (`FileFinder`, plain JVM, `FileFinderTest` on temporary folders): depth first over a stack, one folder at a time, its entries in natural order, files before subfolders. Roots inside another root are dropped first (`FileSearch.outermost`). Local folders are listed with `File.listFiles` and typed by extension only, with no sniffing that would open every file; symbolic links are skipped so a loop can't trap the walk. Device folders are listed through `MtpConnection.list`, and a device that is gone is searched as empty. Runs on `Dispatchers.IO`, checks for cancellation between entries, and sends new results with the counts every 150 ms. Stops at 5,000 results.
+- **Text:** a file is read only if it is text, code or of unknown type, is local and is at most `TextFile.READ_LIMIT` (10 MB). It goes through `TextFile.load` with the editor's charset rules (§3.10), so binary files are dropped by the same check. `FileSearch.matchLines` counts the matching lines (up to `TextSearch.LIMIT` matches) and keeps the first 3, each clipped to 160 characters around the match, with the match ranges for highlighting and the line and column for the editor.
+- **State** (`SearchState`, held by `AppViewModel`): the form, the running job (in the view-model scope, so it goes on while a result is open) and the results. It is shown as an overlay (`Overlay.SEARCH`). Opening a result remembers its folder, or the file opened in the editor, and Back from that screen shows the overlay again. The editor gets a `FindAt` (query, line, column): Find opens with *Match case* on and the caret on the match.
+- **Kept** (DataStore JSON, `SettingsStore.search`): the last query, the last 10 queries and 20 searched folders. Results are not kept.

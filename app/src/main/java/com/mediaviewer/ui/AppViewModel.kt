@@ -48,6 +48,7 @@ import com.mediaviewer.domain.BookKind
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.editor.EditorState
+import com.mediaviewer.ui.search.SearchState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -75,12 +76,18 @@ sealed interface Screen {
     data class Folder(val path: String) : Screen
     data class Slideshow(val folder: String, val start: String, val resume: SlideshowSession? = null) : Screen
 
-    /** The text editor (todo §6) over [folder]'s listing; [draft] is unsaved text kept from an earlier visit. */
-    data class Editor(val folder: String, val doc: TextDoc, val isNew: Boolean, val draft: String? = null) : Screen
+    /**
+     * The text editor (todo §6) over [folder]'s listing; [draft] is unsaved text kept from an
+     * earlier visit; [find] opens Find on a *Search files* match.
+     */
+    data class Editor(val folder: String, val doc: TextDoc, val isNew: Boolean, val draft: String? = null, val find: FindAt? = null) : Screen
 }
 
+/** Find [query] in the editor, starting at [line] (from 1) and [column] (from 0). */
+data class FindAt(val query: String, val line: Int, val column: Int)
+
 /** Screens over the current one: Back closes them and returns where it was. PLAYER = the player screen (todo §4.1). */
-enum class Overlay { SETTINGS, ERROR_LOG, PLAYER }
+enum class Overlay { SETTINGS, ERROR_LOG, PLAYER, SEARCH }
 
 /** Play was pressed on the finished book in [folder] (todo §3.4). */
 data class StartOver(val folder: String, val showPlayer: Boolean)
@@ -134,6 +141,12 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
 
     /** The open editor's state (todo §6), kept here so it survives the activity being recreated. */
     var editorState: EditorState? = null
+
+    /** *Search files* (README §2): its form and results stay while the app runs. */
+    val search by lazy { SearchState(this) }
+
+    /** The folder, or the file in the editor, a search result opened: Back from it returns to the results. */
+    private var searchReturn: String? = null
 
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
@@ -657,7 +670,12 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                 true
             }
             is Screen.Folder -> {
-                goUp()
+                if (searchReturn == s.path) {
+                    searchReturn = null
+                    _overlay.value = Overlay.SEARCH
+                } else {
+                    goUp()
+                }
                 true
             }
             // The editor handles Back itself (unsaved changes); this is only a fallback.
@@ -675,7 +693,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
      * Opens [entry] in the editor; files that turn out not to be text, or are too large, go to
      * [orElse] (another app). Read on IO under a watchdog, with the wait indicator.
      */
-    fun openText(entry: FileEntry, orElse: () -> Unit) {
+    fun openText(entry: FileEntry, orElse: () -> Unit, find: FindAt? = null) {
         val folder = _listing.value?.path ?: return
         setBusy("Opening ${entry.name}…", onStop = {}) {
             val r = abandonable(TEXT_IO_TIMEOUT_MS) {
@@ -684,12 +702,33 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
             when (r) {
                 is TextFile.Load.Ok -> {
                     val draft = if (r.doc.readOnly) null else withContext(Dispatchers.IO) { drafts.get(entry.path) }
-                    _screen.value = Screen.Editor(folder, r.doc, isNew = false, draft = draft?.text)
+                    _screen.value = Screen.Editor(folder, r.doc, isNew = false, draft = draft?.text, find = find)
                 }
                 TextFile.Load.NotText, TextFile.Load.TooLarge -> orElse()
                 is TextFile.Load.Failed -> errors.notify("Can't open ${entry.name}: ${r.reason}", entry.path)
                 null -> errors.notify("${entry.name} took too long to read", entry.path)
             }
+        }
+    }
+
+    /**
+     * A *Search files* result: a folder opens; a file is shown in its folder, or with [find] opens
+     * in the editor there. Back returns to the results.
+     */
+    fun openSearchHit(entry: FileEntry, find: FindAt? = null) {
+        _overlay.value = null
+        if (entry.isFolder) {
+            openFolder(entry.path)
+            searchReturn = entry.path
+            return
+        }
+        val parent = if (MtpPaths.isMtp(entry.path)) MtpPaths.parent(entry.path) else File(entry.path).parent
+        if (parent == null) return
+        openFolder(parent, focus = entry.path, showBusy = find == null)
+        searchReturn = parent
+        if (find != null) {
+            searchReturn = entry.path
+            openText(entry, orElse = {}, find = find)
         }
     }
 
@@ -741,6 +780,10 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         editorState = null
         _focusTarget.value = s.doc.path
         _screen.value = Screen.Folder(s.folder)
+        if (searchReturn == s.doc.path) {
+            searchReturn = null
+            _overlay.value = Overlay.SEARCH
+        }
     }
 
     // ------------------------------------------------------------------ busy indicator

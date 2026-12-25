@@ -12,6 +12,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.FolderSort
+import com.mediaviewer.domain.SearchKind
+import com.mediaviewer.domain.SearchPrefs
+import com.mediaviewer.domain.SearchQuery
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.domain.SortSpec
 import kotlinx.coroutines.CoroutineScope
@@ -148,6 +151,10 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
     /** Favourite files put in order by hand, by folder path; oldest dropped first. */
     val favouriteOrders: StateFlow<Map<String, List<String>>> = _favouriteOrders.asStateFlow()
 
+    private val _search = MutableStateFlow(SearchPrefs())
+    /** *Search files*: the last search, folders searched before and earlier searches. */
+    val search: StateFlow<SearchPrefs> = _search.asStateFlow()
+
     private val _loaded = MutableStateFlow(false)
     /** The splash screen stays up until this is true, so the UI never flashes defaults. */
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
@@ -203,6 +210,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         val recent = stringPreferencesKey("recent")
         val session = stringPreferencesKey("session")
         val lastRecentFolder = stringPreferencesKey("last_recent_files_folder")
+        val search = stringPreferencesKey("search")
         val folderSorts = stringPreferencesKey("folder_sorts")
         val favouriteOrders = stringPreferencesKey("favourite_orders")
     }
@@ -220,6 +228,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             lastRecentFolder = p[K.lastRecentFolder]
             _folderSorts.value = p[K.folderSorts]?.let(::parseFolderSorts) ?: emptyMap()
             _favouriteOrders.value = p[K.favouriteOrders]?.let(::parseFavouriteOrders) ?: emptyMap()
+            _search.value = p[K.search]?.let(::parseSearch) ?: SearchPrefs()
         }
         _loaded.value = true
     }
@@ -269,6 +278,49 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
             next.forEach { (p, o) -> put(JSONObject().put("path", p).put("order", JSONArray(o))) }
         }.toString()
         write { it[K.favouriteOrders] = json }
+    }
+
+    fun saveSearch(prefs: SearchPrefs) {
+        if (prefs == _search.value) return
+        _search.value = prefs
+        val json = JSONObject().put("last", queryJson(prefs.last)).put("folders", JSONArray(prefs.folders))
+            .put("history", JSONArray().apply { prefs.history.forEach { put(queryJson(it)) } }).toString()
+        write { it[K.search] = json }
+    }
+
+    private fun queryJson(q: SearchQuery): JSONObject = JSONObject().put("name", q.name).put("exclude", q.exclude)
+        .put("nameRegex", q.nameRegex).put("nameCase", q.nameCase).put("kinds", JSONArray(q.kinds.map { it.name }))
+        .put("content", q.content).put("contentRegex", q.contentRegex).put("contentCase", q.contentCase)
+        .put("wholeWord", q.wholeWord).put("subfolders", q.subfolders).put("hidden", q.hidden)
+        .put("locations", JSONArray(q.locations))
+
+    private fun strings(a: JSONArray?): List<String> = if (a == null) emptyList() else List(a.length()) { a.getString(it) }
+
+    private fun parseQuery(o: JSONObject): SearchQuery = SearchQuery(
+        name = o.optString("name"),
+        exclude = o.optString("exclude"),
+        nameRegex = o.optBoolean("nameRegex"),
+        nameCase = o.optBoolean("nameCase"),
+        kinds = strings(o.optJSONArray("kinds")).mapNotNullTo(LinkedHashSet()) { n -> SearchKind.entries.firstOrNull { it.name == n } },
+        content = o.optString("content"),
+        contentRegex = o.optBoolean("contentRegex"),
+        contentCase = o.optBoolean("contentCase"),
+        wholeWord = o.optBoolean("wholeWord"),
+        subfolders = o.optBoolean("subfolders", true),
+        hidden = o.optBoolean("hidden"),
+        locations = strings(o.optJSONArray("locations")),
+    )
+
+    private fun parseSearch(json: String): SearchPrefs = try {
+        val o = JSONObject(json)
+        val h = o.optJSONArray("history")
+        SearchPrefs(
+            last = o.optJSONObject("last")?.let(::parseQuery) ?: SearchQuery(),
+            folders = strings(o.optJSONArray("folders")),
+            history = if (h == null) emptyList() else List(h.length()) { parseQuery(h.getJSONObject(it)) },
+        )
+    } catch (e: Exception) {
+        SearchPrefs()
     }
 
     fun saveLastRecentFolder(path: String?) {

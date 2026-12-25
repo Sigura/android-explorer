@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The pure-Kotlin unit tests without Gradle or the Android SDK (docs/RESEARCH_2026-10.md §0):
-# domain/*, the tag and preview readers, APNG / WebP containers, file types, and the MTP
+# domain/*, the tag and preview readers, the Search files walk, APNG / WebP containers, file types, and the MTP
 # connection, mirror and transfers against a fake device (data/mtp, with stubs of Log / SystemClock).
 # Downloads (kotlinc, JUnit, coroutines) go to $TYPECHECK_WORK, shared with tools/typecheck/run.sh.
 set -euo pipefail
@@ -40,9 +40,9 @@ rm -rf "$OUT"
 "$KOTLINC/bin/kotlinc" -nowarn -cp "$W/junit-4.13.2.jar:$CO" -d "$OUT" "$STUB/Immutable.kt" "$STUB/Log.kt" "$STUB/SystemClock.kt" \
   "$M"/domain/*.kt "$M/domain/model/FileEntry.kt" "$M/data/fs/FileTypes.kt" "$M/data/tags/MediaTags.kt" \
   "$M/data/thumbs/DocCovers.kt" "$M/data/thumbs/WebpAnim.kt" "$M/data/thumbs/ApngAnim.kt" \
-  "$M/data/fs/FolderScanner.kt" "$M/data/fs/FileOps.kt" \
+  "$M/data/fs/FolderScanner.kt" "$M/data/fs/FileOps.kt" "$M/data/fs/FileFinder.kt" "$M/data/fs/TextFile.kt" "$M/data/thumbs/TextDecode.kt" \
   "$M/data/mtp/MtpPaths.kt" "$M/data/mtp/MtpDriver.kt" "$M/data/mtp/MtpConnection.kt" "$M/data/mtp/MtpMirror.kt" "$M/data/mtp/MtpTransfer.kt" "$M/data/mtp/MtpStream.kt" \
-  "$T"/domain/*.kt "$T/data/MediaTagsTest.kt" "$T/data/PreviewTest.kt" "$T/data/ApngAnimTest.kt" "$T/data/WebpAnimTest.kt" "$T/data/FileTypesTest.kt" \
+  "$T"/domain/*.kt "$T/data/MediaTagsTest.kt" "$T/data/PreviewTest.kt" "$T/data/ApngAnimTest.kt" "$T/data/WebpAnimTest.kt" "$T/data/FileTypesTest.kt" "$T/data/FileFinderTest.kt" \
   "$T/data/MtpPathsTest.kt" "$T"/data/mtp/*.kt
 CLASSES=$(cd "$OUT" && find . -name '*Test.class' ! -name '*$*' | sed 's|^\./||; s|\.class$||; s|/|.|g')
 java -cp "$OUT:$W/junit-4.13.2.jar:$W/hamcrest-core-1.3.jar:$CO:$KOTLINC/lib/kotlin-stdlib.jar" org.junit.runner.JUnitCore $CLASSES

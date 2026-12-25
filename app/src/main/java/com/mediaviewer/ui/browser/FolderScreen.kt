@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -400,6 +401,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.Minus || ev.key == Key.NumPadSubtract -> zoom(-1).let { true }
                     ev.key == Key.Backspace || (ev.isAltPressed && ev.key == Key.DirectionLeft) -> vm.goUp().let { true }
                     ev.key == Key.Comma -> vm.showOverlay(Overlay.SETTINGS).let { true }
+                    ev.isCtrlPressed && ev.key == Key.F -> vm.showOverlay(Overlay.SEARCH).let { true }
                     ev.key == Key.N && !ev.isCtrlPressed && !browser.selectionMode && makeIn != null && (!remote || ev.isShiftPressed) -> {
                         newItem = if (ev.isShiftPressed) NewItem.FOLDER else NewItem.FILE
                         true
@@ -764,12 +766,16 @@ private fun TopBar(
                     action()
                 },
             )
+            if (!compact) {
+                TipIconButton("Search files (Ctrl+F)", onClick = { vm.showOverlay(Overlay.SEARCH) }) { Icon(Icons.Rounded.Search, contentDescription = "Search files") }
+            }
             if (compact) {
                 // Phones (todo §6.1): New, the favourite star and Settings share one menu, so the
                 // breadcrumbs keep more room than one more icon would leave them.
                 Box {
                     TipIconButton("More", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        Item("Search files", Icons.Rounded.Search) { vm.showOverlay(Overlay.SEARCH) }
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
                         if (!remote && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
                         if (!recent || realFolder != null) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }

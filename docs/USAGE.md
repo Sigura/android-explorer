@@ -66,6 +66,20 @@ Names of media tiles show on focus, hover and in selection mode, or always with 
 - **Move / Copy to…** opens a folder picker (current folder, volumes, connected devices, favourites, recent). Moves within a volume are instant renames. Copies show progress and can be stopped; a half-copied file is removed. Existing files are never overwritten: the copy gets a `name (1).ext` name.
 - **On a device folder** (camera or phone over USB, §3.14) the same bar has no **Share**; delete, move and copy work in both directions, and the top bar's `+` makes a new folder there (no text files).
 
+## Search files
+
+🔍 on the home screen and in the folder view's top bar (in the ⋮ menu on phones), or `Ctrl` + F in a folder, opens the search form:
+
+- **File name:** wildcards (`*` any characters, `?` one), several patterns split by `;` or `,` (`*.cpp; *.h`). A pattern with a wildcard must match the whole name; a word alone is found anywhere in it (`report` finds `old_report.txt`). With **Regex** it is a regular expression, found anywhere unless anchored. **Match case** is off by default.
+- **Skip names:** files and folders to leave out, in the same syntax; a skipped folder isn't searched (`build; node_modules`).
+- **Types:** folders, text & code, images, videos, audio; none picked = any. A folder is found by its name or type, never by text.
+- **Containing text:** plain or **Regex**, **Match case**, **Whole word**. Only text and code files up to 10 MB are read (files of unknown type too, if they turn out to be text), decoded like the editor does; files on cameras and phones are not read.
+- **Look in:** *Everywhere* (every storage volume), this folder, folders searched before (✕ forgets one) and **Add folder…** (the folder picker); several can be picked. **Subfolders** (on) and **Hidden files** (off).
+
+A field with a broken regular expression shows the reason, and Search stays off until it is fixed. Results stream in while the search runs, with the number found, the files and folders checked and the folder being read; **Stop** ends it. The form folds into a one-line summary (tap it to change the search). Each result shows its folder, size and date; a text match shows up to 3 matching lines with the matches marked and how many more lines match. A search stops at 5,000 results.
+
+A tap on a result opens its folder with the file focused (a folder opens itself); a tap on a matching line opens the file in the editor with Find on that match. Back returns to the results. The last search, the last 10 searches (*Recent searches*, a tap fills the form) and 20 searched folders are kept between visits; the results stay until the app is closed.
+
 ## Text editor
 
 A tap on a text or code file opens it in the editor. Files without an extension, or with an unknown one, open there too if their content is text; binary files and files over 10 MB open with other apps, as before. **Open with…** in the context menu always offers other apps. With *Open text files in the app* off, a tap opens other apps and **Edit** is in the context menu.
