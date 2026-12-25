@@ -18,12 +18,18 @@ object PdfGuard {
 
     @Volatile private var dir: File? = null
     private var crashed: MutableSet<String>? = null
+    private var nativeCrash: Boolean? = null
 
-    /** Called once from `Application.onCreate` (each call is a new start for the tests); touches no files. */
+    /**
+     * Called once from `Application.onCreate` (each call is a new start for the tests); touches no
+     * files. [lastExitNativeCrash]: how the last process ended, where Android says (API 30+); a
+     * process that was killed or swiped away leaves markers that blame nothing.
+     */
     @Synchronized
-    fun init(filesDir: File) {
+    fun init(filesDir: File, lastExitNativeCrash: Boolean? = null) {
         dir = File(filesDir, "pdf_guard")
         crashed = null
+        nativeCrash = lastExitNativeCrash
     }
 
     private fun key(f: File): String = "${f.path}\t${f.length()}\t${f.lastModified()}"
@@ -36,19 +42,31 @@ object PdfGuard {
         val listFile = File(d, "crashed.txt")
         val set = (if (listFile.exists()) listFile.readLines() else emptyList()).filter { it.isNotBlank() }.toMutableSet()
         val markers = d.listFiles { f -> f.name.endsWith(".open") }.orEmpty()
-        for (m in markers) {
+        val open = markers.mapNotNull { m ->
             val path = try {
                 m.readText()
             } catch (e: IOException) {
                 ""
             }
-            if (path.isNotEmpty()) {
-                Log.w(TAG, "PDF crashed the app last time: $path")
-                set += key(File(path))
-            }
             m.delete()
+            path.takeIf { it.isNotEmpty() }
+        }.distinct()
+        if (open.isNotEmpty() && nativeCrash != false) {
+            // One file open: it did it. Several (thumbnails render a few at once): each is only a
+            // suspect, and a file is listed when it was open at a second such crash.
+            val suspectFile = File(d, "suspects.txt")
+            val suspects = (if (open.size > 1 && suspectFile.exists()) suspectFile.readLines() else emptyList()).filter { it.isNotBlank() }.toMutableSet()
+            for (path in open) {
+                val k = key(File(path))
+                if (open.size == 1 || !suspects.add(k)) {
+                    Log.w(TAG, "PDF crashed the app last time: $path")
+                    set += k
+                    suspects -= k
+                }
+            }
+            save(listFile, set)
+            if (open.size > 1) save(suspectFile, suspects)
         }
-        if (markers.isNotEmpty()) save(listFile, set)
         crashed = set
         return set
     }

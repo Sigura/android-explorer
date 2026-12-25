@@ -61,6 +61,13 @@ class FileFinderTest {
         assertEquals(listOf("aa/needle.txt"), names(run(SearchQuery(name = "needle", exclude = "build"))))
     }
 
+    @Test fun aPatternTooDeepForALongLineSkipsThatFileAndGoesOn() {
+        file("min.js", "ab".repeat(1_000_000))
+        file("x.txt", "c")
+        val hits = run(SearchQuery(content = "(a|b)*c", contentRegex = true)).flatMap { it.hits }
+        assertEquals(listOf("x.txt"), hits.map { it.entry.name })
+    }
+
     @Test fun contentFindsTextFilesWithTheirLinesAndNeverFolders() {
         val hits = run(SearchQuery(content = "needle")).flatMap { it.hits }
         assertEquals(listOf("b2.txt", "build/needle.txt", "sub/a.txt", "sub/deep/c.md"), hits.map { it.entry.path.removePrefix(root.path + "/") })

@@ -111,7 +111,9 @@ object FileOps {
      * looks complete; a partial file is removed.
      */
     suspend fun copyStream(input: InputStream, target: File) {
-        val part = File(target.parentFile, ".${target.name}.part")
+        // A name near the 255-byte limit has no room for the dot and ".part": a short one then.
+        val partName = ".${target.name}.part".takeIf { it.toByteArray().size <= 255 } ?: ".${target.name.hashCode().toUInt()}.part"
+        val part = File(target.parentFile, partName)
         try {
             part.outputStream().use { out ->
                 val buf = ByteArray(1 shl 20)

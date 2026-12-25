@@ -66,12 +66,20 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
     /** Purges leftovers from disk on creation: first touch it off the main thread. */
     val trash by lazy { Trash(this) }
 
+    /** Whether this app's main process last ended in a native crash; null below Android 11, which can't say. */
+    private fun lastExitNativeCrash(): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val am = getSystemService(android.app.ActivityManager::class.java) ?: return null
+        val last = am.getHistoricalProcessExitReasons(packageName, 0, 5).firstOrNull { it.processName == packageName } ?: return null
+        return last.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+    }
+
     override fun onCreate() {
         super.onCreate()
         // The crash screen's own process needs nothing else (README §3.5).
         if (CrashHandler.isCrashProcess(this)) return
         CrashHandler.install(this)
-        PdfGuard.init(filesDir)
+        PdfGuard.init(filesDir, lastExitNativeCrash())
         MediaScan.install(this)
         // Books on a camera or phone over USB (todo §11.4): their folders come from the device.
         BookFolder.device = object : BookFolder.Device {
