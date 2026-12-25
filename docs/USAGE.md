@@ -80,6 +80,22 @@ A field with a broken regular expression shows the reason, and Search stays off 
 
 A tap on a result opens its folder with the file focused (a folder opens itself); a tap on a matching line opens the file in the editor with Find on that match. Back returns to the results. The last search, the last 10 searches (*Recent searches*, a tap fills the form) and 20 searched folders are kept between visits; the results stay until the app is closed.
 
+## PDF viewer
+
+A tap (or `Enter`) on a PDF opens it in the app; *Open with…* in the context menu still offers other apps. A PDF on a camera or phone over USB opens from a copy.
+
+- Every page one under another on grey, fitted to the width. It opens where it was left: the same page, place and zoom.
+- **Zoom:** pinch, double tap (2.5× and back), `Ctrl` + wheel, `+` / `-`, the zoom buttons (⋮ on phones), `Ctrl` + 0 or *Fit width*. From 0.25× to 20×; text stays sharp when zoomed in.
+- **Move:** drag and fling, the wheel (`Shift` + wheel sideways), `Page Up` / `Page Down`, `Space` / `Shift` + `Space`, `Home` / `End`, arrows. On a TV remote: ↑ ↓ scroll (↑ at the top goes to the top bar), ← → previous / next page (sideways when zoomed in), the centre button zooms in and back.
+- **Page n / N** under the name in the top bar: a tap (or `G`, `Ctrl` + G) asks for a page number. The grid button shows every page as a thumbnail: a tap goes there (on phones the grid fills the screen and closes).
+- **Top bar:** *Share*, *Open with…*, *Edit* (sends the file to a PDF editor), *Print* (`Ctrl` + P); on phones in ⋮.
+- **Android 15, or Android 12–14 with the PDF module update** (Google Play system updates): 🔍 *Find* (`Ctrl` + F: `3 / 17`, `Enter` / `Shift` + `Enter`, `F3`, `Esc`), a long press selects a word and a drag extends it (*Copy*, `Ctrl` + C), *Copy page text* in ⋮, links open (web addresses in the browser, pages of the file scroll there), and protected files ask for their password. Older versions don't have these: the controls are hidden, and a protected file shows a message.
+- A file that can't be shown (protected, damaged, empty, too slow, or one that closed the app last time) shows why, with *Open with…* (and *Try again* where it may help).
+
+## Printing
+
+*Print* in the PDF viewer, in the editor's ⋮ (unsaved text included), in a file's context menu, in the selection bar's ⋮ for one selected file, and `Ctrl` + P on the focused or selected file, open the system print dialog (printer, *Save as PDF*, pages, copies, paper). PDFs print as they are; text and code are laid out on pages (code in monospace) with the name and page number at the foot; an image fills one page.
+
 ## Text editor
 
 A tap on a text or code file opens it in the editor. Files without an extension, or with an unknown one, open there too if their content is text; binary files and files over 10 MB open with other apps, as before. **Open with…** in the context menu always offers other apps. With *Open text files in the app* off, a tap opens other apps and **Edit** is in the context menu.

@@ -1,5 +1,6 @@
 package com.mediaviewer
 
+import com.mediaviewer.data.pdf.PdfGuard
 import android.app.Application
 import android.os.Build
 import android.os.StrictMode
@@ -69,6 +70,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
         // The crash screen's own process needs nothing else (README §3.5).
         if (CrashHandler.isCrashProcess(this)) return
         CrashHandler.install(this)
+        PdfGuard.init(filesDir)
         // Books on a camera or phone over USB (todo §11.4): their folders come from the device.
         BookFolder.device = object : BookFolder.Device {
             override fun list(folder: String): List<FileEntry>? = try {

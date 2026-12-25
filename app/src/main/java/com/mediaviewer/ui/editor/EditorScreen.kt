@@ -1,5 +1,10 @@
 package com.mediaviewer.ui.editor
 
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.ui.platform.LocalContext
+import com.mediaviewer.domain.model.FileEntry
+import com.mediaviewer.domain.model.MediaType
+import com.mediaviewer.ui.common.Printing
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.runtime.CompositionLocalProvider
@@ -196,6 +201,14 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
     }
 
     fun zoom(dir: Int) = vm.settingsStore.update { it.copy(editorTextSp = stepIn(EDITOR_TEXT_STEPS, it.editorTextSp, dir)) }
+    val context = LocalContext.current
+    // Printing (README §3.11) takes the text as shown, unsaved changes included.
+    fun print() {
+        val doc = state.doc
+        val kind = FileTypes.byExtension(doc.name)?.other?.takeIf { it == OtherKind.CODE } ?: OtherKind.TEXT
+        val text = state.value.text
+        Printing.print(context, FileEntry(doc.path, doc.name, MediaType.OTHER, 0, 0, kind)) { text }
+    }
     val setTextSize: (Int) -> Unit = { sp -> vm.settingsStore.update { it.copy(editorTextSp = sp) } }
     val setWrap: (Boolean) -> Unit = { w -> vm.settingsStore.update { it.copy(editorWrap = w) } }
     val colours = rememberEditorColours(settings.editorTheme)
@@ -209,6 +222,7 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     ev.isCtrlPressed && ev.key == Key.S -> state.save().let { true }
+                    ev.isCtrlPressed && ev.key == Key.P -> print().let { true }
                     ev.isCtrlPressed && ev.key == Key.Z && ev.isShiftPressed -> state.redo().let { true }
                     ev.isCtrlPressed && ev.key == Key.Z -> state.undo().let { true }
                     ev.isCtrlPressed && ev.key == Key.Y -> state.redo().let { true }
@@ -257,6 +271,7 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
                     ViewItem.THEME -> themeDialog = true
                     ViewItem.LINE_NUMBERS -> vm.settingsStore.update { it.copy(editorLineNumbers = !it.editorLineNumbers) }
                     ViewItem.WHITESPACE -> vm.settingsStore.update { it.copy(editorWhitespace = !it.editorWhitespace) }
+                    ViewItem.PRINT -> print()
                 }
             }
             if (state.findOpen) FindBar(state, findFocus)
@@ -307,7 +322,7 @@ private fun textStyle(state: EditorState, sp: Int, code: FontFamily, colour: Col
 private class EditorView(val colours: EditorColours, val lineNumbers: Boolean, val whitespace: Boolean)
 
 /** The view entries of the ⋮ menu. */
-private enum class ViewItem { THEME, LINE_NUMBERS, WHITESPACE }
+private enum class ViewItem { THEME, LINE_NUMBERS, WHITESPACE, PRINT }
 
 /** Text padding inside the editor area; line numbers and marks are drawn relative to it. */
 private val PAD_X = 12.dp
@@ -674,6 +689,14 @@ private fun EditorBar(
                         onClick = {
                             menu = false
                             onView(ViewItem.THEME)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Print… (Ctrl+P)") },
+                        leadingIcon = { Icon(Icons.Rounded.Print, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            onView(ViewItem.PRINT)
                         },
                     )
                     if (!readOnly) {

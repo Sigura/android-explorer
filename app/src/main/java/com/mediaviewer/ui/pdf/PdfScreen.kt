@@ -1,0 +1,1018 @@
+package com.mediaviewer.ui.pdf
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Point
+import android.graphics.RectF
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.mediaviewer.data.pdf.PdfError
+import com.mediaviewer.data.pdf.PdfFile
+import com.mediaviewer.data.pdf.PdfGuard
+import com.mediaviewer.data.pdf.PdfLink
+import com.mediaviewer.domain.PageSize
+import com.mediaviewer.domain.PdfAnchor
+import com.mediaviewer.domain.PdfLayout
+import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.Screen
+import com.mediaviewer.ui.common.ExternalApps
+import com.mediaviewer.ui.common.Printing
+import com.mediaviewer.ui.common.TipIconButton
+import com.mediaviewer.ui.common.middleEllipsis
+import com.mediaviewer.ui.common.shareFiles
+import com.mediaviewer.ui.common.topInset
+import com.mediaviewer.ui.common.uriFor
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/** A rendered page or tile and the scale (px per point) it was rendered at. */
+private class Rendered(val bitmap: Bitmap, val scale: Float) {
+    val image: ImageBitmap = bitmap.asImageBitmap()
+}
+
+private data class TileKey(val page: Int, val scale: Float, val col: Int, val row: Int)
+
+/** Scroll and zoom of the open file over a [PdfLayout] (README §3.11). */
+@Stable
+private class PdfView {
+    var layout by mutableStateOf<PdfLayout?>(null)
+        private set
+    var x by mutableFloatStateOf(0f)
+    var y by mutableFloatStateOf(0f)
+    var zoom by mutableFloatStateOf(1f)
+
+    /** A new layout (file opened, window resized): the place in the file stays. */
+    fun place(l: PdfLayout, a: PdfAnchor) {
+        layout = l
+        zoom = PdfLayout.clampZoom(a.zoom)
+        val (nx, ny) = l.scrollFor(a)
+        x = nx
+        y = ny
+    }
+
+    fun anchor(): PdfAnchor? = layout?.anchor(x, y, zoom)
+
+    fun scrollBy(dx: Float, dy: Float) {
+        val l = layout ?: return
+        x = l.clampX(x + dx, zoom)
+        y = l.clampY(y + dy, zoom)
+    }
+
+    fun zoomTo(z: Float, fx: Float = (layout?.viewW ?: 0f) / 2, fy: Float = (layout?.viewH ?: 0f) / 2) {
+        val l = layout ?: return
+        val (nz, nx, ny) = l.zoomAround(x, y, zoom, z, fx, fy)
+        zoom = nz
+        x = nx
+        y = ny
+    }
+
+    fun page(): Int = layout?.currentPage(y, zoom) ?: 0
+
+    fun goTo(page: Int) {
+        val l = layout ?: return
+        y = l.scrollToPage(page, zoom)
+    }
+
+    /** Scrolls so that [r] (points) on [page] is in view, a third from the top. */
+    fun show(page: Int, r: RectF) {
+        val l = layout ?: return
+        val pr = l.pageRect(page, zoom)
+        val s = l.scale(zoom)
+        y = l.clampY(pr.top + r.top * s - l.viewH / 3, zoom)
+        val cx = pr.left + r.centerX() * s
+        if (cx < x || cx > x + l.viewW) x = l.clampX(cx - l.viewW / 2, zoom)
+    }
+
+    /** The page under viewport point ([px], [py]) and the point on it in page points; null in a gap or beside the pages. */
+    fun hit(px: Float, py: Float): Pair<Int, Point>? {
+        val l = layout ?: return null
+        if (l.count == 0) return null
+        val cy = y + py
+        val p = l.pageAt(cy, zoom)
+        val r = l.pageRect(p, zoom)
+        val cx = x + px
+        if (!r.contains(cx, cy)) return null
+        val s = l.scale(zoom)
+        return p to Point(((cx - r.left) / s).roundToInt(), ((cy - r.top) / s).roundToInt())
+    }
+}
+
+/**
+ * The PDF viewer (README §2 "PDF viewer", §3.11): every page one under another on a grey
+ * background, fit to the width; pinch, double tap, `Ctrl` + wheel and `+` / `-` zoom; drag,
+ * fling and the wheel scroll. Find, selection and links where the platform has them.
+ */
+@OptIn(FlowPreview::class)
+@Composable
+fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
+    val state = remember {
+        vm.pdfState?.takeIf { it.screen.entry.path == screen.entry.path } ?: PdfState(vm, screen).also { vm.pdfState = it }
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = remember { PdfView() }
+    val rootFocus = remember { FocusRequester() }
+    val viewFocus = remember { FocusRequester() }
+    val findFocus = remember { FocusRequester() }
+
+    // The renderer is open only while the screen is visible: closed on ON_STOP, opened again on ON_START.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var started by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_START -> started = true
+                Lifecycle.Event.ON_STOP -> {
+                    view.anchor()?.let(state::save)
+                    started = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    val session = remember(started, state.attempt) { if (started) PdfSession(state.file, state.password) else null }
+    var sizes by remember(session) { mutableStateOf<List<PageSize>?>(null) }
+    DisposableEffect(session) { onDispose { session?.close() } }
+    LaunchedEffect(session) {
+        val s = session ?: return@LaunchedEffect
+        state.loadAnchor()
+        try {
+            val pdf = s.open()
+            state.pageCount = pdf.pageCount
+            state.extended = pdf.extended
+            sizes = pdf.sizes
+        } catch (e: PdfError) {
+            state.error = e.kind
+        }
+    }
+
+    fun close() {
+        view.anchor()?.let(state::save)
+        vm.closePdf()
+    }
+    fun print() = Printing.print(context, state.entry) { null }
+    fun openWith() {
+        scope.launch { if (!ExternalApps.open(context, state.entry, chooser = true)) vm.errors.notify("No app can open ${state.entry.name}", state.entry.path, log = false) }
+    }
+    fun edit() = sendForEditing(context, state.entry.path)
+    fun copySelection() {
+        val text = state.selection?.text ?: return
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(state.entry.name, text))
+    }
+    fun copyPage() {
+        val s = session ?: return
+        scope.launch {
+            val text = try {
+                s.call { it.text(view.page()) }
+            } catch (e: PdfError) {
+                ""
+            }
+            if (text.isNotBlank()) context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(state.entry.name, text))
+            else vm.errors.notify("No text on this page", log = false)
+        }
+    }
+    fun openFind() {
+        if (!state.extended) return
+        state.findOpen = true
+        scope.launch {
+            delay(50)
+            try {
+                findFocus.requestFocus()
+            } catch (e: IllegalStateException) {
+            }
+        }
+    }
+    fun findStep(forward: Boolean) {
+        val n = state.matches.size
+        if (n == 0) return
+        state.current = ((if (state.current < 0) 0 else state.current + if (forward) 1 else -1) + n) % n
+        val m = state.matches[state.current]
+        m.rects.firstOrNull()?.let { view.show(m.page, it) }
+    }
+
+    BackHandler {
+        when {
+            state.findOpen -> state.closeFind()
+            state.selection != null -> state.selection = null
+            state.pagesOpen -> state.pagesOpen = false
+            else -> close()
+        }
+    }
+
+    // Find (Android 15, or 12–14 with the PDF module update): every page in turn, once typing pauses.
+    LaunchedEffect(session, sizes) {
+        val s = session ?: return@LaunchedEffect
+        val count = sizes?.size ?: return@LaunchedEffect
+        snapshotFlow { if (state.findOpen) state.query else "" }.debounce(250).collectLatest { q ->
+            state.matches.clear()
+            state.current = -1
+            if (q.isBlank()) return@collectLatest
+            state.searching = true
+            try {
+                val from = view.page()
+                for (p in 0 until count) {
+                    val found = s.call { it.search(p, q) }
+                    for (r in found) state.matches += PdfMatch(p, r)
+                    if (state.current < 0 && state.matches.isNotEmpty() && p >= from) {
+                        state.current = state.matches.indexOfFirst { it.page >= from }.coerceAtLeast(0)
+                        val m = state.matches[state.current]
+                        m.rects.firstOrNull()?.let { view.show(m.page, it) }
+                    }
+                }
+                if (state.current < 0 && state.matches.isNotEmpty()) findStep(true)
+            } catch (e: PdfError) {
+                state.error = e.kind
+            } finally {
+                state.searching = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            rootFocus.requestFocus()
+        } catch (e: IllegalStateException) {
+        }
+    }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when {
+                    ev.isCtrlPressed && ev.key == Key.F -> openFind().let { state.extended }
+                    ev.isCtrlPressed && ev.key == Key.P -> print().let { true }
+                    ev.isCtrlPressed && ev.key == Key.G -> (state.pageCount > 0).also { if (it) state.goTo = true }
+                    ev.isCtrlPressed && ev.key == Key.C && state.selection != null -> copySelection().let { true }
+                    ev.key == Key.F3 && state.findOpen -> findStep(!ev.isShiftPressed).let { true }
+                    ev.key == Key.Escape -> {
+                        when {
+                            state.findOpen -> {
+                                state.closeFind()
+                                try {
+                                    viewFocus.requestFocus()
+                                } catch (e: IllegalStateException) {
+                                }
+                            }
+                            state.selection != null -> state.selection = null
+                            state.pagesOpen -> state.pagesOpen = false
+                            else -> close()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusRequester(rootFocus)
+            .focusable(),
+    ) {
+        val compact = maxWidth < 600.dp
+        Column(Modifier.fillMaxSize()) {
+            TopBar(
+                state, view, compact,
+                onBack = ::close, onFind = { if (state.findOpen) state.closeFind() else openFind() },
+                onShare = { shareFiles(context, listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
+                onCopy = ::copySelection, onCopyPage = ::copyPage,
+            )
+            if (state.findOpen) FindBar(state, findFocus, onStep = ::findStep, onClose = { state.closeFind() })
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.navigationBars)) {
+                    val err = state.error
+                    val sz = sizes
+                    when {
+                        err != null -> Message(err, state, onOpenWith = ::openWith)
+                        session != null && sz != null -> Pages(state, session, sz, view, viewFocus, context)
+                    }
+                }
+                if (state.pagesOpen && session != null && sizes != null && state.error == null) {
+                    PageGrid(
+                        session, sizes!!, view.page(),
+                        modifier = if (compact) Modifier.fillMaxSize() else Modifier.width(232.dp).fillMaxHeight(),
+                        onPick = { p ->
+                            view.goTo(p)
+                            if (compact) state.pagesOpen = false
+                        },
+                    )
+                }
+            }
+        }
+        if (state.goTo) GoToDialog(state.pageCount, view.page(), onGo = { view.goTo(it); state.goTo = false }, onDismiss = { state.goTo = false })
+    }
+}
+
+/** `ACTION_SEND` of the file as `application/pdf`, through the chooser, for a PDF editor to open (README §3.11). */
+private fun sendForEditing(context: Context, path: String) {
+    val uri = uriFor(context, path) ?: return
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("application/pdf")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri(null, uri)
+    try {
+        context.startActivity(Intent.createChooser(send, "Edit with"))
+    } catch (e: android.content.ActivityNotFoundException) {
+        // Nothing takes PDFs.
+    }
+}
+
+@Composable
+private fun TopBar(
+    state: PdfState,
+    view: PdfView,
+    compact: Boolean,
+    onBack: () -> Unit,
+    onFind: () -> Unit,
+    onShare: () -> Unit,
+    onOpenWith: () -> Unit,
+    onEdit: () -> Unit,
+    onPrint: () -> Unit,
+    onCopy: () -> Unit,
+    onCopyPage: () -> Unit,
+) {
+    val ready = state.pageCount > 0 && state.error == null
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(top = topInset()).height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TipIconButton("Back (Esc)", onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(enabled = ready, onClickLabel = "Go to page") { state.goTo = true }
+                    .padding(horizontal = 4.dp),
+            ) {
+                Text(middleEllipsis(state.entry.name, 48), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (ready) {
+                    Text(
+                        "Page ${view.page() + 1} / ${state.pageCount} · ${(view.zoom * 100).roundToInt()} %",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (state.selection != null) {
+                TipIconButton("Copy (Ctrl+C)", onClick = onCopy) { Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy") }
+            }
+            if (ready && state.extended) {
+                TipIconButton("Find (Ctrl+F)", onClick = onFind) { Icon(Icons.Rounded.Search, contentDescription = "Find") }
+            }
+            if (ready) {
+                TipIconButton("Pages", onClick = { state.pagesOpen = !state.pagesOpen }) { Icon(Icons.Rounded.GridView, contentDescription = "Pages") }
+            }
+            if (!compact) {
+                if (ready) {
+                    TipIconButton("Zoom out (−)", onClick = { view.zoomTo(view.zoom / PdfLayout.ZOOM_STEP) }) { Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out") }
+                    TipIconButton("Zoom in (+)", onClick = { view.zoomTo(view.zoom * PdfLayout.ZOOM_STEP) }) { Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in") }
+                }
+                TipIconButton("Share", onClick = onShare) { Icon(Icons.Rounded.Share, contentDescription = "Share") }
+                TipIconButton("Open with…", onClick = onOpenWith) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open with…") }
+                TipIconButton("Edit in another app", onClick = onEdit) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
+                TipIconButton("Print (Ctrl+P)", onClick = onPrint) { Icon(Icons.Rounded.Print, contentDescription = "Print") }
+            }
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                TipIconButton("More", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    @Composable
+                    fun Item(label: String, enabled: Boolean = true, action: () -> Unit) =
+                        DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { menu = false; action() })
+                    if (compact) {
+                        Item("Zoom in", ready) { view.zoomTo(view.zoom * PdfLayout.ZOOM_STEP) }
+                        Item("Zoom out", ready) { view.zoomTo(view.zoom / PdfLayout.ZOOM_STEP) }
+                    }
+                    Item("Fit width (Ctrl+0)", ready) { view.zoomTo(1f) }
+                    Item("Go to page… (Ctrl+G)", ready) { state.goTo = true }
+                    if (state.extended) Item("Copy page text", ready, onCopyPage)
+                    if (compact) {
+                        Item("Share", action = onShare)
+                        Item("Open with…", action = onOpenWith)
+                        Item("Edit in another app", action = onEdit)
+                        Item("Print", action = onPrint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FindBar(state: PdfState, focus: FocusRequester, onStep: (Boolean) -> Unit, onClose: () -> Unit) {
+    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = { state.query = it },
+                singleLine = true,
+                placeholder = { Text("Find in document") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onStep(true) }),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focus)
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.Enter) onStep(!ev.isShiftPressed).let { true } else false
+                    },
+            )
+            val n = state.matches.size
+            Text(
+                when {
+                    state.query.isBlank() -> ""
+                    n == 0 && state.searching -> "…"
+                    n == 0 -> "0"
+                    else -> "${state.current + 1} / $n" + if (state.searching) "…" else ""
+                },
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            TipIconButton("Previous (Shift+Enter)", onClick = { onStep(false) }, enabled = n > 0) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous") }
+            TipIconButton("Next (Enter)", onClick = { onStep(true) }, enabled = n > 0) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next") }
+            TipIconButton("Close (Esc)", onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Close find") }
+        }
+    }
+}
+
+/** Encrypted, damaged, empty or crashed files: what happened, and other apps (README §3.11). */
+@Composable
+private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit) {
+    val password = kind == PdfError.Kind.PASSWORD || kind == PdfError.Kind.WRONG_PASSWORD
+    var typed by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        Icon(if (password) Icons.Rounded.Lock else Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(kind.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        val detail = when {
+            password && !PdfFile.extendedSupported -> "This version of Android can't open protected PDFs. Another app may."
+            kind == PdfError.Kind.CRASHED -> "It is not opened again, so the app can't close again. Another app may show it."
+            kind == PdfError.Kind.TIMEOUT -> "Rendering a page took over ${com.mediaviewer.data.thumbs.Thumbnails.DECODE_MS / 1000} s."
+            else -> null
+        }
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (password && PdfFile.extendedSupported) {
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                singleLine = true,
+                label = { Text("Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (typed.isNotEmpty()) state.retry(typed) }),
+                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+            )
+            Button(onClick = { state.retry(typed) }, enabled = typed.isNotEmpty()) { Text("Open") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onOpenWith) { Text("Open with…") }
+            if (kind == PdfError.Kind.CRASHED || kind == PdfError.Kind.TIMEOUT) {
+                OutlinedButton(onClick = {
+                    PdfGuard.forget(state.file)
+                    state.retry()
+                }) { Text("Try again") }
+            }
+        }
+    }
+}
+
+/**
+ * The pages: whole-page bitmaps for the visible pages and one screen each way, tiles of the
+ * visible region when zoomed in ([PdfLayout.plan]), inside a memory budget. A bitmap stays on
+ * screen until its sharper replacement is ready; work for a scroll position is dropped as soon
+ * as it changes.
+ */
+@Composable
+@OptIn(FlowPreview::class)
+private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, view: PdfView, focus: FocusRequester, context: Context) {
+    val density = LocalDensity.current
+    val gap = with(density) { 8.dp.toPx() }
+    val budget = remember { min(Runtime.getRuntime().maxMemory() / 5, 160L shl 20) }
+    val pages = remember(session) { mutableStateMapOf<Int, Rendered>() }
+    val tiles = remember(session) { mutableStateMapOf<TileKey, Rendered>() }
+    val links = remember(session) { mutableStateMapOf<Int, List<PdfLink>>() }
+    val scope = rememberCoroutineScope()
+    var fling by remember { mutableStateOf<Job?>(null) }
+    DisposableEffect(session) {
+        onDispose {
+            pages.values.forEach { BitmapRecycler.later(it.bitmap) }
+            tiles.values.forEach { BitmapRecycler.later(it.bitmap) }
+            pages.clear()
+            tiles.clear()
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(PAPER_BACKGROUND)) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val layout = remember(sizes, w, h) { PdfLayout(sizes, w, h, gap) }
+        LaunchedEffect(layout, state.anchor) {
+            val a = view.anchor() ?: state.anchor ?: return@LaunchedEffect
+            if (view.layout !== layout) view.place(layout, a)
+        }
+        LaunchedEffect(layout) {
+            snapshotFlow { view.anchor() }.debounce(800).collect { a -> if (a != null && view.layout === layout) state.save(a) }
+        }
+        LaunchedEffect(Unit) {
+            try {
+                focus.requestFocus()
+            } catch (e: IllegalStateException) {
+            }
+        }
+
+        // Rendering: a short pause after each change, then visible pages, tiles, and the pages around.
+        LaunchedEffect(session, layout) {
+            snapshotFlow { Triple(view.x, view.y, view.zoom) }.collectLatest { (x, y, z) ->
+                if (view.layout !== layout) return@collectLatest
+                delay(RENDER_DELAY_MS)
+                val plan = layout.plan(x, y, z, budget)
+                val keep = plan.pages.mapTo(HashSet()) { it.page }
+                for (p in pages.keys.toList()) if (p !in keep) pages.remove(p)?.let { BitmapRecycler.later(it.bitmap) }
+                val visible = layout.visiblePages(y, z)
+                try {
+                    suspend fun page(j: com.mediaviewer.domain.PageJob) {
+                        val have = pages[j.page]
+                        if (have != null && abs(have.scale / j.scale - 1f) < 0.03f) return
+                        val size = sizes[j.page]
+                        val bw = max(1, (size.width * j.scale).roundToInt())
+                        val bh = max(1, (size.height * j.scale).roundToInt())
+                        val bmp = session.call { pdf -> Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { pdf.render(j.page, it, j.scale) } }
+                        pages.put(j.page, Rendered(bmp, j.scale))?.let { BitmapRecycler.later(it.bitmap) }
+                    }
+                    for (j in plan.pages) if (j.page in visible) page(j)
+                    val wanted = plan.tiles.mapTo(HashSet()) { TileKey(it.page, it.scale, it.col, it.row) }
+                    for (t in plan.tiles) {
+                        val k = TileKey(t.page, t.scale, t.col, t.row)
+                        if (k in tiles) continue
+                        val tw = max(1, t.rect.width.roundToInt())
+                        val th = max(1, t.rect.height.roundToInt())
+                        val bmp = session.call { pdf -> Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888).also { pdf.render(t.page, it, t.scale, t.rect.left, t.rect.top) } }
+                        tiles[k] = Rendered(bmp, t.scale)
+                    }
+                    // Tiles of another zoom stay until the new ones cover the page.
+                    for (k in tiles.keys.toList()) if (k !in wanted) tiles.remove(k)?.let { BitmapRecycler.later(it.bitmap) }
+                    for (j in plan.pages) if (j.page !in visible) page(j)
+                    if (state.extended) for (p in visible) if (p !in links) links[p] = session.call { it.links(p) }
+                } catch (e: PdfError) {
+                    state.error = e.kind
+                }
+            }
+        }
+
+        // Selection (where the platform has it): long press on a word, drag to extend within the page.
+        var selectFrom by remember { mutableStateOf<Pair<Int, Point>?>(null) }
+        fun select(to: Offset) {
+            val from = selectFrom ?: return
+            val l = view.layout ?: return
+            val r = l.pageRect(from.first, view.zoom)
+            val s = l.scale(view.zoom)
+            val pt = Point(
+                ((view.x + to.x - r.left) / s).coerceIn(0f, sizes[from.first].width.toFloat()).roundToInt(),
+                ((view.y + to.y - r.top) / s).coerceIn(0f, sizes[from.first].height.toFloat()).roundToInt(),
+            )
+            scope.launch {
+                try {
+                    state.selection = session.call { it.select(from.first, from.second, pt) }
+                } catch (e: PdfError) {
+                    state.error = e.kind
+                }
+            }
+        }
+        fun tap(at: Offset) {
+            val (p, pt) = view.hit(at.x, at.y) ?: return run { state.selection = null }
+            val link = links[p]?.firstOrNull { l -> l.bounds.any { it.contains(pt.x.toFloat(), pt.y.toFloat()) } }
+            when (link) {
+                is PdfLink.Web -> try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.uri)))
+                } catch (e: android.content.ActivityNotFoundException) {
+                    state.selection = null
+                }
+                is PdfLink.Page -> view.show(link.page.coerceIn(0, sizes.size - 1), RectF(0f, link.y, 1f, link.y + 1f))
+                null -> state.selection = null
+            }
+        }
+
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .focusRequester(focus)
+                .onKeyEvent { ev -> keys(ev, view, state) }
+                .focusable()
+                .pointerInput(layout) {
+                    val slop = viewConfiguration.touchSlop
+                    var lastUp = 0L
+                    var lastPos = Offset.Zero
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        fling?.cancel()
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        val second = down.uptimeMillis - lastUp < viewConfiguration.doubleTapTimeoutMillis && (down.position - lastPos).getDistance() < slop * 4
+                        var mode = Gesture.NONE
+                        var moved = 0f
+                        var upAt = down.uptimeMillis
+                        val pressAt = down.uptimeMillis
+                        while (true) {
+                            val wait = if (mode == Gesture.NONE && !second && state.extended) viewConfiguration.longPressTimeoutMillis - (upAt - pressAt) else Long.MAX_VALUE
+                            val ev = if (wait == Long.MAX_VALUE) awaitPointerEvent() else withTimeoutOrNull(max(1L, wait)) { awaitPointerEvent() }
+                            if (ev == null) {
+                                mode = Gesture.SELECT
+                                selectFrom = view.hit(down.position.x, down.position.y)
+                                select(down.position)
+                                continue
+                            }
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) {
+                                upAt = ev.changes.first().uptimeMillis
+                                break
+                            }
+                            upAt = pressed.first().uptimeMillis
+                            if (pressed.size >= 2 && mode != Gesture.SELECT) {
+                                mode = Gesture.ZOOM
+                                val c = ev.calculateCentroid(useCurrent = true)
+                                val zf = ev.calculateZoom()
+                                val pan = ev.calculatePan()
+                                if (zf != 1f) view.zoomTo(view.zoom * zf, c.x, c.y)
+                                view.scrollBy(-pan.x, -pan.y)
+                                ev.changes.forEach { it.consume() }
+                                continue
+                            }
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: pressed.first()
+                            tracker.addPosition(ch.uptimeMillis, ch.position)
+                            val d = ch.positionChange()
+                            if (mode == Gesture.NONE) {
+                                moved += d.getDistance()
+                                if (moved > slop) mode = Gesture.PAN
+                            }
+                            when (mode) {
+                                Gesture.PAN -> {
+                                    view.scrollBy(-d.x, -d.y)
+                                    ch.consume()
+                                }
+                                Gesture.SELECT -> {
+                                    select(ch.position)
+                                    ch.consume()
+                                }
+                                else -> Unit
+                            }
+                        }
+                        when (mode) {
+                            Gesture.NONE -> if (second) {
+                                lastUp = 0L
+                                view.zoomTo(PdfLayout.doubleTapZoom(view.zoom), down.position.x, down.position.y)
+                            } else {
+                                lastUp = upAt
+                                lastPos = down.position
+                                tap(down.position)
+                            }
+                            Gesture.PAN -> {
+                                val v = tracker.calculateVelocity()
+                                val speed = Offset(v.x, v.y).getDistance()
+                                if (speed > 50f) {
+                                    val dir = Offset(v.x / speed, v.y / speed)
+                                    fling = scope.launch {
+                                        var last = 0f
+                                        AnimationState(0f, speed).animateDecay(exponentialDecay()) {
+                                            val step = value - last
+                                            last = value
+                                            view.scrollBy(-dir.x * step, -dir.y * step)
+                                        }
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                .pointerInput(layout) {
+                    // Mouse wheel: scroll; with Ctrl, zoom at the pointer; with Shift, sideways.
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (ev.type != PointerEventType.Scroll) continue
+                            val ch = ev.changes.firstOrNull() ?: continue
+                            val d = ch.scrollDelta
+                            when {
+                                ev.keyboardModifiers.isCtrlPressed -> view.zoomTo(view.zoom * 1.1f.pow(-d.y), ch.position.x, ch.position.y)
+                                ev.keyboardModifiers.isShiftPressed -> view.scrollBy(d.y * WHEEL_PX * density.density, 0f)
+                                else -> view.scrollBy(d.x * WHEEL_PX * density.density, d.y * WHEEL_PX * density.density)
+                            }
+                            ch.consume()
+                        }
+                    }
+                },
+        ) {
+            if (view.layout !== layout) return@Canvas
+            drawPages(layout, view, pages, tiles, state)
+        }
+    }
+}
+
+private enum class Gesture { NONE, PAN, ZOOM, SELECT }
+
+/** Keys of the page area (README §2 "PDF viewer"); an Up at the top lets the focus move to the top bar. */
+private fun keys(ev: KeyEvent, view: PdfView, state: PdfState): Boolean {
+    if (ev.type != KeyEventType.KeyDown) return false
+    val l = view.layout ?: return false
+    val line = l.viewH * 0.1f
+    return when {
+        ev.isCtrlPressed && (ev.key == Key.Zero || ev.key == Key.NumPad0) -> view.zoomTo(1f).let { true }
+        ev.key == Key.Equals || ev.key == Key.Plus || ev.key == Key.NumPadAdd -> view.zoomTo(view.zoom * PdfLayout.ZOOM_STEP).let { true }
+        ev.key == Key.Minus || ev.key == Key.NumPadSubtract -> view.zoomTo(view.zoom / PdfLayout.ZOOM_STEP).let { true }
+        ev.key == Key.PageDown || (ev.key == Key.Spacebar && !ev.isShiftPressed) -> view.scrollBy(0f, l.viewH * 0.9f).let { true }
+        ev.key == Key.PageUp || ev.key == Key.Spacebar -> view.scrollBy(0f, -l.viewH * 0.9f).let { true }
+        ev.key == Key.MoveHome -> view.goTo(0).let { true }
+        ev.key == Key.MoveEnd -> {
+            view.y = l.maxScrollY(view.zoom)
+            true
+        }
+        ev.key == Key.DirectionDown -> view.scrollBy(0f, line).let { true }
+        ev.key == Key.DirectionUp -> if (view.y <= 0.5f) false else view.scrollBy(0f, -line).let { true }
+        ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight -> {
+            val right = ev.key == Key.DirectionRight
+            if (l.maxScrollX(view.zoom) > 0) view.scrollBy(if (right) l.viewW * 0.1f else -l.viewW * 0.1f, 0f)
+            else view.goTo((view.page() + if (right) 1 else -1).coerceIn(0, l.count - 1))
+            true
+        }
+        // TV remotes have no + and -: the centre button zooms in and back like a double tap.
+        ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter -> view.zoomTo(PdfLayout.doubleTapZoom(view.zoom)).let { true }
+        ev.key == Key.G && state.pageCount > 0 -> {
+            state.goTo = true
+            true
+        }
+        else -> false
+    }
+}
+
+private fun DrawScope.drawPages(layout: PdfLayout, view: PdfView, pages: Map<Int, Rendered>, tiles: Map<TileKey, Rendered>, state: PdfState) {
+    val z = view.zoom
+    val s = layout.scale(z)
+    val byPage = tiles.entries.groupBy { it.key.page }
+    for (p in layout.visiblePages(view.y, z)) {
+        val r = layout.pageRect(p, z)
+        val left = r.left - view.x
+        val top = r.top - view.y
+        drawRect(Color.White, Offset(left, top), Size(r.width, r.height))
+        pages[p]?.let { img ->
+            drawImage(
+                img.image,
+                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                dstSize = IntSize((left + r.width).roundToInt() - left.roundToInt(), (top + r.height).roundToInt() - top.roundToInt()),
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+        // Lower-resolution tiles first, so the sharpest end up on top.
+        byPage[p]?.sortedBy { it.key.scale }?.forEach { (k, t) ->
+            val f = s / k.scale
+            val tl = PdfLayout.TILE * f
+            val x0 = (left + k.col * tl).roundToInt()
+            val y0 = (top + k.row * tl).roundToInt()
+            val x1 = (left + k.col * tl + t.bitmap.width * f).roundToInt()
+            val y1 = (top + k.row * tl + t.bitmap.height * f).roundToInt()
+            drawImage(t.image, dstOffset = IntOffset(x0, y0), dstSize = IntSize(max(1, x1 - x0), max(1, y1 - y0)), filterQuality = FilterQuality.Low)
+        }
+        drawRect(PAGE_EDGE, Offset(left, top), Size(r.width, r.height), style = Stroke(1f))
+        fun mark(rects: List<RectF>, colour: Color) {
+            for (b in rects) drawRect(colour, Offset(left + b.left * s, top + b.top * s), Size(b.width() * s, b.height() * s))
+        }
+        state.matches.forEachIndexed { i, m -> if (m.page == p) mark(m.rects, if (i == state.current) CURRENT_MATCH else MATCH) }
+        state.selection?.takeIf { it.page == p }?.let { mark(it.bounds, SELECTION) }
+    }
+}
+
+/** Thumbnails of every page to jump to one; drawn small on the renderer's thread as they scroll in. */
+@Composable
+private fun PageGrid(session: PdfSession, sizes: List<PageSize>, current: Int, modifier: Modifier, onPick: (Int) -> Unit) {
+    val thumbs = remember(session) { mutableStateMapOf<Int, Rendered>() }
+    val order = remember(session) { ArrayDeque<Int>() }
+    val grid = rememberLazyGridState(initialFirstVisibleItemIndex = current)
+    DisposableEffect(session) {
+        onDispose {
+            thumbs.values.forEach { BitmapRecycler.later(it.bitmap) }
+            thumbs.clear()
+        }
+    }
+    val thumbPx = with(LocalDensity.current) { 104.dp.roundToPx() }
+    Surface(tonalElevation = 3.dp, modifier = modifier) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(104.dp),
+            state = grid,
+            modifier = Modifier.fillMaxSize().padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(sizes.size, key = { it }) { p ->
+                val size = sizes[p]
+                LaunchedEffect(p) {
+                    if (p in thumbs) return@LaunchedEffect
+                    delay(80)
+                    val scale = thumbPx.toFloat() / max(1, size.width)
+                    val bw = thumbPx
+                    val bh = max(1, (size.height * scale).roundToInt())
+                    val bmp = try {
+                        session.call { pdf -> Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { pdf.render(p, it, scale) } }
+                    } catch (e: PdfError) {
+                        return@LaunchedEffect
+                    }
+                    thumbs[p] = Rendered(bmp, scale)
+                    order.addLast(p)
+                    while (order.size > MAX_THUMBS) thumbs.remove(order.removeFirst())?.let { BitmapRecycler.later(it.bitmap) }
+                }
+                Column(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onPick(p) }
+                        .padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val selected = p == current
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(max(1, size.width).toFloat() / max(1, size.height))
+                            .background(Color.White)
+                            .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else PAGE_EDGE),
+                    ) {
+                        thumbs[p]?.let { Image(it.image, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+                    }
+                    Text("${p + 1}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoToDialog(count: Int, current: Int, onGo: (Int) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("${current + 1}") }
+    val n = text.trim().toIntOrNull()
+    val ok = n != null && n in 1..count
+    val focus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Go to page") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.filter(Char::isDigit).take(6) },
+                singleLine = true,
+                label = { Text("Page (1–$count)") },
+                isError = text.isNotEmpty() && !ok,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { if (ok) onGo(n!! - 1) }),
+                modifier = Modifier.focusRequester(focus),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onGo(n!! - 1) }, enabled = ok) { Text("Go") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+    LaunchedEffect(Unit) {
+        delay(50)
+        try {
+            focus.requestFocus()
+        } catch (e: IllegalStateException) {
+        }
+    }
+}
+
+private val PAPER_BACKGROUND = Color(0xFF525659)
+private val PAGE_EDGE = Color(0x33000000)
+private val MATCH = Color(0x55FFEB3B)
+private val CURRENT_MATCH = Color(0x88FF9800)
+private val SELECTION = Color(0x553D8BFF)
+private const val RENDER_DELAY_MS = 90L
+private const val WHEEL_PX = 48f
+private const val MAX_THUMBS = 120

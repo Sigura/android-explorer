@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.Printing
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
@@ -416,6 +417,12 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.Escape && browser.placing -> { browser.placing = false; true }
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
                     ev.key == Key.O && !ev.isCtrlPressed && browser.openWithTargets().isNotEmpty() -> browser.openWithTargetFiles().let { true }
+                    ev.isCtrlPressed && ev.key == Key.P && browser.openWithTargets().singleOrNull()?.let(Printing::canPrint) == true -> {
+                        val e = browser.openWithTargets().single()
+                        browser.clearSelection()
+                        browser.print(e)
+                        true
+                    }
                     ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
                     ev.isCtrlPressed && ev.key == Key.C && !remote -> copyFiles(ctx, browser.keyTargets()).let { true }
                     ev.isCtrlPressed && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
@@ -963,6 +970,9 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (placeable) DropdownMenuItem(text = { Text("Select all (Ctrl+A)") }, onClick = { menu = false; browser.selectAll() })
                     DropdownMenuItem(text = { Text("Invert selection") }, onClick = { menu = false; browser.invert() })
+                    browser.openWithTargets().singleOrNull()?.takeIf(Printing::canPrint)?.let { e ->
+                        DropdownMenuItem(text = { Text("Print…") }, onClick = { menu = false; browser.clearSelection(); browser.print(e) })
+                    }
                     // The selected favourites' place among the others (README §2, "Favourite files"), without dragging.
                     if (placeable) {
                         HorizontalDivider()

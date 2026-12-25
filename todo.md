@@ -71,7 +71,7 @@ All of these use the platform or small pure-Java code; no large native libraries
 | **HTML** | Strip tags, render as text | none | Never run a WebView for thumbnails. |
 | DjVu, PSD, RAW camera formats | — | heavy | Skip. Some RAW files contain an embedded JPEG; `ExifInterface.getThumbnail()` may be enough. **verify** |
 
-Opening a document full-screen inside the app (a PDF reader, for example) is **not** planned: such files open with the system (README §3.11).
+PDFs open full-screen in the app's own viewer (owner, 2026-12-25; README §3.11); other documents open with the system.
 
 ---
 
@@ -197,7 +197,7 @@ There is no Play button in the folder view today: a slideshow starts by tapping 
 - **Durations of all files** in the list without decoding: read them lazily through `MetaStore` (cache), as GIF/video durations are today. A 1,000-file book must not block the list.
 - **Files changing during playback:** a deleted current file → skip to the next one with a snackbar. A removed SD card → stop and keep the saved position. New files appear in the queue (`FolderListing` live updates).
 - **Audio inside the slideshow:** optional background music while a slideshow runs. Pick an audio folder in the slideshow menu; it ducks under video sound. Low priority.
-- **Native crashes:** `PdfRenderer`, `MediaMetadataRetriever` and FFmpeg can crash in native code, which the watchdog can't catch. PDFs add a new path; if tombstones show up, decode thumbnails in a separate process.
+- **Native crashes:** `PdfRenderer`, `MediaMetadataRetriever` and FFmpeg can crash in native code, which the watchdog can't catch. PDFs are guarded by a marker file instead of a separate process (README §3.11, `PdfGuard`): a PDF that took the app down shows a message next time. If tombstones show up for the other two, decode their thumbnails in a separate process.
 - **Volume boost** for quiet recordings (`LoudnessEnhancer`, ~+6 dB). Optional.
 - **Bookmarks with a note** inside a book. Optional.
 - **Android Auto / AAOS:** would need `MediaLibraryService` with a browsable tree. Out of scope for now, but choosing `MediaSessionService` keeps the door open.

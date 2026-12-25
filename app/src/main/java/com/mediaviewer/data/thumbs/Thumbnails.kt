@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.pdf.PdfRenderer
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -15,7 +14,6 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.os.SystemClock
 import android.util.Log
@@ -33,6 +31,7 @@ import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.meta.MediaMeta
 import com.mediaviewer.data.meta.MetaStore
 import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.tags.FileSource
 import com.mediaviewer.domain.Companions
 import com.mediaviewer.domain.CsvPreview
@@ -812,20 +811,8 @@ class Thumbnails(
 
     /** PDF: page 1 on white, filling the tile's width from the top; the page count as the badge. */
     private suspend fun pdf(path: String, w: Int, h: Int): Thumb.Cover = watchdog(DECODE_MS) {
-        ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-            PdfRenderer(fd).use { r ->
-                if (r.pageCount == 0) throw IllegalStateException("no pages")
-                r.openPage(0).use { page ->
-                    val scale = w.toFloat() / page.width
-                    val bw = max(1, w)
-                    val bh = max(1, min(h, (page.height * scale).roundToInt()))
-                    val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(Color.WHITE)
-                    page.render(bmp, null, android.graphics.Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    Thumb.Cover(Still(bmp.asImageBitmap(), page.width, page.height), "${r.pageCount} p.", fit = false)
-                }
-            }
-        }
+        val p = PdfFile.firstPage(File(path), w, h)
+        Thumb.Cover(Still(p.bitmap.asImageBitmap(), p.size.width, p.size.height), "${p.pageCount} p.", fit = false)
     }
 
     /** Folder → its cover image's name ("" = none), so a folder of 500 songs is listed once. */
