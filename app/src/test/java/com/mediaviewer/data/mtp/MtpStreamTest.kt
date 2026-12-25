@@ -39,6 +39,11 @@ class MtpStreamTest {
         scope.cancel()
     }
 
+    /** Waits for the fetcher to have asked for [n] chunks; a fixed delay raced it on slow runs. */
+    private suspend fun awaitAsked(n: Int) {
+        withTimeout(5_000) { while (asked.size < n) delay(5) }
+    }
+
     private suspend fun readAll(s: MtpStream, step: Int = 10_000): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(step)
@@ -66,15 +71,16 @@ class MtpStreamTest {
         val s = stream(chunk = 64 * 1024, ahead = 256 * 1024L)
         val one = ByteArray(1)
         assertEquals(1, s.read(one, 0, 1))
-        delay(200) // the fetcher fills the window and stops
-        assertTrue("asked ${asked.size}", asked.size in 4..5)
+        // Chunks at 0 to 256 KB: the last one starts less than 256 KB past position 1. Then it stops.
+        awaitAsked(5)
+        delay(200)
+        assertEquals(5, asked.size)
         assertTrue(s.buffered <= 256 * 1024L + 64 * 1024L)
         // Reading on lets it go on.
         val buf = ByteArray(200 * 1024)
         var got = 0
         while (got < buf.size) got += s.read(buf, got, buf.size - got)
-        delay(200)
-        assertTrue(asked.size > 5)
+        awaitAsked(6)
         assertEquals(data[1], buf[0])
     }
 
@@ -83,18 +89,21 @@ class MtpStreamTest {
         val s = stream()
         val buf = ByteArray(1000)
         s.read(buf, 0, 1)
-        delay(200)
+        awaitAsked(5) // the window: chunks at 0 to 256 KB
         val before = asked.size
-        s.seek(100_000) // inside the 256 KB window
+        s.seek(100_000) // inside the window
         assertEquals(1000, readFully(s, buf))
         assertArrayEquals(data.copyOfRange(100_000, 101_000), buf)
-        assertEquals(before, asked.size)
+        // The window is kept: nothing in it is read again. The position moved on, so the window
+        // grows by one chunk at its old end (320 KB) and stops there, 256 KB past 101,000.
+        awaitAsked(before + 1)
+        assertEquals(listOf(5 * 64 * 1024L), asked.drop(before))
         // Far away: a new partial read at exactly the new offset.
+        val mark = asked.size
         s.seek(900_000)
         assertEquals(1000, readFully(s, buf))
         assertArrayEquals(data.copyOfRange(900_000, 901_000), buf)
-        assertTrue(900_000L in asked)
-        assertEquals(900_000L, asked[before])
+        assertEquals(900_000L, asked[mark])
         // And back to the start.
         s.seek(0)
         assertEquals(1000, readFully(s, buf))
