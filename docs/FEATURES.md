@@ -78,6 +78,7 @@
 | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 | Tap a PDF to read it in the app: all pages in one scroll, fit to width; *Open with…* for other apps                                         | ✅ (untested on a device) |
 | A tap hides the bars for full-screen reading (immersive), with the page number in a corner                                             | ✅ (untested on a device) |
+| A draggable scroll handle with the page number, in files of more than 2 pages                                                          | ✅ (untested on a device) |
 | Pinch, double-tap, `Ctrl` + wheel and `+` / `-` zoom (0.25×–20×) with sharp tiles; drag, fling, wheel and keys to move; TV remote          | ✅ (untested on a device) |
 | Page n / N with Go to page, a grid of page thumbnails, back at the last page and zoom next time                                              | ✅ (untested on a device) |
 | Share, Open with, Edit (to a PDF editor), Print                                                                                          | ✅ (untested on a device) |

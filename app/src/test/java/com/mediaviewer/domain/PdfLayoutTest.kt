@@ -20,6 +20,21 @@ class PdfLayoutTest {
         assertEquals(2020f, three.pageTop(1, 2f), 0f)
     }
 
+    @Test fun theScrollHandleFollowsTheScrollAndBack() {
+        // maxScrollY is 2240 px at zoom 1; a 700 px track.
+        assertEquals(0f, three.handleOffset(0f, 1f, 700f), 0f)
+        assertEquals(350f, three.handleOffset(1120f, 1f, 700f), 0.01f)
+        assertEquals(700f, three.handleOffset(2240f, 1f, 700f), 0f)
+        assertEquals(1120f, three.scrollForHandle(350f, 1f, 700f), 0.01f)
+        // Dragged past either end, it stops there.
+        assertEquals(2240f, three.scrollForHandle(900f, 1f, 700f), 0f)
+        assertEquals(0f, three.scrollForHandle(-50f, 1f, 700f), 0f)
+        // Content shorter than the window: nothing to scroll.
+        val short = PdfLayout(listOf(PageSize(100, 50)), 500f, 800f, 10f)
+        assertEquals(0f, short.handleOffset(0f, 1f, 700f), 0f)
+        assertEquals(0f, short.scrollForHandle(300f, 1f, 700f), 0f)
+    }
+
     @Test fun narrowerPagesAreCentred() {
         val l = PdfLayout(listOf(PageSize(100, 100), PageSize(50, 100)), 500f, 800f, 0f)
         assertEquals(Box(125f, 500f, 375f, 1000f), l.pageRect(1, 1f))
