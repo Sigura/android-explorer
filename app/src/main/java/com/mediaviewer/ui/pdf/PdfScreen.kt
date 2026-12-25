@@ -153,6 +153,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -1092,19 +1093,21 @@ private fun Pages(
         }
 
         var handleDrag by remember { mutableStateOf<HandleDrag?>(null) }
-        val handleH = with(density) { (HANDLE_TOUCH / 2 + HANDLE_RADIUS).toPx() }
-        state.selection?.takeIf { it.bounds.isNotEmpty() }?.let { sel ->
+        val handles = rememberSelectionHandles()
+        val touch = with(density) { HANDLE_TOUCH.toPx() }
+        val handleH = handles?.let { val ih = it.first.height.toFloat(); ih + max(0f, (touch - ih) / 2) } ?: 0f
+        if (handles != null) state.selection?.takeIf { it.bounds.isNotEmpty() }?.let { sel ->
             for (start in listOf(true, false)) {
-                SelectionHandle(start, Modifier.offset {
+                val img = if (start) handles.first else handles.second
+                SelectionHandle(img, start, touch, Modifier.offset {
                     // The tip sits under the first character's bottom left, or the last one's bottom right.
                     val b = if (start) sel.bounds.first() else sel.bounds.last()
                     val r = layout.pageRect(sel.page, view.zoom)
                     val sc = layout.scale(view.zoom)
                     val tipX = r.left + (if (start) b.left else b.right) * sc - view.x
                     val tipY = r.top + b.bottom * sc - view.y
-                    val t = HANDLE_TOUCH.toPx() / 2
-                    val d = HANDLE_RADIUS.toPx()
-                    IntOffset((tipX - t + if (start) -d else d).roundToInt(), (tipY - t + d).roundToInt())
+                    val (hx, hy) = handleHotspot(img, start, touch)
+                    IntOffset((tipX - hx).roundToInt(), (tipY - hy).roundToInt())
                 }, onStart = {
                     // The other end stays; the dragged one follows the tip, half a line above it, inside the text.
                     val fixed = if (start) sel.bounds.last() else sel.bounds.first()
@@ -1176,15 +1179,52 @@ private enum class Gesture { NONE, PAN, ZOOM, SELECT }
 
 private class HandleDrag(val start: Boolean, val page: Int, val fixed: Point, var tip: Offset, val lift: Float)
 
-/** A teardrop under one end of the selection, its point at [start]'s top right or the end's top left. */
+/** The theme's own TextView selection handles (`textSelectHandleLeft` / `Right`), so they look as elsewhere on the phone. */
 @Composable
-private fun SelectionHandle(start: Boolean, modifier: Modifier, onStart: () -> Unit, onDrag: (Offset) -> Unit) {
-    val colour = MaterialTheme.colorScheme.primary
+private fun rememberSelectionHandles(): Pair<ImageBitmap, ImageBitmap>? {
+    val context = LocalContext.current
+    return remember(context) {
+        fun load(attr: Int): ImageBitmap? {
+            val a = context.obtainStyledAttributes(intArrayOf(attr))
+            val d = try {
+                a.getDrawable(0)
+            } finally {
+                a.recycle()
+            } ?: return null
+            val w = max(1, d.intrinsicWidth)
+            val h = max(1, d.intrinsicHeight)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, w, h)
+            d.draw(android.graphics.Canvas(bmp))
+            return bmp.asImageBitmap()
+        }
+        val l = load(android.R.attr.textSelectHandleLeft)
+        val r = load(android.R.attr.textSelectHandleRight)
+        if (l != null && r != null) l to r else null
+    }
+}
+
+/** Where the tip is inside the handle's touch box: as TextView places them, ¾ across the start image, ¼ across the end one, at its top. */
+private fun handleHotspot(img: ImageBitmap, start: Boolean, touch: Float): Pair<Float, Float> {
+    val w = img.width.toFloat()
+    val h = img.height.toFloat()
+    val padX = max(0f, (touch - w) / 2)
+    val padY = max(0f, (touch - h) / 2)
+    return padX + w * (if (start) 0.75f else 0.25f) to padY
+}
+
+/** One end's handle in a touch box of at least [touch] px, its image centred in it. */
+@Composable
+private fun SelectionHandle(img: ImageBitmap, start: Boolean, touch: Float, modifier: Modifier, onStart: () -> Unit, onDrag: (Offset) -> Unit) {
     val begin by rememberUpdatedState(onStart)
     val move by rememberUpdatedState(onDrag)
+    val w = img.width
+    val h = img.height
+    val boxW = max(touch, w.toFloat())
+    val boxH = max(touch, h.toFloat())
     Canvas(
         modifier
-            .size(HANDLE_TOUCH)
+            .size(with(LocalDensity.current) { DpSize(boxW.toDp(), boxH.toDp()) })
             .pointerInput(start) {
                 detectDragGestures(onDragStart = { begin() }) { ch, d ->
                     ch.consume()
@@ -1192,10 +1232,7 @@ private fun SelectionHandle(start: Boolean, modifier: Modifier, onStart: () -> U
                 }
             },
     ) {
-        val r = HANDLE_RADIUS.toPx()
-        val c = center
-        drawCircle(colour, r, c)
-        drawRect(colour, Offset(if (start) c.x else c.x - r, c.y - r), Size(r, r))
+        drawImage(img, Offset(((size.width - w) / 2).roundToInt().toFloat(), ((size.height - h) / 2).roundToInt().toFloat()))
     }
 }
 
@@ -1380,7 +1417,6 @@ private val PAGE_EDGE = Color(0x33000000)
 private val MATCH = Color(0x55FFEB3B)
 private val CURRENT_MATCH = Color(0x88FF9800)
 private val SELECTION = Color(0x553D8BFF)
-private val HANDLE_RADIUS = 11.dp
 private val HANDLE_TOUCH = 44.dp
 private const val RENDER_DELAY_MS = 90L
 private const val WHEEL_PX = 48f
