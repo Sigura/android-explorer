@@ -34,6 +34,7 @@ class PdfError(val kind: Kind, cause: Throwable? = null) : IOException(kind.text
         /** The app closed while this file was being rendered ([PdfGuard]). */
         CRASHED("This PDF closed the app the last time it was opened"),
         TIMEOUT("This PDF takes too long to render"),
+        TOO_LARGE("A page of this PDF is too large to show"),
     }
 }
 

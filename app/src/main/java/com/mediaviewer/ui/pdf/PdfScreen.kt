@@ -81,7 +81,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -109,6 +111,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -246,15 +249,23 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     val findFocus = remember { FocusRequester() }
 
     // The renderer is open only while the screen is visible: closed on ON_STOP, opened again on ON_START.
+    // Closed right in the observer: no frame runs while stopped, so a stop and start can both pass
+    // before the next recomposition sees them.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var started by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    var starts by remember { mutableIntStateOf(0) }
+    val current = remember { arrayOfNulls<PdfSession>(1) }
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
-                Lifecycle.Event.ON_START -> started = true
+                Lifecycle.Event.ON_START -> {
+                    started = true
+                    starts++
+                }
                 Lifecycle.Event.ON_STOP -> {
                     view.anchor()?.let(state::save)
                     started = false
+                    current[0]?.close()
                 }
                 else -> Unit
             }
@@ -262,7 +273,8 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
-    val session = remember(started, state.attempt) { if (started) PdfSession(state.file, state.password) else null }
+    val session = remember(started, starts, state.attempt) { if (started) PdfSession(state.file, state.password) else null }
+    SideEffect { current[0] = session }
     var sizes by remember(session) { mutableStateOf<List<PageSize>?>(null) }
     DisposableEffect(session) { onDispose { session?.close() } }
     LaunchedEffect(session) {
@@ -322,9 +334,17 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         m.rects.firstOrNull()?.let { view.show(m.page, it) }
     }
 
+    fun closeFind() {
+        state.closeFind()
+        try {
+            viewFocus.requestFocus()
+        } catch (e: IllegalStateException) {
+        }
+    }
+
     BackHandler {
         when {
-            state.findOpen -> state.closeFind()
+            state.findOpen -> closeFind()
             state.selection != null -> state.selection = null
             state.pagesOpen -> state.pagesOpen = false
             else -> close()
@@ -381,13 +401,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     ev.key == Key.F3 && state.findOpen -> findStep(!ev.isShiftPressed).let { true }
                     ev.key == Key.Escape -> {
                         when {
-                            state.findOpen -> {
-                                state.closeFind()
-                                try {
-                                    viewFocus.requestFocus()
-                                } catch (e: IllegalStateException) {
-                                }
-                            }
+                            state.findOpen -> closeFind()
                             state.selection != null -> state.selection = null
                             state.pagesOpen -> state.pagesOpen = false
                             else -> close()
@@ -404,11 +418,11 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         Column(Modifier.fillMaxSize()) {
             TopBar(
                 state, view, compact,
-                onBack = ::close, onFind = { if (state.findOpen) state.closeFind() else openFind() },
+                onBack = ::close, onFind = { if (state.findOpen) closeFind() else openFind() },
                 onShare = { shareFiles(context, listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
                 onCopy = ::copySelection, onCopyPage = ::copyPage,
             )
-            if (state.findOpen) FindBar(state, findFocus, onStep = ::findStep, onClose = { state.closeFind() })
+            if (state.findOpen) FindBar(state, findFocus, onStep = ::findStep, onClose = ::closeFind)
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.navigationBars)) {
                     val err = state.error
@@ -437,13 +451,11 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
 /** `ACTION_SEND` of the file as `application/pdf`, through the chooser, for a PDF editor to open (README §3.11). */
 private fun sendForEditing(context: Context, path: String) {
     val uri = uriFor(context, path) ?: return
-    val send = Intent(Intent.ACTION_SEND)
-        .setType("application/pdf")
-        .putExtra(Intent.EXTRA_STREAM, uri)
+    val edit = Intent(Intent.ACTION_EDIT)
+        .setDataAndType(uri, "application/pdf")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-    send.clipData = ClipData.newRawUri(null, uri)
     try {
-        context.startActivity(Intent.createChooser(send, "Edit with"))
+        context.startActivity(Intent.createChooser(edit, "Edit with"))
     } catch (e: android.content.ActivityNotFoundException) {
         // Nothing takes PDFs.
     }
@@ -581,6 +593,7 @@ private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit
             password && !PdfFile.extendedSupported -> "This version of Android can't open protected PDFs. Another app may."
             kind == PdfError.Kind.CRASHED -> "It is not opened again, so the app can't close again. Another app may show it."
             kind == PdfError.Kind.TIMEOUT -> "Rendering a page took over ${com.mediaviewer.data.thumbs.Thumbnails.DECODE_MS / 1000} s."
+            kind == PdfError.Kind.TOO_LARGE -> "There wasn't enough memory for it. Closing other apps may help."
             else -> null
         }
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -599,7 +612,7 @@ private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onOpenWith) { Text("Open with…") }
-            if (kind == PdfError.Kind.CRASHED || kind == PdfError.Kind.TIMEOUT) {
+            if (kind == PdfError.Kind.CRASHED || kind == PdfError.Kind.TIMEOUT || kind == PdfError.Kind.TOO_LARGE) {
                 OutlinedButton(onClick = {
                     PdfGuard.forget(state.file)
                     state.retry()
@@ -745,6 +758,9 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                     var lastPos = Offset.Zero
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // A right-click is not a tap: no link, no double-tap zoom.
+                        val secondary = currentEvent.buttons.isSecondaryPressed
+                        var cancelled = false
                         fling?.cancel()
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
@@ -765,6 +781,8 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                             val pressed = ev.changes.filter { it.pressed }
                             if (pressed.isEmpty()) {
                                 upAt = ev.changes.first().uptimeMillis
+                                // Consumed elsewhere: the system took the touch (palm, a system gesture).
+                                cancelled = ev.changes.any { it.isConsumed }
                                 break
                             }
                             upAt = pressed.first().uptimeMillis
@@ -798,7 +816,9 @@ private fun Pages(state: PdfState, session: PdfSession, sizes: List<PageSize>, v
                             }
                         }
                         when (mode) {
-                            Gesture.NONE -> if (second) {
+                            Gesture.NONE -> if (secondary || cancelled) {
+                                lastUp = 0L
+                            } else if (second) {
                                 lastUp = 0L
                                 view.zoomTo(PdfLayout.doubleTapZoom(view.zoom), down.position.x, down.position.y)
                             } else {
