@@ -229,8 +229,27 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                 val l = _listing.value
                 if (l != null && gone(l.path)) {
                     errors.notify("Device disconnected", l.path, log = false)
-                    goRoot()
+                    if (_screen.value is Screen.Pdf) {
+                        // The viewer shows a copy and stays; closing it goes home (closePdf).
+                        l.close()
+                        _listing.value = null
+                    } else {
+                        goRoot()
+                    }
                 }
+            }
+        }
+        viewModelScope.launch {
+            // However the viewer is left (Back, an unplugged card, a device), its state goes with it.
+            // Only on leaving it: before the start, the saved path is what reopens the viewer.
+            var wasPdf = false
+            _screen.collect { s ->
+                if (wasPdf && s !is Screen.Pdf) {
+                    pdfState = null
+                    savedState[PDF_PATH] = null
+                    savedState[PDF_FOLDER] = null
+                }
+                wasPdf = s is Screen.Pdf
             }
         }
         viewModelScope.launch {

@@ -61,7 +61,8 @@ class PdfFile private constructor(val path: String, private val fd: ParcelFileDe
     val pageCount: Int get() = engine.pageCount
 
     /** Every page's size in points, read on first use (on the renderer's thread, like every call). */
-    val sizes: List<PageSize> by lazy { List(engine.pageCount) { i -> size(i) } }
+    /** All pages' sizes, under one marker: a marker per page made long files slow to open. */
+    val sizes: List<PageSize> by lazy { PdfGuard.guard(path) { List(engine.pageCount) { i -> engine.size(i) } } }
 
     fun size(page: Int): PageSize = PdfGuard.guard(path) { engine.size(page) }
 

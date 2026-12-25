@@ -256,15 +256,19 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     var starts by remember { mutableIntStateOf(0) }
     val current = remember { arrayOfNulls<PdfSession>(1) }
     DisposableEffect(lifecycle) {
+        // A new observer is replayed ON_START: only a start after a stop needs a new session.
+        var stopped = false
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> {
                     started = true
-                    starts++
+                    if (stopped) starts++
+                    stopped = false
                 }
                 Lifecycle.Event.ON_STOP -> {
                     view.anchor()?.let(state::save)
                     started = false
+                    stopped = true
                     current[0]?.close()
                 }
                 else -> Unit
@@ -365,8 +369,9 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                 for (p in 0 until count) {
                     val found = s.call { it.search(p, q) }
                     for (r in found) state.matches += PdfMatch(p, r)
-                    if (state.current < 0 && state.matches.isNotEmpty() && p >= from) {
-                        state.current = state.matches.indexOfFirst { it.page >= from }.coerceAtLeast(0)
+                    // The first match from the current page on; earlier ones only once the end wraps.
+                    if (state.current < 0 && found.isNotEmpty() && p >= from) {
+                        state.current = state.matches.indexOfFirst { it.page >= from }
                         val m = state.matches[state.current]
                         m.rects.firstOrNull()?.let { view.show(m.page, it) }
                     }

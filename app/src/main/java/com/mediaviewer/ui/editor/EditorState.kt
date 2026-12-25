@@ -41,7 +41,7 @@ class EditorState(private val vm: AppViewModel, screen: Screen.Editor) {
     var language by mutableStateOf(Highlight.language(screen.doc.name))
         private set
 
-    var value by mutableStateOf((screen.draft ?: screen.doc.text).let { TextFieldValue(it, TextRange(findOffset(it, screen.find))) })
+    var value by mutableStateOf((screen.draft ?: screen.doc.text).let { TextFieldValue(it, TextRange(findOffset(it, screen.find, screen.doc.text))) })
         private set
 
     /** Colours for [value]; moved along with each edit until the next lexing pass. */
@@ -89,9 +89,28 @@ class EditorState(private val vm: AppViewModel, screen: Screen.Editor) {
     var jumps by mutableIntStateOf(0)
         private set
 
-    private fun findOffset(text: String, at: FindAt?): Int {
+    /**
+     * Where a Search files match ([at], counted in the file on disk, [disk]) is in [text]. A draft
+     * can have lines added or removed above it: then the same line is looked for in the draft,
+     * the copy nearest to where it was.
+     */
+    private fun findOffset(text: String, at: FindAt?, disk: String): Int {
         if (at == null) return 0
         val starts = TextSearch.lineStarts(text)
+        if (text != disk) {
+            val diskStarts = TextSearch.lineStarts(disk)
+            val from = diskStarts.getOrNull(at.line - 1)
+            if (from != null) {
+                val end = disk.indexOf('\n', from).let { if (it < 0) disk.length else it }
+                val line = disk.substring(from, end)
+                val same = starts.indices.filter { i ->
+                    val s = starts[i]
+                    val e = text.indexOf('\n', s).let { if (it < 0) text.length else it }
+                    e - s == line.length && text.regionMatches(s, line, 0, line.length)
+                }
+                same.minByOrNull { kotlin.math.abs(it - (at.line - 1)) }?.let { return minOf(text.length, starts[it] + at.column) }
+            }
+        }
         val line = starts.getOrNull(at.line - 1) ?: return 0
         return minOf(text.length, line + at.column)
     }

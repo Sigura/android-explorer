@@ -57,4 +57,34 @@ class PdfGuardTest {
         pdf.writeText("%PDF-1.7 fixed and longer")
         assertFalse(PdfGuard.isCrashed(pdf))
     }
+
+    @Test fun withSeveralFilesOpenEachIsListedOnlyAtASecondCrash() {
+        val files = tmp.newFolder("files")
+        val a = tmp.newFile("d.pdf").apply { writeText("%PDF a") }
+        val b = tmp.newFile("e.pdf").apply { writeText("%PDF b") }
+        val c = tmp.newFile("f.pdf").apply { writeText("%PDF c") }
+        File(files, "pdf_guard").mkdirs()
+        File(files, "pdf_guard/1-1.open").writeText(a.path)
+        File(files, "pdf_guard/2-1.open").writeText(b.path)
+        PdfGuard.init(files)
+        assertFalse(PdfGuard.isCrashed(a))
+        assertFalse(PdfGuard.isCrashed(b))
+        // The next crash has a and c open: a was open both times.
+        File(files, "pdf_guard/3-2.open").writeText(a.path)
+        File(files, "pdf_guard/4-2.open").writeText(c.path)
+        PdfGuard.init(files)
+        assertTrue(PdfGuard.isCrashed(a))
+        assertFalse(PdfGuard.isCrashed(b))
+        assertFalse(PdfGuard.isCrashed(c))
+    }
+
+    @Test fun aProcessThatWasKilledNotCrashedBlamesNothing() {
+        val files = tmp.newFolder("files")
+        val pdf = tmp.newFile("g.pdf").apply { writeText("%PDF g") }
+        File(files, "pdf_guard").mkdirs()
+        File(files, "pdf_guard/1-1.open").writeText(pdf.path)
+        PdfGuard.init(files, lastExitNativeCrash = false)
+        assertFalse(PdfGuard.isCrashed(pdf))
+        assertTrue(markers(files).isEmpty())
+    }
 }

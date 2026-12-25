@@ -53,6 +53,15 @@ class FileOpsTest {
     }
 
     @Test
+    fun `a name near the length limit still copies`() = runBlocking {
+        val dir = tmp.newFolder()
+        val target = java.io.File(dir, "n".repeat(251) + ".txt")
+        FileOps.copyStream("text".byteInputStream(), target)
+        assertEquals("text", target.readText())
+        assertEquals(listOf(target.name), dir.list()!!.toList())
+    }
+
+    @Test
     fun `copies and moves report what changed, for the media index`() = runBlocking {
         val changed = ArrayList<String>()
         FileChanges.listener = { changed.addAll(it) }

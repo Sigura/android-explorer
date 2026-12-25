@@ -83,7 +83,7 @@ class FileFinder(
                                 Hit(e, root)
                             } else {
                                 currentCoroutineContext().ensureActive()
-                                (if (readable(e)) reader(e) else null)?.let { FileSearch.matchLines(it, content) }?.let { Hit(e, root, it) }
+                                (if (readable(e)) reader(e) else null)?.let { lines(e, it, content) }?.let { Hit(e, root, it) }
                             }
                         }
                         if (hit != null) {
@@ -102,6 +102,18 @@ class FileFinder(
             send(done = true)
         }.flowOn(Dispatchers.IO)
     }
+
+    /**
+     * java.util.regex recurses for a repeated group with alternatives (`(a|b)*`), so such a
+     * pattern on a long line (minified code) overflows the stack: that file is skipped.
+     */
+    private fun lines(e: FileEntry, text: String, re: Regex): com.mediaviewer.domain.ContentHits? =
+        try {
+            FileSearch.matchLines(text, re)
+        } catch (x: StackOverflowError) {
+            android.util.Log.w("MediaViewer", "Search: the pattern is too deep for a line of ${e.path}")
+            null
+        }
 
     private fun matches(e: FileEntry, name: Regex?, q: SearchQuery): Boolean =
         (name == null || name.containsMatchIn(e.name)) && (q.kinds.isEmpty() || q.kinds.any { it.matches(e) })
