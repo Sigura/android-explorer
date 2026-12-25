@@ -40,18 +40,29 @@ class SearchState(private val vm: AppViewModel) {
 
     val hits = mutableStateListOf<FileFinder.Hit>()
 
-    var sort by mutableStateOf(ResultSort.FOUND)
+    private var sortBy by mutableStateOf(ResultSort.FOUND)
+    var sort: ResultSort
+        get() = sortBy
+        set(v) {
+            sortBy = v
+            sorted = hits.size
+        }
+
+    // While a search runs, results found after the last sort go at the end, so the list doesn't move under the finger.
+    private var sorted by mutableIntStateOf(0)
 
     /** Results as thumbnail tiles instead of rows. */
     var tiles by mutableStateOf(false)
 
     /** [hits] in [sort] order. */
     val shown: List<FileFinder.Hit> by derivedStateOf {
-        when (sort) {
+        val n = sorted.coerceAtMost(hits.size)
+        val head = hits.subList(0, n)
+        when (sortBy) {
             ResultSort.FOUND -> hits.toList()
-            ResultSort.NAME -> hits.sortedWith { a, b -> NaturalOrder.compare(a.entry.name, b.entry.name) }
-            ResultSort.DATE -> hits.sortedByDescending { it.entry.mtime }
-            ResultSort.SIZE -> hits.sortedByDescending { if (it.entry.isFolder) -1L else it.entry.size }
+            ResultSort.NAME -> head.sortedWith { a, b -> NaturalOrder.compare(a.entry.name, b.entry.name) } + hits.subList(n, hits.size)
+            ResultSort.DATE -> head.sortedByDescending { it.entry.mtime } + hits.subList(n, hits.size)
+            ResultSort.SIZE -> head.sortedByDescending { if (it.entry.isFolder) -1L else it.entry.size } + hits.subList(n, hits.size)
         }
     }
 
@@ -93,6 +104,7 @@ class SearchState(private val vm: AppViewModel) {
         if (roots.isEmpty()) return
         job?.cancel()
         hits.clear()
+        sorted = 0
         seen.clear()
         folders = 0
         files = 0
@@ -122,10 +134,22 @@ class SearchState(private val vm: AppViewModel) {
             } finally {
                 if (current()) {
                     running = false
+                    sorted = hits.size
                     tookMs = SystemClock.elapsedRealtime() - started
                 }
             }
         }
+    }
+
+    /** An earlier search: into the form and run. */
+    fun rerun(q: SearchQuery) {
+        query = q
+        start()
+    }
+
+    fun forgetSearch(q: SearchQuery) {
+        val p = vm.settingsStore.search.value
+        vm.settingsStore.saveSearch(p.copy(history = p.history - q))
     }
 
     fun stop() {

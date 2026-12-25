@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.search
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -18,11 +20,14 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +43,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
@@ -50,6 +57,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -118,7 +127,7 @@ import kotlinx.coroutines.launch
  * type, and by text in text files, in storage volumes or picked folders. The form folds into a
  * one-line summary once results come in; results stream in while the search runs.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(vm: AppViewModel) {
     val st = vm.search
@@ -173,16 +182,20 @@ fun SearchScreen(vm: AppViewModel) {
         state = st.list,
         contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
     ) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.showOverlay(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                Text("Search files", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (st.running) {
-                    TextButton(onClick = st::stop) { Text("Stop") }
-                } else if ((st.formOpen || st.searched == null) && canSearch) {
-                    // On a phone the form's own button is below the keyboard.
-                    TextButton(onClick = st::start) { Text("Search") }
+        // Pinned, so Stop and the progress stay in reach while the results scroll.
+        stickyHeader {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { vm.showOverlay(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                    Text("Search files", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    if (st.running) {
+                        TextButton(onClick = st::stop) { Text("Stop") }
+                    } else if ((st.formOpen || st.searched == null) && canSearch) {
+                        // On a phone the form's own button is below the keyboard.
+                        TextButton(onClick = st::start) { Text("Search") }
+                    }
                 }
+                if (st.running) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
         if (st.formOpen || st.searched == null) {
@@ -193,11 +206,14 @@ fun SearchScreen(vm: AppViewModel) {
                 item { Section("Recent searches") }
                 items(prefs.history) { h ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { st.query = h }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clickable { st.rerun(h) }.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(summary(h, ::label), Modifier.padding(start = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(summary(h, ::label), Modifier.weight(1f).padding(start = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = { st.forgetSearch(h) }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove this search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -258,6 +274,10 @@ private fun Form(
     val go = KeyboardActions(onSearch = { if (canSearch) st.start() })
     val keys = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
     fun error(f: FileSearch.Field) = problem?.takeIf { it.first == f }?.second
+    // Always shown while the search uses one of them, so nothing set is hidden.
+    val inUse = q.exclude.isNotBlank() || q.nameRegex || q.nameCase || q.contentRegex || q.contentCase || q.wholeWord || !q.subfolders || q.hidden
+    var opened by remember { mutableStateOf(false) }
+    val more = opened || inUse
     fun clear(v: String, onClear: () -> Unit): (@Composable () -> Unit)? =
         if (v.isEmpty()) null else { { IconButton(onClick = onClear) { Icon(Icons.Rounded.Close, contentDescription = "Clear") } } }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -279,7 +299,7 @@ private fun Form(
             keyboardActions = go,
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
-        OutlinedTextField(
+        if (more) OutlinedTextField(
             value = q.exclude,
             onValueChange = { v -> set { it.copy(exclude = v) } },
             label = { Text("Skip names") },
@@ -292,7 +312,7 @@ private fun Form(
             keyboardActions = go,
             modifier = Modifier.fillMaxWidth(),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (more) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Toggle(".*  Regex", q.nameRegex) { set { it.copy(nameRegex = !it.nameRegex) } }
             Toggle("Aa  Match case", q.nameCase) { set { it.copy(nameCase = !it.nameCase) } }
         }
@@ -325,7 +345,7 @@ private fun Form(
             keyboardActions = go,
             modifier = Modifier.fillMaxWidth(),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (more) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Toggle(".*  Regex", q.contentRegex) { set { it.copy(contentRegex = !it.contentRegex) } }
             Toggle("Aa  Match case", q.contentCase) { set { it.copy(contentCase = !it.contentCase) } }
             Toggle("Whole word", q.wholeWord) { set { it.copy(wholeWord = !it.wholeWord) } }
@@ -341,16 +361,12 @@ private fun Form(
             // Picked folders first, then this folder and folders searched before.
             val folders = (q.locations + listOfNotNull(here?.takeUnless { RecentPaths.isRecent(it) }) + earlier).distinct()
             for (p in folders) {
-                FilterChip(
+                FolderChip(
+                    text = if (p == here) "This folder · ${p.substringAfterLast('/')}" else p.trimEnd('/').substringAfterLast('/').ifEmpty { p },
                     selected = p in q.locations,
                     onClick = { st.toggle(p) },
-                    label = { Text(if (p == here) "This folder · ${p.substringAfterLast('/')}" else p.trimEnd('/').substringAfterLast('/').ifEmpty { p }, maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Rounded.Folder, contentDescription = null, Modifier.size(18.dp)) },
-                    trailingIcon = if (p in earlier) {
-                        { Icon(Icons.Rounded.Close, contentDescription = "Forget ${label(p)}", Modifier.size(18.dp).clickable { st.forget(p) }) }
-                    } else {
-                        null
-                    },
+                    forget = if (p in earlier) "Forget ${label(p)}" else null,
+                    onForget = { st.forget(p) },
                 )
             }
             FilterChip(
@@ -360,6 +376,9 @@ private fun Form(
                 leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, Modifier.size(18.dp)) },
             )
         }
+        if (earlier.isNotEmpty()) {
+            Text("Long-press a folder to forget it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Text(
             st.roots(q).joinToString(" · ") { label(it) }.ifEmpty { "No storage found" },
             style = MaterialTheme.typography.bodySmall,
@@ -367,13 +386,55 @@ private fun Form(
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (more) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Toggle("Subfolders", q.subfolders) { set { it.copy(subfolders = !it.subfolders) } }
             Toggle("Hidden files", q.hidden) { set { it.copy(hidden = !it.hidden) } }
+        }
+        if (!inUse) TextButton(onClick = { opened = !opened }) {
+            Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, Modifier.size(18.dp))
+            Text(if (more) "Fewer options" else "More options", Modifier.padding(start = 6.dp))
         }
         Button(onClick = st::start, enabled = canSearch, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Icon(Icons.Rounded.Search, contentDescription = null)
             Text(if (q.isEmpty) "Type a name, a type or text to find" else "Search", Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+/**
+ * A folder to search in, drawn like a [FilterChip]; a long press offers to forget a folder searched
+ * before (a small close icon inside the chip was too easy to miss on a phone).
+ */
+@Composable
+private fun FolderChip(text: String, selected: Boolean, onClick: () -> Unit, forget: String?, onForget: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val c = MaterialTheme.colorScheme
+    Box {
+        Surface(
+            shape = FilterChipDefaults.shape,
+            color = if (selected) c.secondaryContainer else Color.Transparent,
+            border = if (selected) null else BorderStroke(1.dp, c.outlineVariant),
+            modifier = Modifier
+                .height(32.dp)
+                .clip(FilterChipDefaults.shape)
+                .combinedClickable(onLongClick = if (forget != null) ({ menu = true }) else null, onClick = onClick),
+        ) {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (selected) Icons.Rounded.Check else Icons.Rounded.Folder, contentDescription = null, Modifier.size(18.dp), tint = if (selected) c.onSecondaryContainer else c.primary)
+                Text(
+                    text,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                )
+            }
+        }
+        if (forget != null) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(forget) }, leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) }, onClick = { menu = false; onForget() })
+            }
         }
     }
 }
@@ -396,7 +457,6 @@ private fun Status(st: SearchState) {
     }
     val checked = "%,d files in %,d folders".format(st.files, st.folders)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (st.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 6.dp))
         Text(
             when {
                 st.running -> "$found · searching $checked"
@@ -484,12 +544,19 @@ private fun HitRow(vm: AppViewModel, hit: FileFinder.Hit, q: SearchQuery?, gate:
         val c = hit.content ?: return@Column
         for (line in c.lines) LineRow(line, mark) { vm.openSearchHit(e, FindAt(line.matched, line.line, line.column)) }
         val more = c.lineCount - c.lines.size
-        if (more > 0) {
+        val first = c.lines.firstOrNull()
+        if (more > 0 && first != null) {
+            // Opens at the first match: Find in the file steps on to the rest.
             Text(
                 if (more == 1) "1 more line" else "%,d more lines".format(more),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 36.dp, top = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 40.dp)
+                    .clickable { vm.openSearchHit(e, FindAt(first.matched, first.line, first.column)) }
+                    .wrapContentHeight(Alignment.CenterVertically)
+                    .padding(start = 36.dp),
             )
         }
     }
@@ -536,12 +603,15 @@ private fun HitMenu(vm: AppViewModel, e: FileEntry, expanded: Boolean, onDismiss
 
 @Composable
 private fun LineRow(line: LineHit, mark: SpanStyle, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 36.dp, top = 4.dp, bottom = 4.dp)) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = onClick).padding(start = 36.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             line.line.toString(),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.widthIn(min = 40.dp).padding(end = 8.dp, top = 2.dp),
+            modifier = Modifier.widthIn(min = 40.dp).padding(end = 8.dp),
         )
         Text(
             marked(line.text, line.ranges, mark),
