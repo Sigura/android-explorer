@@ -3,6 +3,7 @@ package com.mediaviewer.data.mtp
 import java.io.File
 import java.io.IOException
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -24,8 +25,11 @@ class FakeMtpDriver(override val canReadPartially: Boolean = true) : MtpDriver {
     /** Call names (`objectInfo`, `readPartial`…) in order. */
     val calls: MutableList<String> = Collections.synchronizedList(ArrayList())
 
+    /** How many [name] calls were made; under the list's lock, as background reads may be adding one. */
+    fun count(name: String): Int = synchronized(calls) { calls.count { it == name } }
+
     /** Per call name: ms to wait before answering. */
-    val delayMs = HashMap<String, Long>()
+    val delayMs = ConcurrentHashMap<String, Long>()
 
     /** Call names that never answer until the device is closed. */
     val hang = HashSet<String>()

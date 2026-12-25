@@ -96,7 +96,7 @@ class MtpMirrorTest {
         val mirror = MtpMirror(File(tmp, "m"), { conn })
         mirror.fetch(e)
         mirror.fetch(e)
-        assertEquals(1, dev.calls.count { it == "readPartial" })
+        assertEquals(1, dev.count("readPartial"))
         assertNull(MtpMirror(File(tmp, "m"), { null }).fetch(e))
     }
 
@@ -109,7 +109,7 @@ class MtpMirrorTest {
         val a = async(Dispatchers.Default) { mirror.fetch(e) }
         val b = async(Dispatchers.Default) { mirror.fetch(e) }
         assertEquals(a.await(), b.await())
-        assertEquals(3, dev.calls.count { it == "readPartial" })
+        assertEquals(3, dev.count("readPartial"))
         assertEquals(e.size, a.await()!!.length())
     }
 }
