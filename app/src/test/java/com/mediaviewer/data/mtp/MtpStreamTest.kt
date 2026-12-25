@@ -155,7 +155,7 @@ class MtpStreamTest {
         val buf = ByteArray(1024 * 1024)
         assertEquals(buf.size, readFully(s, buf))
         assertArrayEquals(big.copyOfRange(0, buf.size), buf)
-        assertTrue(dev.calls.count { it == "readPartial" } >= 1)
+        assertTrue(dev.count("readPartial") >= 1)
         // The device answers slowly, then is unplugged while the player waits.
         dev.delayMs["readPartial"] = 300
         s.seek(4 * 1024 * 1024L)

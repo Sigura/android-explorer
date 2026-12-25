@@ -50,8 +50,8 @@ class MtpConnectionTest {
         assertTrue(batches.all { it.entries.size <= 50 })
         assertEquals(120, batches.sumOf { it.entries.size })
         // One handle call, then 120 / 16 rounded up detail calls of up to 16 objects each.
-        assertEquals(1, dev.calls.count { it == "objectHandles" })
-        assertEquals(120, dev.calls.count { it == "objectInfo" })
+        assertEquals(1, dev.count("objectHandles"))
+        assertEquals(120, dev.count("objectInfo"))
         val e = batches.first().entries.first()
         assertEquals("$root/IMG_0000.JPG", e.path)
         assertEquals(MediaType.IMAGE, e.type)
@@ -143,7 +143,7 @@ class MtpConnectionTest {
         assertArrayEquals(thumb, conn.thumbnail("$root/a.jpg"))
         assertNull(conn.thumbnail("$root/b.jpg"))
         assertEquals(false, conn.hasThumbnail("$root/b.jpg"))
-        assertEquals(1, dev.calls.count { it == "thumbnail" })
+        assertEquals(1, dev.count("thumbnail"))
     }
 
     @Test
@@ -155,7 +155,7 @@ class MtpConnectionTest {
         val progress = ArrayList<Long>()
         conn.download("$root/v.mp4", dest) { done, _ -> progress.add(done) }
         assertArrayEquals(data, dest.readBytes())
-        assertEquals(3, dev.calls.count { it == "readPartial" })
+        assertEquals(3, dev.count("readPartial"))
         assertEquals(listOf(1_048_576L, 2_097_152L, 2_500_000L), progress)
         assertEquals(listOf("v.mp4"), dest.parentFile.list()!!.toList())
     }
@@ -180,7 +180,7 @@ class MtpConnectionTest {
         c.list(root)
         c.download("$root/a.jpg", File(tmp, "a.jpg"))
         assertArrayEquals(byteArrayOf(9, 8, 7), File(tmp, "a.jpg").readBytes())
-        assertEquals(1, d.calls.count { it == "importFile" })
+        assertEquals(1, d.count("importFile"))
         c.close()
     }
 
