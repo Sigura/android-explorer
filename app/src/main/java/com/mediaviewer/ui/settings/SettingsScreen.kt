@@ -35,7 +35,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,8 +80,11 @@ fun SettingsScreen(vm: AppViewModel) {
         EditorThemeDialog(s.editorTheme, CodeFonts.family(s.codeFontBundled), onSelect = { id -> up { it.copy(editorTheme = id) } }, onDismiss = { themeDialog = false })
     }
 
+    // Focus on this screen, so keys don't reach the folder grid under it.
+    val rootFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).focusRequester(rootFocus).focusable(),
         contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
     ) {
         item {
@@ -306,8 +313,11 @@ fun ErrorLogScreen(vm: AppViewModel) {
     val log by vm.errors.log.collectAsState()
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
+    // Focus on this screen, so keys don't reach the folder grid under it.
+    val rootFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).focusRequester(rootFocus).focusable(),
         contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
     ) {
         item {

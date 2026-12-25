@@ -3,6 +3,7 @@ package com.mediaviewer.data.fs
 import android.util.Log
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import kotlin.coroutines.coroutineContext
 
@@ -12,6 +13,19 @@ import kotlin.coroutines.coroutineContext
  * Cancellation (Stop) is checked between files and between 1 MB chunks; a partly copied file is
  * removed.
  */
+/**
+ * Files the app wrote, moved, renamed or deleted, for the media index (`MediaScan`): Android 8–10
+ * don't notice changes made through file paths, so galleries and Recent files would go stale.
+ * Plain Kotlin here, so this code stays free of Android APIs.
+ */
+object FileChanges {
+    @Volatile var listener: (List<String>) -> Unit = {}
+
+    fun changed(vararg paths: String) {
+        if (paths.isNotEmpty()) listener(paths.toList())
+    }
+}
+
 object FileOps {
     data class Result(val done: Int, val failed: List<Pair<String, String>>)
 
@@ -41,13 +55,19 @@ object FileOps {
                 }
                 val target = freeName(dest, src.name)
                 if (move && src.renameTo(target)) {
+                    FileChanges.changed(path, target.path)
                     onMoved(path, target)
                     done++
                     continue
                 }
                 copyRecursively(src, target)
                 if (move) {
-                    if (src.deleteRecursively()) onMoved(path, target) else failed.add(path to "copied, but the original couldn't be deleted")
+                    if (src.deleteRecursively()) {
+                        FileChanges.changed(path)
+                        onMoved(path, target)
+                    } else {
+                        failed.add(path to "copied, but the original couldn't be deleted")
+                    }
                 }
                 done++
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -85,10 +105,15 @@ object FileOps {
         target.setLastModified(src.lastModified())
     }
 
-    /** Writes [input] to [target] in 1 MB chunks, checking for Stop between them; a partial file is removed. */
+    /**
+     * Writes [input] to [target] in 1 MB chunks, checking for Stop between them. It is written under
+     * a hidden `.part` name and renamed at the end, so an app killed mid-copy leaves no file that
+     * looks complete; a partial file is removed.
+     */
     suspend fun copyStream(input: InputStream, target: File) {
+        val part = File(target.parentFile, ".${target.name}.part")
         try {
-            target.outputStream().use { out ->
+            part.outputStream().use { out ->
                 val buf = ByteArray(1 shl 20)
                 while (true) {
                     coroutineContext.ensureActive()
@@ -97,8 +122,10 @@ object FileOps {
                     out.write(buf, 0, n)
                 }
             }
+            if (!part.renameTo(target)) throw IOException("can't create ${target.name}")
+            FileChanges.changed(target.path)
         } catch (e: Throwable) {
-            target.delete()
+            part.delete()
             throw e
         }
     }

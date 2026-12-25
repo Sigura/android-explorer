@@ -97,6 +97,7 @@ object TextFile {
             tmp.delete()
             return Save.Failed(e.message ?: "Write error")
         }
+        FileChanges.changed(file.path)
         return Save.Ok(file.length(), file.lastModified())
     }
 
@@ -156,6 +157,10 @@ object TextFile {
      */
     fun rename(from: File, name: String): String? {
         val to = File(from.parentFile, name)
+        return renameTo(from, to, name).also { if (it == null && to.path != from.path) FileChanges.changed(from.path, to.path) }
+    }
+
+    private fun renameTo(from: File, to: File, name: String): String? {
         val caseOnly = to.path != from.path && to.path.equals(from.path, ignoreCase = true)
         return try {
             when {

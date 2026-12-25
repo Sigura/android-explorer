@@ -176,7 +176,9 @@ class MtpConnection(
                 is FolderScanner.Event.Failed -> throw IOException(ev.reason)
             }
         }
-        return out
+        // A device can hold two objects of the same name in one folder; they share a path here, and
+        // lists keyed by path would crash. The folder view drops the second the same way.
+        return out.distinctBy { it.path }
     }
 
     /** Handles of the objects in [dir], or null when [dir] isn't a folder on this device. */
@@ -287,6 +289,7 @@ class MtpConnection(
                 onProgress(o.size, o.size)
             }
             if (!tmp.renameTo(dest)) throw IOException("can't write ${dest.name}")
+            com.mediaviewer.data.fs.FileChanges.changed(dest.path)
         } finally {
             tmp.delete()
         }

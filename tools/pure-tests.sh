@@ -42,7 +42,7 @@ rm -rf "$OUT"
   "$M/data/thumbs/DocCovers.kt" "$M/data/thumbs/WebpAnim.kt" "$M/data/thumbs/ApngAnim.kt" \
   "$M/data/fs/FolderScanner.kt" "$M/data/fs/FileOps.kt" "$M/data/fs/FileFinder.kt" "$M/data/fs/TextFile.kt" "$M/data/thumbs/TextDecode.kt" \
   "$M/data/mtp/MtpPaths.kt" "$M/data/mtp/MtpDriver.kt" "$M/data/mtp/MtpConnection.kt" "$M/data/mtp/MtpMirror.kt" "$M/data/mtp/MtpTransfer.kt" "$M/data/mtp/MtpStream.kt" \
-  "$T"/domain/*.kt "$T/data/MediaTagsTest.kt" "$T/data/PreviewTest.kt" "$T/data/ApngAnimTest.kt" "$T/data/WebpAnimTest.kt" "$T/data/FileTypesTest.kt" "$T/data/FileFinderTest.kt" \
+  "$T"/domain/*.kt "$T/data/MediaTagsTest.kt" "$T/data/PreviewTest.kt" "$T/data/ApngAnimTest.kt" "$T/data/WebpAnimTest.kt" "$T/data/FileTypesTest.kt" "$T/data/FileFinderTest.kt" "$T/data/FileOpsTest.kt" \
   "$T/data/MtpPathsTest.kt" "$T"/data/mtp/*.kt
 CLASSES=$(cd "$OUT" && find . -name '*Test.class' ! -name '*$*' | sed 's|^\./||; s|\.class$||; s|/|.|g')
 java -cp "$OUT:$W/junit-4.13.2.jar:$W/hamcrest-core-1.3.jar:$CO:$KOTLINC/lib/kotlin-stdlib.jar" org.junit.runner.JUnitCore $CLASSES
