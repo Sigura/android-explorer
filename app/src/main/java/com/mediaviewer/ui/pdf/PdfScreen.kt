@@ -32,6 +32,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,6 +106,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -884,22 +886,29 @@ private fun Pages(
 
         // Selection (where the platform has it): long press on a word, drag to extend within the page.
         var selectFrom by remember { mutableStateOf<Pair<Int, Point>?>(null) }
-        fun select(to: Offset) {
-            val from = selectFrom ?: return
-            val l = view.layout ?: return
-            val r = l.pageRect(from.first, view.zoom)
+        fun pagePoint(page: Int, at: Offset): Point? {
+            val l = view.layout ?: return null
+            val r = l.pageRect(page, view.zoom)
             val s = l.scale(view.zoom)
-            val pt = Point(
-                ((view.x + to.x - r.left) / s).coerceIn(0f, sizes[from.first].width.toFloat()).roundToInt(),
-                ((view.y + to.y - r.top) / s).coerceIn(0f, sizes[from.first].height.toFloat()).roundToInt(),
+            return Point(
+                ((view.x + at.x - r.left) / s).coerceIn(0f, sizes[page].width.toFloat()).roundToInt(),
+                ((view.y + at.y - r.top) / s).coerceIn(0f, sizes[page].height.toFloat()).roundToInt(),
             )
+        }
+        fun select(page: Int, from: Point, to: Point, keep: Boolean) {
             scope.launch {
                 try {
-                    state.selection = session.call { it.select(from.first, from.second, pt) }
+                    val sel = session.call { it.select(page, from, to) }
+                    // A handle dragged over blank space keeps the last selection, so the handle stays under the finger.
+                    if (sel != null || !keep) state.selection = sel
                 } catch (e: PdfError) {
                     state.error = e.kind
                 }
             }
+        }
+        fun select(to: Offset) {
+            val from = selectFrom ?: return
+            select(from.first, from.second, pagePoint(from.first, to) ?: return, keep = false)
         }
         fun animateZoom(to: Float, fx: Float, fy: Float) {
             fling?.cancel()
@@ -1082,6 +1091,41 @@ private fun Pages(
             drawPages(layout, view, pages, tiles, state, night, flash)
         }
 
+        var handleDrag by remember { mutableStateOf<HandleDrag?>(null) }
+        val handleH = with(density) { (HANDLE_TOUCH / 2 + HANDLE_RADIUS).toPx() }
+        state.selection?.takeIf { it.bounds.isNotEmpty() }?.let { sel ->
+            for (start in listOf(true, false)) {
+                SelectionHandle(start, Modifier.offset {
+                    // The tip sits under the first character's bottom left, or the last one's bottom right.
+                    val b = if (start) sel.bounds.first() else sel.bounds.last()
+                    val r = layout.pageRect(sel.page, view.zoom)
+                    val sc = layout.scale(view.zoom)
+                    val tipX = r.left + (if (start) b.left else b.right) * sc - view.x
+                    val tipY = r.top + b.bottom * sc - view.y
+                    val t = HANDLE_TOUCH.toPx() / 2
+                    val d = HANDLE_RADIUS.toPx()
+                    IntOffset((tipX - t + if (start) -d else d).roundToInt(), (tipY - t + d).roundToInt())
+                }, onStart = {
+                    // The other end stays; the dragged one follows the tip, half a line above it, inside the text.
+                    val fixed = if (start) sel.bounds.last() else sel.bounds.first()
+                    val moving = if (start) sel.bounds.first() else sel.bounds.last()
+                    val r = layout.pageRect(sel.page, view.zoom)
+                    val sc = layout.scale(view.zoom)
+                    handleDrag = HandleDrag(
+                        start,
+                        sel.page,
+                        Point((if (start) fixed.right - 0.5f else fixed.left + 0.5f).roundToInt(), fixed.centerY().roundToInt()),
+                        Offset(r.left + (if (start) moving.left else moving.right) * sc - view.x, r.top + moving.bottom * sc - view.y),
+                        moving.height() * sc / 2,
+                    )
+                }) { d ->
+                    val g = handleDrag ?: return@SelectionHandle
+                    g.tip += d
+                    val pt = pagePoint(g.page, Offset(g.tip.x, g.tip.y - g.lift)) ?: return@SelectionHandle
+                    if (g.start) select(g.page, pt, g.fixed, keep = true) else select(g.page, g.fixed, pt, keep = true)
+                }
+            }
+        }
         state.selection?.takeIf { it.bounds.isNotEmpty() }?.let { sel ->
             val barH = with(density) { 48.dp.toPx() }
             Surface(
@@ -1096,7 +1140,7 @@ private fun Pages(
                         val sc = layout.scale(view.zoom)
                         val top = r.top + sel.bounds.minOf { it.top } * sc - view.y
                         val bottom = r.top + sel.bounds.maxOf { it.bottom } * sc - view.y
-                        val y = if (top - barH - gap >= 0) top - barH - gap else min(bottom + gap, h - barH)
+                        val y = if (top - barH - gap >= 0) top - barH - gap else min(bottom + handleH + gap, h - barH)
                         IntOffset(0, y.coerceAtLeast(0f).roundToInt())
                     },
             ) {
@@ -1129,6 +1173,31 @@ private fun Pages(
 }
 
 private enum class Gesture { NONE, PAN, ZOOM, SELECT }
+
+private class HandleDrag(val start: Boolean, val page: Int, val fixed: Point, var tip: Offset, val lift: Float)
+
+/** A teardrop under one end of the selection, its point at [start]'s top right or the end's top left. */
+@Composable
+private fun SelectionHandle(start: Boolean, modifier: Modifier, onStart: () -> Unit, onDrag: (Offset) -> Unit) {
+    val colour = MaterialTheme.colorScheme.primary
+    val begin by rememberUpdatedState(onStart)
+    val move by rememberUpdatedState(onDrag)
+    Canvas(
+        modifier
+            .size(HANDLE_TOUCH)
+            .pointerInput(start) {
+                detectDragGestures(onDragStart = { begin() }) { ch, d ->
+                    ch.consume()
+                    move(d)
+                }
+            },
+    ) {
+        val r = HANDLE_RADIUS.toPx()
+        val c = center
+        drawCircle(colour, r, c)
+        drawRect(colour, Offset(if (start) c.x else c.x - r, c.y - r), Size(r, r))
+    }
+}
 
 /** Keys of the page area (README §2 "PDF viewer"); an Up at the top lets the focus move to the top bar. */
 private fun keys(ev: KeyEvent, view: PdfView, state: PdfState, toggleZoom: () -> Unit): Boolean {
@@ -1311,6 +1380,8 @@ private val PAGE_EDGE = Color(0x33000000)
 private val MATCH = Color(0x55FFEB3B)
 private val CURRENT_MATCH = Color(0x88FF9800)
 private val SELECTION = Color(0x553D8BFF)
+private val HANDLE_RADIUS = 11.dp
+private val HANDLE_TOUCH = 44.dp
 private const val RENDER_DELAY_MS = 90L
 private const val WHEEL_PX = 48f
 private const val MAX_THUMBS = 120
