@@ -757,6 +757,17 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
      * A *Search files* result: a folder opens; a file is shown in its folder, or with [find] opens
      * in the editor there. Back returns to the results.
      */
+    /** *Open folder* on a search result: its folder, scrolled to it, with it selected; Back returns to the results. */
+    fun openSearchHitFolder(entry: FileEntry) {
+        val parent = if (MtpPaths.isMtp(entry.path)) MtpPaths.parent(entry.path) else File(entry.path).parent
+        if (parent == null) return
+        _overlay.value = null
+        // The folder view takes this selection once, as after process death.
+        restoredSelection = parent to listOf(entry.path)
+        openFolder(parent, focus = entry.path)
+        searchReturn = parent
+    }
+
     fun openSearchHit(entry: FileEntry, find: FindAt? = null) {
         _overlay.value = null
         if (entry.isFolder) {

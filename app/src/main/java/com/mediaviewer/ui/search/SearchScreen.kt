@@ -2,14 +2,20 @@ package com.mediaviewer.ui.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -19,24 +25,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,19 +60,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.focusable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -68,6 +84,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileFinder
 import com.mediaviewer.data.fs.TextFile
@@ -79,15 +96,22 @@ import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SearchKind
 import com.mediaviewer.domain.SearchQuery
 import com.mediaviewer.domain.model.FileEntry
-import com.mediaviewer.domain.model.MediaType
-import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.FindAt
 import com.mediaviewer.ui.browser.FolderPicker
+import com.mediaviewer.ui.browser.LocalTileConfig
+import com.mediaviewer.ui.browser.ScrollGate
+import com.mediaviewer.ui.browser.StillTileContent
+import com.mediaviewer.ui.browser.TileConfig
+import com.mediaviewer.ui.common.ExternalApps
+import com.mediaviewer.ui.common.copyPath
 import com.mediaviewer.ui.common.formatSize
+import com.mediaviewer.ui.common.shareFiles
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.max
+import kotlinx.coroutines.launch
 
 /**
  * *Search files* (README §2): by name (wildcards or regular expressions) with names to skip, by
@@ -134,6 +158,15 @@ fun SearchScreen(vm: AppViewModel) {
         )
     }
 
+    // Thumbnails as in the folder view; their work waits while the list scrolls.
+    val gate = remember { ScrollGate { st.list.isScrollInProgress } }
+    val settings by vm.settings.collectAsState()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val columns = max(2, (maxWidth / TILE_WIDTH).toInt())
+    val tilePx = with(density) { (maxWidth / columns).roundToPx() }
+    val cfg = TileConfig(IntSize(tilePx, tilePx * 3 / 4), settings.cropMode, settings.cropThresholdPct, isTv = false)
+    CompositionLocalProvider(LocalTileConfig provides cfg) {
     LazyColumn(
         // Focusable itself, so keys reach this screen and not the folder grid under it.
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().focusRequester(rootFocus).focusable(),
@@ -187,8 +220,19 @@ fun SearchScreen(vm: AppViewModel) {
         if (st.searched != null) {
             item { Status(st) }
             val searched = st.searched
-            items(st.hits, key = { it.entry.path }) { hit -> HitRow(vm, hit, searched, ::label) }
+            if (st.tiles) {
+                items(st.shown.chunked(columns), key = { "r" + it.first().entry.path }) { row ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        for (hit in row) HitTile(vm, hit, gate, Modifier.weight(1f))
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else {
+                items(st.shown, key = { it.entry.path }) { hit -> HitRow(vm, hit, searched, gate, ::label) }
+            }
         }
+    }
+    }
     }
     LaunchedEffect(Unit) {
         runCatching { if (st.searched == null) focus.requestFocus() else rootFocus.requestFocus() }
@@ -372,18 +416,49 @@ private fun Status(st: SearchState) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (n > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                var sortMenu by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { sortMenu = true }) {
+                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, Modifier.size(18.dp))
+                        Text(st.sort.label, Modifier.padding(start = 6.dp))
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        for (o in ResultSort.entries) {
+                            DropdownMenuItem(
+                                text = { Text(o.label) },
+                                leadingIcon = { if (o == st.sort) Icon(Icons.Rounded.Check, contentDescription = null) },
+                                onClick = { st.sort = o; sortMenu = false },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { st.tiles = !st.tiles }) {
+                    if (st.tiles) {
+                        Icon(Icons.AutoMirrored.Rounded.ViewList, contentDescription = "Show as a list")
+                    } else {
+                        Icon(Icons.Rounded.GridView, contentDescription = "Show as thumbnails")
+                    }
+                }
+            }
+        }
     }
     HorizontalDivider()
 }
 
 @Composable
-private fun HitRow(vm: AppViewModel, hit: FileFinder.Hit, q: SearchQuery?, label: (String) -> String) {
+private fun HitRow(vm: AppViewModel, hit: FileFinder.Hit, q: SearchQuery?, gate: ScrollGate, label: (String) -> String) {
     val e = hit.entry
     val nameRe = remember(q) { q?.let { FileSearch.nameRegex(it.name, it.nameRegex, it.nameCase) } }
     val mark = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
-    Column(Modifier.fillMaxWidth().clickable { vm.openSearchHit(e) }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = { menu = true }) { vm.openSearchHit(e) }.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(entryIcon(e), contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(24.dp))
+            Box(Modifier.size(width = 56.dp, height = 42.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                StillTileContent(e, gate, name = false)
+            }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(marked(e.name, nameRe?.findAll(e.name)?.map { it.range }?.toList().orEmpty(), mark), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val parent = if (MtpPaths.isMtp(e.path)) MtpPaths.parent(e.path) else File(e.path).parent
@@ -401,6 +476,10 @@ private fun HitRow(vm: AppViewModel, hit: FileFinder.Hit, q: SearchQuery?, label
                     Text(DateFormat.getDateInstance(DateFormat.SHORT).format(Date(e.mtime)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More for ${e.name}") }
+                HitMenu(vm, e, menu) { menu = false }
+            }
         }
         val c = hit.content ?: return@Column
         for (line in c.lines) LineRow(line, mark) { vm.openSearchHit(e, FindAt(line.matched, line.line, line.column)) }
@@ -413,6 +492,45 @@ private fun HitRow(vm: AppViewModel, hit: FileFinder.Hit, q: SearchQuery?, label
                 modifier = Modifier.padding(start = 36.dp, top = 2.dp),
             )
         }
+    }
+}
+
+/** Results as thumbnail tiles, as in the folder view: a tap opens, a long press shows the menu. */
+@Composable
+private fun HitTile(vm: AppViewModel, hit: FileFinder.Hit, gate: ScrollGate, modifier: Modifier) {
+    val e = hit.entry
+    var menu by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .padding(4.dp)
+            .aspectRatio(4f / 3f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(onLongClick = { menu = true }) { vm.openSearchHit(e) },
+    ) {
+        StillTileContent(e, gate)
+        Box(Modifier.align(Alignment.TopEnd)) { HitMenu(vm, e, menu) { menu = false } }
+    }
+}
+
+/** Open folder (scrolled to the result, with it selected), Share, Open with…, Copy path. */
+@Composable
+private fun HitMenu(vm: AppViewModel, e: FileEntry, expanded: Boolean, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // A device file isn't on this phone: no share, other apps or path.
+    val local = !MtpPaths.isMtp(e.path)
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        @Composable
+        fun Item(label: String, action: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() })
+        Item("Open folder") { vm.openSearchHitFolder(e) }
+        if (local && !e.isFolder) {
+            Item("Share") { shareFiles(ctx, listOf(e)) }
+            Item("Open with…") {
+                scope.launch { if (!ExternalApps.open(ctx, e, chooser = true)) vm.errors.notify("No app can open ${e.name}", e.path, log = false) }
+            }
+        }
+        if (local) Item("Copy path") { copyPath(ctx, e.path) }
     }
 }
 
@@ -456,12 +574,4 @@ private fun kindIcon(k: SearchKind): ImageVector = when (k) {
     SearchKind.AUDIO -> Icons.Rounded.AudioFile
 }
 
-private fun entryIcon(e: FileEntry): ImageVector = when {
-    e.isFolder -> Icons.Rounded.Folder
-    e.type == MediaType.IMAGE || e.type == MediaType.ANIMATED -> Icons.Rounded.Image
-    e.type == MediaType.VIDEO -> Icons.Rounded.Movie
-    e.other == OtherKind.AUDIO -> Icons.Rounded.AudioFile
-    e.other == OtherKind.CODE -> Icons.Rounded.Code
-    e.other == OtherKind.TEXT -> Icons.Rounded.Description
-    else -> Icons.AutoMirrored.Rounded.InsertDriveFile
-}
+private val TILE_WIDTH = 150.dp

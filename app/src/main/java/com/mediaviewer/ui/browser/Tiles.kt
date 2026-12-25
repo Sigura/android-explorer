@@ -107,6 +107,7 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.common.copyFiles
+import com.mediaviewer.ui.common.copyPath
 import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.startFileDrag
@@ -442,6 +443,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
             Item(if (many) "Share ${targets.size} items" else "Share", enabled = files > 0) { browser.share(targets) }
             Item("Copy (Ctrl+C)", enabled = files > 0) { copyFiles(ctx, targets) }
         }
+        if (!many && !browser.remote) Item("Copy path") { copyPath(ctx, entry.path) }
         Item("Move to…") { browser.transfer(targets, move = true) }
         Item("Copy to…") { browser.transfer(targets, move = false) }
         Item(if (many) "Delete ${targets.size} items" else "Delete") { browser.delete(targets) }
@@ -609,9 +611,9 @@ private fun BoxScope.PlayingBadge() {
     )
 }
 
-/** A file's still thumbnail and name, without the tile's gestures: the tiles of *Arrange favourites*. */
+/** A file's still thumbnail and name, without the tile's gestures: the tiles of *Arrange favourites* and of search results. */
 @Composable
-internal fun BoxScope.StillTileContent(entry: FileEntry, gate: ScrollGate) {
+internal fun BoxScope.StillTileContent(entry: FileEntry, gate: ScrollGate, name: Boolean = true) {
     val input = remember(entry.path) { TileInput() }
     when (entry.type) {
         MediaType.FOLDER -> CenterIcon(Icons.Rounded.Folder, null)
@@ -619,7 +621,7 @@ internal fun BoxScope.StillTileContent(entry: FileEntry, gate: ScrollGate) {
         MediaType.PARTIAL -> OtherContent(entry, Icons.Rounded.Downloading, "incomplete")
         MediaType.OTHER -> PreviewContent(entry, gate)
     }
-    NameOverlay(entry.name)
+    if (name) NameOverlay(entry.name)
 }
 
 private fun iconFor(kind: OtherKind): ImageVector = when (kind) {

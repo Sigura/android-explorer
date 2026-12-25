@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.pdf
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -126,6 +127,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -135,6 +137,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -429,6 +434,17 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     ) {
         val compact = maxWidth < 600.dp
         val bars = !state.barsHidden || state.findOpen || state.pagesOpen || state.selection != null || state.error != null
+        // Reading: the status and navigation bars go too, and come back for a moment with a swipe from the edge.
+        val androidView = LocalView.current
+        DisposableEffect(bars) {
+            val window = (androidView.context as? Activity)?.window
+            val ctl = window?.let { WindowCompat.getInsetsController(it, androidView) }
+            if (ctl != null && !bars) {
+                ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                ctl.hide(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose { ctl?.show(WindowInsetsCompat.Type.systemBars()) }
+        }
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(bars, enter = expandVertically(), exit = shrinkVertically()) {
                 TopBar(

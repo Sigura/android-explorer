@@ -54,15 +54,17 @@ class TileInput {
 
 /** Thumbnail work waits until the grid has stopped scrolling for ~150 ms (README §2, rule 4). */
 @Stable
-class ScrollGate(private val grid: LazyGridState) {
+class ScrollGate(private val scrolling: () -> Boolean) {
+    constructor(grid: LazyGridState) : this({ grid.isScrollInProgress })
+
     /** Set while the fast-scroll thumb is dragged. */
     var dragging by mutableStateOf(false)
 
     suspend fun awaitIdle() {
         while (true) {
-            snapshotFlow { grid.isScrollInProgress || dragging }.first { !it }
+            snapshotFlow { scrolling() || dragging }.first { !it }
             delay(150)
-            if (!grid.isScrollInProgress && !dragging) return
+            if (!scrolling() && !dragging) return
         }
     }
 }
