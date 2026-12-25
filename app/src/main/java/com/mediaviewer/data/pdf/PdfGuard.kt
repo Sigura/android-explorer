@@ -1,0 +1,91 @@
+package com.mediaviewer.data.pdf
+
+import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * A broken PDF can crash `PdfRenderer` in native code, which no watchdog or exception handler
+ * catches (README §3.11). Each native call writes a small marker file first and deletes it
+ * after; a marker left at the next start names a file that took the app down. Such files are
+ * kept in a list (path, size, modified time) and are not rendered again: the viewer shows a
+ * message and the tile its icon, so there is no crash loop. A changed file is tried again.
+ */
+object PdfGuard {
+    private const val TAG = "MediaViewer"
+    private val next = AtomicLong()
+
+    @Volatile private var dir: File? = null
+    private var crashed: MutableSet<String>? = null
+
+    /** Called once from `Application.onCreate` (each call is a new start for the tests); touches no files. */
+    @Synchronized
+    fun init(filesDir: File) {
+        dir = File(filesDir, "pdf_guard")
+        crashed = null
+    }
+
+    private fun key(f: File): String = "${f.path}\t${f.length()}\t${f.lastModified()}"
+
+    /** The list, with markers left by the last process moved into it. Disk I/O: never on the main thread. */
+    @Synchronized
+    private fun list(): MutableSet<String> {
+        crashed?.let { return it }
+        val d = dir ?: return mutableSetOf<String>().also { crashed = it }
+        val listFile = File(d, "crashed.txt")
+        val set = (if (listFile.exists()) listFile.readLines() else emptyList()).filter { it.isNotBlank() }.toMutableSet()
+        val markers = d.listFiles { f -> f.name.endsWith(".open") }.orEmpty()
+        for (m in markers) {
+            val path = try {
+                m.readText()
+            } catch (e: IOException) {
+                ""
+            }
+            if (path.isNotEmpty()) {
+                Log.w(TAG, "PDF crashed the app last time: $path")
+                set += key(File(path))
+            }
+            m.delete()
+        }
+        if (markers.isNotEmpty()) save(listFile, set)
+        crashed = set
+        return set
+    }
+
+    private fun save(listFile: File, set: Set<String>) {
+        try {
+            listFile.parentFile?.mkdirs()
+            listFile.writeText(set.joinToString("\n"))
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't save the list of crashed PDFs", e)
+        }
+    }
+
+    fun isCrashed(f: File): Boolean = key(f) in list()
+
+    /** *Try again* on the message screen. */
+    @Synchronized
+    fun forget(f: File) {
+        val set = list()
+        if (set.remove(key(f))) dir?.let { save(File(it, "crashed.txt"), set) }
+    }
+
+    /** Runs [block], a native call on [path], with its marker on disk. */
+    fun <T> guard(path: String, block: () -> T): T {
+        list()
+        val d = dir ?: return block()
+        val marker = File(d, "${next.incrementAndGet()}-${android.os.Process.myPid()}.open")
+        try {
+            d.mkdirs()
+            marker.writeText(path)
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't write the PDF marker", e)
+        }
+        try {
+            return block()
+        } finally {
+            marker.delete()
+        }
+    }
+}

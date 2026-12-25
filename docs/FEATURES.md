@@ -71,6 +71,18 @@
 | By text inside text and code files (plain or regex, match case, whole word), with the matching lines                            | ✅ (untested on a device) |
 | Results stream in and open their folder, or the editor at the match; Back returns to them; recent searches and folders are kept | ✅ (untested on a device) |
 
+### PDF viewer
+
+| Feature                                                                                                                                  | Status                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Tap a PDF to read it in the app: all pages in one scroll, fit to width; *Open with…* for other apps                                         | ✅ (untested on a device) |
+| Pinch, double-tap, `Ctrl` + wheel and `+` / `-` zoom (0.25×–20×) with sharp tiles; drag, fling, wheel and keys to move; TV remote          | ✅ (untested on a device) |
+| Page n / N with Go to page, a grid of page thumbnails, back at the last page and zoom next time                                              | ✅ (untested on a device) |
+| Share, Open with, Edit (to a PDF editor), Print                                                                                          | ✅ (untested on a device) |
+| Find, text selection and copy, links, password-protected files: Android 15+, or 12–14 with the PDF module update                          | ✅ (untested on a device) |
+| Protected, damaged, empty files and files that crashed the app: a message with *Open with…*, never a crash loop                            | ✅ (untested on a device) |
+| Print PDFs, text and code files and images                                                                                               | ✅ (untested on a device) |
+
 ### Text editor
 
 | Feature                                                                                                                             | Status |

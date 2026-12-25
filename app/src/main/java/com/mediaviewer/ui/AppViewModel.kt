@@ -49,6 +49,8 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.editor.EditorState
 import com.mediaviewer.ui.search.SearchState
+import com.mediaviewer.ui.pdf.PdfState
+import com.mediaviewer.domain.PdfAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -81,6 +83,9 @@ sealed interface Screen {
      * earlier visit; [find] opens Find on a *Search files* match.
      */
     data class Editor(val folder: String, val doc: TextDoc, val isNew: Boolean, val draft: String? = null, val find: FindAt? = null) : Screen
+
+    /** The PDF viewer (README §3.11) over [folder]'s listing; [entry] is a local file (a device's file: its copy). */
+    data class Pdf(val folder: String, val entry: FileEntry) : Screen
 }
 
 /** Find [query] in the editor, starting at [line] (from 1) and [column] (from 0). */
@@ -141,6 +146,9 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
 
     /** The open editor's state (todo §6), kept here so it survives the activity being recreated. */
     var editorState: EditorState? = null
+
+    /** The open PDF's state (README §3.11): its place survives the activity being recreated. */
+    var pdfState: PdfState? = null
 
     /** *Search files* (README §2): its form and results stay while the app runs. */
     val search by lazy { SearchState(this) }
@@ -460,6 +468,14 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         refreshVolumes()
         val s = settings.value
         val session = settingsStore.session
+        // A PDF that was open when the process was killed opens again, at its saved page.
+        val pdf = savedState.get<String>(PDF_PATH)?.let(::File)
+        val pdfFolder = savedState.get<String>(PDF_FOLDER)
+        if (pdf != null && pdfFolder != null && abandonable(AVAILABILITY_TIMEOUT_MS) { pdf.isFile } == true) {
+            if (!MtpPaths.isMtp(pdfFolder)) openFolder(pdfFolder, focus = pdf.path, showBusy = false)
+            _screen.value = Screen.Pdf(pdfFolder, pdfEntry(pdf))
+            return
+        }
         // README §7.3: straight back into the slideshow if that is where the app stopped.
         if (s.restore == RestoreMode.FOLDER_AND_SLIDESHOW && session != null && session.active && !MtpPaths.isMtp(session.folder) && !mtp.isMirror(session.folder) && isAvailable(session.folder)) {
             openFolder(session.folder, focus = session.current, showBusy = false)
@@ -678,6 +694,10 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                 }
                 true
             }
+            is Screen.Pdf -> {
+                closePdf()
+                true
+            }
             // The editor handles Back itself (unsaved changes); this is only a fallback.
             is Screen.Editor -> {
                 closeEditor()
@@ -784,6 +804,41 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
             searchReturn = null
             _overlay.value = Overlay.SEARCH
         }
+    }
+
+    // ------------------------------------------------------------------ PDF viewer (README §3.11)
+
+    /** Opens [entry], a local PDF, over the current folder; [folder] for a device file's copy. */
+    fun openPdf(entry: FileEntry, folder: String? = null) {
+        val f = folder ?: _listing.value?.path ?: return
+        savedState[PDF_PATH] = entry.path
+        savedState[PDF_FOLDER] = f
+        _screen.value = Screen.Pdf(f, entry)
+    }
+
+    /** Back to the folder, focused on the file. */
+    fun closePdf() {
+        val s = _screen.value as? Screen.Pdf ?: return
+        pdfState = null
+        savedState[PDF_PATH] = null
+        savedState[PDF_FOLDER] = null
+        // After process death the folder of a device file isn't listed: the home screen instead.
+        if (_listing.value?.path == s.folder) {
+            _focusTarget.value = s.entry.path
+            _screen.value = Screen.Folder(s.folder)
+        } else if (!MtpPaths.isMtp(s.folder)) {
+            openFolder(s.folder, focus = s.entry.path)
+        } else {
+            goRoot()
+        }
+    }
+
+    private fun pdfEntry(f: File) = FileEntry(f.path, f.name, MediaType.OTHER, f.length(), f.lastModified(), com.mediaviewer.domain.model.OtherKind.PDF)
+
+    suspend fun docPosition(path: String): PdfAnchor? = withContext(Dispatchers.IO) { mv.history.docPosition(path) }
+
+    fun saveDocPosition(path: String, a: PdfAnchor) {
+        viewModelScope.launch(Dispatchers.IO) { mv.history.saveDocPosition(path, a) }
     }
 
     // ------------------------------------------------------------------ busy indicator
@@ -1290,6 +1345,8 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         private const val MAX_LECTURE_VIDEOS = 300
 
         private const val SELECTION_FOLDER = "selectionFolder"
+        private const val PDF_PATH = "pdfPath"
+        private const val PDF_FOLDER = "pdfFolder"
         private const val SELECTION = "selection"
 
         /** About 100 KB of paths, well under the 1 MB the saved state shares with the rest of the activity. */

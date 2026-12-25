@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
+import com.mediaviewer.domain.PdfAnchor
 
 /** Where a book stopped (todo §3.4). */
 data class FolderHistory(
@@ -42,7 +43,7 @@ data class FileHistory(val path: String, val positionMs: Long, val finished: Boo
 data class FileRecord(val name: String, val size: Long)
 
 /**
- * Listening history (todo §3.4) in its own database, `history.db`. Unlike `MetaStore`, which is a
+ * Listening history (todo §3.4) and where PDFs were left (README §3.11) in its own database, `history.db`. Unlike `MetaStore`, which is a
  * disposable cache, this is user data: never pruned, and schema changes migrate instead of dropping.
  * Every call blocks on disk: call from `Dispatchers.IO`, never the main thread.
  */
@@ -60,6 +61,15 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
                 "position INTEGER NOT NULL DEFAULT 0, finished INTEGER NOT NULL DEFAULT 0, played INTEGER NOT NULL DEFAULT 0)",
         )
         db.execSQL("CREATE INDEX audio_folder_played ON audio_folder (played)")
+        createDocFile(db)
+    }
+
+    /** Where each PDF was left (README §3.11): the page, the place in it, and the zoom. */
+    private fun createDocFile(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE doc_file (path TEXT PRIMARY KEY, page INTEGER NOT NULL DEFAULT 0, offset REAL NOT NULL DEFAULT 0, " +
+                "x REAL NOT NULL DEFAULT 0.5, zoom REAL NOT NULL DEFAULT 1, read INTEGER NOT NULL DEFAULT 0)",
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -78,6 +88,29 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
             db.execSQL("ALTER TABLE audio_folder ADD COLUMN lecture INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE audio_folder ADD COLUMN cc INTEGER NOT NULL DEFAULT 1")
         }
+        if (oldVersion < 4) createDocFile(db)
+    }
+
+    fun docPosition(path: String): PdfAnchor? = query {
+        readableDatabase.rawQuery("SELECT page, offset, x, zoom FROM doc_file WHERE path = ?", arrayOf(path)).use { c ->
+            if (c.moveToFirst()) PdfAnchor(c.getInt(0), c.getFloat(1), c.getFloat(2), c.getFloat(3)) else null
+        }
+    }
+
+    fun saveDocPosition(path: String, a: PdfAnchor) = write { db ->
+        db.insertWithOnConflict(
+            "doc_file",
+            null,
+            ContentValues().apply {
+                put("path", path)
+                put("page", a.page)
+                put("offset", a.offset)
+                put("x", a.x)
+                put("zoom", a.zoom)
+                put("read", System.currentTimeMillis())
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
     }
 
     fun folder(path: String): FolderHistory? = query {
@@ -338,7 +371,7 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
     }
 
     private companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val FOLDER_COLUMNS = "path, current, position, speed, finished, played, idx, total, duration, shuffle, seed, first, repeat, lecture, cc"
         const val TAG = "MediaViewer"
     }

@@ -25,7 +25,7 @@ app/src/main/java/com/mediaviewer/
                  Highlight (syntax colours), EditHistory (undo), Lyrics + Companions (lyrics, subtitles,
                  cover names), Chapters + CueSheet, PlayerRules (shuffle order, speed steps, sleep fade),
                  DropRules (copy / move / refuse for drops), RecentSources + RecentPaths (recent files),
-                 FileSearch (Search files patterns)   (pure Kotlin)
+                 FileSearch (Search files patterns), PdfLayout (PDF viewer geometry)   (pure Kotlin)
   data/fs/       FileTypes, FolderScanner, FolderListing, Volumes, Trash, FileOps,
                  TextFile (editor load / save / create / rename), Drafts (unsaved editor text),
                  DropImport (files dropped from other apps), RecentFiles (MediaStore query, recent:// listings),
@@ -38,6 +38,7 @@ app/src/main/java/com/mediaviewer/
                  WebpAnim (animated WebP container: scan, frames, key frames), ApngAnim (APNG chunks, frames, compositing order),
                  ZipIndex + DocCovers (covers inside EPUB / CBZ / ODF / OOXML / FB2),
                  TextDecode (text sniffing, charsets; pure Kotlin), TextPreview (text tiles)
+  data/pdf/      PdfFile (PdfRenderer / PdfRendererPreV for thumbnails and the viewer), PdfGuard (native crash markers)
   data/meta/     MetaStore (SQLite metadata cache)
   data/history/  HistoryStore (history.db: listening positions), BookFolder (queue + resume point)
   data/tags/     MediaTags (chapters and lyrics inside MP3 / MP4 / Matroska; pure Kotlin),
@@ -54,9 +55,10 @@ app/src/main/java/com/mediaviewer/
   ui/editor/     EditorScreen, EditorState (text, undo, saving, find, rename), EditorFind (find bar, rename dialog)
   ui/slideshow/  SlideshowScreen, SlideshowController, SlidePlayers (on-screen + spare video player), SlideGestures, SlideshowMenu
   ui/settings/   SettingsScreen, ErrorLogScreen
+  ui/pdf/        PdfScreen (pages, gestures, keys, find, page grid, messages), PdfState (place, find, session on one thread)
   ui/search/     SearchScreen (form, results), SearchState (query, running search, results)
   ui/playback/   MiniPlayer, PlayerScreen
-  ui/common/     Common (share, copy), ExternalApps (open with other apps)
+  ui/common/     Common (share, copy), ExternalApps (open with other apps), Printing (print dialog for PDFs, text, images)
 tools/check-media-folder.sh             runs the app code over a real folder
 tools/pure-tests.sh                     the pure-Kotlin tests without Gradle or the SDK
 tools/typecheck/                        whole-app type check without the SDK (run.sh, stubs, resolve.py)
@@ -113,6 +115,7 @@ Each file gets a pseudo-random key, `hash(seed, file name)`. The random order is
 | Slideshow session: folder, current item, random on/off, seed, pinned item, list size + hash, video position; saved on every item change and every second during a video | DataStore (JSON)                                                                          |
 | GIF / video metadata                                                                                                                                                    | SQLite, ~100 B per file                                                                   |
 | Listening history: current file, position and speed per book; position and finished flag per file (§3.12)                                                               | SQLite `history.db`, user data: never pruned, migrated                                    |
+| PDF viewer: page, place in the page, horizontal place and zoom per file; the open file through process death                                                                                   | SQLite `history.db` (`doc_file`, v4); the open file's path in the saved state     |
 | Thumbnails                                                                                                                                                              | memory only (LRU)                                                                         |
 
 ## 3.9 Samsung DeX and desktop windows
@@ -151,11 +154,24 @@ Tiles of text files show their first lines instead of an icon.
 
 - **Audio files** play in the app (§3.12); *Open with…* in the context menu still offers other apps.
 - **Listening position:** *Open with…* on a video that has a listening position (§3.12) opens it at that position.
+- **PDFs** open in the app's viewer (below); *Open with…* in the context menu still offers other apps.
 - **Other files** open with a plain `ACTION_VIEW` (not a chooser), so the system's *Always* choice works. The MIME type comes from `FileTypes` (PDF, Office, EPUB, audio, archives, APK…), then `MimeTypeMap`. If no app handles that type, a chooser for `*/*` opens; if that fails too, a snackbar. **Open with…** in the context menu always shows the chooser.
 - **Videos** always play in the slideshow. One longer than the setting (default 3 min; 0 = off; the duration the player reports) gets a row in the listening history when the slideshow leaves it (`HistoryStore.updateFilePosition` adds it), so it starts there next time; near its end it counts as finished and starts from the beginning. Shorter videos start from the beginning unless they already have a listening position (lectures).
 - Android 11+ needs the `<queries>` entry in the manifest for `resolveActivity`.
 - **Resume position:** VLC reads the extra `"position"` as a `Long` (ms), MX Player as an `Int` — the same key with different types. The app resolves the default handler first and sets the type per package; the chooser uses `EXTRA_REPLACEMENT_EXTRAS` for MX Player. `"title"` is passed as well.
 - **Where:** other apps are opened only from the folder view — never from the slideshow. With one file selected, the selection bar shows ↗ *Open with…* (touch has no context menu); `O` does the same for that file or the focused tile. Both end the selection.
+
+### PDF viewer
+
+- **Rendering** (`PdfFile`, shared with the PDF thumbnail, whose output is unchanged): `PdfRenderer` on every version; on Android 12–14 with the PDF module update (SDK extension 13: `SdkExtensions.getExtensionVersion(S) >= 13`) `PdfRendererPreV`; on Android 15+ `PdfRenderer` with its new calls. The renderers are not thread-safe: the viewer opens one per file (`PdfSession`) on a thread of its own, and every call runs there under the thumbnails' decode watchdog (5 s, counted from when the call starts). A call that times out leaves its thread behind and the viewer shows the message. The renderer is closed when the viewer leaves the composition and on `ON_STOP`, and opened again on `ON_START`.
+- **Geometry** (`PdfLayout`, pure Kotlin, `PdfLayoutTest`): pages one under another with 8 dp gaps, all at one scale; zoom 1 fits the widest page to the width; zoom 0.25×–20×, `+` / `-` steps of 1.25×, a double tap goes to 2.5× and back. Zoom keeps the point under the fingers (or the pointer, or the middle) in place. The place in the file is an anchor (page, place in the page, horizontal place, zoom), so it survives rotation, a DeX window resize and the next visit.
+- **What is rendered** (`PdfLayout.plan`): whole-page bitmaps of the visible pages and one screen above and below, at the size shown (zoom in quarter steps of a power of two, so a small pinch reuses what it has) but never above 1.5× the fit width or 8 MP. Shown larger than that, the visible region is rendered in 512 px tiles at the size shown, never a whole page at zoom scale. The whole pages share a budget of ⅕ of the heap, at most 160 MB: visible pages first (at a lower scale if even they don't fit), then the nearest others. Pages and tiles that leave the plan are recycled 0.5 s later, once no frame draws them. A page stays on screen at its previous resolution until the sharper bitmap is ready; work starts 90 ms after the last scroll or zoom change and is dropped when it changes again.
+- **Passwords, text, search, selection, links** (api-versions.xml of platform 36): `LoadParams` (password), `searchText`, `selectContent`, `getTextContents`, `getLinkContents` and `getGotoLinks` exist on `PdfRenderer` from API 35 and on `PdfRendererPreV` (API 31–34 with extension 13). Below that, `PdfRenderer(fd)` throws `SecurityException` for an encrypted file and has no text at all: the viewer hides Find, *Copy page text* and the password field, a long press does nothing, and links can't be followed. Bounds come in page points.
+- **Messages:** encrypted (with a password field where the platform takes one), wrong password, damaged (`IOException` or a native error), no pages, too slow, and crashed: each with *Open with…*; the last two with *Try again*.
+- **Native crashes** (`PdfGuard`): a broken file can crash `PdfRenderer` in native code, which no handler catches. Rendering in a separate process was not chosen: every page and tile would have to cross a Binder call as shared memory, with a service to bind and restart, for a risk that hasn't shown up yet. Instead each native call (open, page size, render, search, links, selection, text, thumbnails too) first writes a small marker file naming the PDF and deletes it after. A marker found at the next start names a file that took the app down: it goes into a list (path, size, modified time), and from then on the viewer shows the message and the tile its icon, so there is no crash loop. A changed file is tried again; *Try again* takes it off the list.
+- **Edit** sends the file with `ACTION_SEND` as `application/pdf` (read and write grants), through the chooser titled *Edit with*.
+- **Printing** (`Printing`): `PrintManager` with own adapters. A PDF's bytes are copied to the printer as they are. Text and code are laid out with `StaticLayout` on the chosen paper (12 mm margins; monospace 8.5 pt for code, logs, CSV and JSON, sans-serif 10.5 pt otherwise; Markdown headings bold; lines cut into 2,000-character pieces so a minified file still breaks across pages) with the name and page number at the foot. An image is fitted to one page (decoded at most 3,000 px on its long side). Layout and writing run on a background thread.
+
 
 ## 3.12 Listening (books, albums, lectures)
 
@@ -218,7 +234,7 @@ Tiles of other files show a picture when the file has one (todo §1.0), with a b
 
 | Files | Picture | Badge |
 | --- | --- | --- |
-| PDF | page 1 (`PdfRenderer`) on white, filling the tile's width from the top | `12 p.` |
+| PDF | page 1 (`PdfFile`, the viewer's renderer, §3.11) on white, filling the tile's width from the top; a PDF that crashed the app keeps the icon | `12 p.` |
 | Audio | the picture inside the file, else the folder's cover image (`cover` / `folder` / `front`…, listed once per folder) | duration |
 | EPUB | the OPF's `cover-image` item, the item `<meta name="cover">` points at, an image named *cover*, else the first image | `EPUB` |
 | FB2, FB2.ZIP | the `coverpage` image (base64 inside the book) | `FB2` |

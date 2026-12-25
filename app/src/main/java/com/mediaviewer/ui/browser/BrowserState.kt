@@ -1,5 +1,9 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.data.fs.TextFile
+import com.mediaviewer.data.thumbs.TextDecode
+import com.mediaviewer.ui.common.Printing
+import java.io.File
 import android.content.Context
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Stable
@@ -98,6 +102,8 @@ class BrowserState(
             e.type == MediaType.PARTIAL || selectionMode -> Unit
             // The book player (todo §4.1); other apps from the context menu.
             e.type == MediaType.OTHER && e.other == OtherKind.AUDIO -> vm.playAudio(e, orElse = { openWith(e, chooser = false) })
+            // The viewer (README §3.11); other apps from the context menu.
+            e.type == MediaType.OTHER && e.other == OtherKind.PDF -> vm.openPdf(e)
             canEdit(e) && vm.settings.value.textInApp -> edit(e)
             else -> openWith(e, chooser = false)
         }
@@ -111,6 +117,10 @@ class BrowserState(
             // The book player streams from the device (todo §11.4); other apps get a copy.
             e.type == MediaType.OTHER && e.other == OtherKind.AUDIO ->
                 vm.playAudio(e, orElse = { vm.openDeviceFileWith(e) { local -> ExternalApps.open(context, local, chooser = false) } })
+            e.type == MediaType.OTHER && e.other == OtherKind.PDF -> {
+                val folder = vm.listing.value?.path
+                vm.openDeviceFileWith(e) { local -> vm.openPdf(local, folder).let { true } }
+            }
             else -> vm.openDeviceFileWith(e) { local -> ExternalApps.open(context, local, chooser = false) }
         }
     }
@@ -139,6 +149,13 @@ class BrowserState(
     /** `Shift` + Enter and "Play in slideshow": media never leave the app. */
     fun openInApp(e: FileEntry) {
         if (e.isMedia) vm.openSlideshow(e) else open(e)
+    }
+
+    /** *Print* (README §3.11): a PDF, a text or code file, or an image, through the system print dialog. */
+    fun print(e: FileEntry) {
+        if (selectionMode || !Printing.canPrint(e)) return
+        val charset = vm.thumbnails.legacyCharset
+        Printing.print(context, e) { (TextFile.load(File(e.path), charset, TextDecode.cyrillicDetector) as? TextFile.Load.Ok)?.doc?.text }
     }
 
     /** Context menu "Open with…": always the system chooser. */

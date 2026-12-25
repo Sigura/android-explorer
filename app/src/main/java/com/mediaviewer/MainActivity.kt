@@ -56,6 +56,7 @@ import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.common.WaitIndicator
 import com.mediaviewer.ui.search.SearchScreen
+import com.mediaviewer.ui.pdf.PdfScreen
 import com.mediaviewer.ui.editor.EditorScreen
 import com.mediaviewer.ui.playback.FULL_PLAYER_HEIGHT
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
@@ -255,6 +256,7 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
                     key(s.folder, s.start) { SlideshowScreen(vm, l, s.start, s.resume) }
                 }
                 is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
+                is Screen.Pdf -> key(s.entry.path) { PdfScreen(vm, s) }
             }
         }
         val np = nowPlaying

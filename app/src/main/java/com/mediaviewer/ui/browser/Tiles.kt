@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.Printing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -428,6 +429,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         if (!many && !browser.selectionMode) {
             if (browser.offersEdit(entry)) Item("Edit") { browser.edit(entry) }
             if (!entry.isFolder && entry.type != MediaType.PARTIAL) Item("Open with…") { browser.openWith(entry) }
+            if (Printing.canPrint(entry)) Item("Print… (Ctrl+P)") { browser.print(entry) }
         }
         Item(if (entry.path in browser.selection) "Deselect" else "Select") { browser.select(entry) }
         val favs = browser.favouriteCandidates(targets)
