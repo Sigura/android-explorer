@@ -766,11 +766,22 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         }
         val parent = if (MtpPaths.isMtp(entry.path)) MtpPaths.parent(entry.path) else File(entry.path).parent
         if (parent == null) return
-        openFolder(parent, focus = entry.path, showBusy = find == null)
+        val local = !MtpPaths.isMtp(entry.path)
+        val text = find != null || (local && settings.value.textInApp && entry.other in TEXT_KINDS)
+        val pdf = !text && local && entry.other == com.mediaviewer.domain.model.OtherKind.PDF
+        // The folder under a viewer isn't what the user looks at: no wait indicator for it.
+        openFolder(parent, focus = entry.path, showBusy = !text && !pdf)
         searchReturn = parent
-        if (find != null) {
-            searchReturn = entry.path
-            openText(entry, orElse = { searchReturn = parent }, find = find)
+        when {
+            text -> {
+                // A matching line, or a text file: the editor; Back returns to the results.
+                searchReturn = entry.path
+                openText(entry, orElse = { searchReturn = parent }, find = find)
+            }
+            pdf -> {
+                searchReturn = entry.path
+                openPdf(entry, parent)
+            }
         }
     }
 
@@ -841,6 +852,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     /** Back to the folder, focused on the file. */
     fun closePdf() {
         val s = _screen.value as? Screen.Pdf ?: return
+        val toSearch = searchReturn == s.entry.path
         pdfState = null
         savedState[PDF_PATH] = null
         savedState[PDF_FOLDER] = null
@@ -852,6 +864,10 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
             openFolder(s.folder, focus = s.entry.path)
         } else {
             goRoot()
+        }
+        if (toSearch) {
+            searchReturn = null
+            _overlay.value = Overlay.SEARCH
         }
     }
 
@@ -1380,6 +1396,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         private const val MAX_LECTURE_VIDEOS = 300
 
         private const val SELECTION_FOLDER = "selectionFolder"
+        private val TEXT_KINDS = setOf(com.mediaviewer.domain.model.OtherKind.TEXT, com.mediaviewer.domain.model.OtherKind.CODE)
         private const val PDF_PATH = "pdfPath"
         private const val PDF_FOLDER = "pdfFolder"
         private const val SELECTION = "selection"

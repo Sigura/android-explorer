@@ -144,7 +144,12 @@ fun SearchScreen(vm: AppViewModel) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.showOverlay(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 Text("Search files", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (st.running) TextButton(onClick = st::stop) { Text("Stop") }
+                if (st.running) {
+                    TextButton(onClick = st::stop) { Text("Stop") }
+                } else if ((st.formOpen || st.searched == null) && canSearch) {
+                    // On a phone the form's own button is below the keyboard.
+                    TextButton(onClick = st::start) { Text("Search") }
+                }
             }
         }
         if (st.formOpen || st.searched == null) {
@@ -209,11 +214,14 @@ private fun Form(
     val go = KeyboardActions(onSearch = { if (canSearch) st.start() })
     val keys = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
     fun error(f: FileSearch.Field) = problem?.takeIf { it.first == f }?.second
+    fun clear(v: String, onClear: () -> Unit): (@Composable () -> Unit)? =
+        if (v.isEmpty()) null else { { IconButton(onClick = onClear) { Icon(Icons.Rounded.Close, contentDescription = "Clear") } } }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(
             value = q.name,
             onValueChange = { v -> set { it.copy(name = v) } },
             label = { Text("File name") },
+            trailingIcon = clear(q.name) { set { it.copy(name = "") } },
             placeholder = { Text(if (q.nameRegex) "\\.(cpp|h)$" else "*.cpp; *.h; report") },
             singleLine = true,
             isError = error(FileSearch.Field.NAME) != null,
@@ -231,6 +239,7 @@ private fun Form(
             value = q.exclude,
             onValueChange = { v -> set { it.copy(exclude = v) } },
             label = { Text("Skip names") },
+            trailingIcon = clear(q.exclude) { set { it.copy(exclude = "") } },
             placeholder = { Text(if (q.nameRegex) "^(\\.git|build)$" else "build; node_modules; *.tmp") },
             singleLine = true,
             isError = error(FileSearch.Field.EXCLUDE) != null,
@@ -257,6 +266,7 @@ private fun Form(
             value = q.content,
             onValueChange = { v -> set { it.copy(content = v) } },
             label = { Text("Containing text") },
+            trailingIcon = clear(q.content) { set { it.copy(content = "") } },
             singleLine = true,
             isError = error(FileSearch.Field.CONTENT) != null,
             supportingText = {
