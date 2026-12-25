@@ -123,6 +123,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -167,6 +168,8 @@ import com.mediaviewer.data.pdf.PdfError
 import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.pdf.PdfGuard
 import com.mediaviewer.data.pdf.PdfLink
+import com.mediaviewer.domain.Box as PageBox
+import com.mediaviewer.domain.NightPhotos
 import com.mediaviewer.domain.PageSize
 import com.mediaviewer.domain.PdfAnchor
 import com.mediaviewer.domain.PdfLayout
@@ -184,12 +187,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A rendered page or tile and the scale (px per point) it was rendered at. */
 private class Rendered(val bitmap: Bitmap, val scale: Float) {
@@ -817,6 +822,20 @@ private fun Pages(
     val pages = remember(session) { mutableStateMapOf<Int, Rendered>() }
     val tiles = remember(session) { mutableStateMapOf<TileKey, Rendered>() }
     val links = remember(session) { mutableStateMapOf<Int, List<PdfLink>>() }
+    val photos = remember(session) { mutableStateMapOf<Int, List<PageBox>>() }
+    // Night reading leaves photos as they are: found once per page in its whole-page bitmap.
+    LaunchedEffect(session, night) {
+        if (!night) return@LaunchedEffect
+        snapshotFlow { pages.keys.toList() }.collect { keys ->
+            for (p in keys) {
+                if (p in photos) continue
+                // Sampled here on the main thread, where the bitmap can't be recycled meanwhile.
+                val bmp = pages[p]?.bitmap?.takeUnless { it.isRecycled } ?: continue
+                val (px, sw, sh) = samplePixels(bmp)
+                photos[p] = withContext(Dispatchers.Default) { NightPhotos.find(px, sw, sh) }
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
     var fling by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(session) {
@@ -1089,7 +1108,7 @@ private fun Pages(
                 },
         ) {
             if (view.layout !== layout) return@Canvas
-            drawPages(layout, view, pages, tiles, state, night, flash)
+            drawPages(layout, view, pages, tiles, state, night, photos, flash)
         }
 
         var handleDrag by remember { mutableStateOf<HandleDrag?>(null) }
@@ -1277,6 +1296,7 @@ private fun DrawScope.drawPages(
     tiles: Map<TileKey, Rendered>,
     state: PdfState,
     night: Boolean,
+    photos: Map<Int, List<PageBox>>,
     flash: Pair<Int, List<RectF>>?,
 ) {
     val filter = if (night) NIGHT_FILTER else null
@@ -1288,24 +1308,30 @@ private fun DrawScope.drawPages(
         val left = r.left - view.x
         val top = r.top - view.y
         drawRect(if (night) NIGHT_PAPER else Color.White, Offset(left, top), Size(r.width, r.height))
-        pages[p]?.let { img ->
-            drawImage(
-                img.image,
-                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                dstSize = IntSize((left + r.width).roundToInt() - left.roundToInt(), (top + r.height).roundToInt() - top.roundToInt()),
-                filterQuality = FilterQuality.Medium,
-                colorFilter = filter,
-            )
+        fun content(f: ColorFilter?) {
+            pages[p]?.let { img ->
+                drawImage(
+                    img.image,
+                    dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                    dstSize = IntSize((left + r.width).roundToInt() - left.roundToInt(), (top + r.height).roundToInt() - top.roundToInt()),
+                    filterQuality = FilterQuality.Medium,
+                    colorFilter = f,
+                )
+            }
+            // Lower-resolution tiles first, so the sharpest end up on top.
+            byPage[p]?.sortedBy { it.key.scale }?.forEach { (k, t) ->
+                val sf = s / k.scale
+                val tl = PdfLayout.TILE * sf
+                val x0 = (left + k.col * tl).roundToInt()
+                val y0 = (top + k.row * tl).roundToInt()
+                val x1 = (left + k.col * tl + t.bitmap.width * sf).roundToInt()
+                val y1 = (top + k.row * tl + t.bitmap.height * sf).roundToInt()
+                drawImage(t.image, dstOffset = IntOffset(x0, y0), dstSize = IntSize(max(1, x1 - x0), max(1, y1 - y0)), filterQuality = FilterQuality.Low, colorFilter = f)
+            }
         }
-        // Lower-resolution tiles first, so the sharpest end up on top.
-        byPage[p]?.sortedBy { it.key.scale }?.forEach { (k, t) ->
-            val f = s / k.scale
-            val tl = PdfLayout.TILE * f
-            val x0 = (left + k.col * tl).roundToInt()
-            val y0 = (top + k.row * tl).roundToInt()
-            val x1 = (left + k.col * tl + t.bitmap.width * f).roundToInt()
-            val y1 = (top + k.row * tl + t.bitmap.height * f).roundToInt()
-            drawImage(t.image, dstOffset = IntOffset(x0, y0), dstSize = IntSize(max(1, x1 - x0), max(1, y1 - y0)), filterQuality = FilterQuality.Low, colorFilter = filter)
+        content(filter)
+        if (night) photos[p]?.forEach { b ->
+            clipRect(left + b.left * r.width, top + b.top * r.height, left + b.right * r.width, top + b.bottom * r.height) { content(null) }
         }
         drawRect(PAGE_EDGE, Offset(left, top), Size(r.width, r.height), style = Stroke(1f))
         fun mark(rects: List<RectF>, colour: Color) {
@@ -1315,6 +1341,20 @@ private fun DrawScope.drawPages(
         state.selection?.takeIf { it.page == p }?.let { mark(it.bounds, SELECTION) }
         flash?.takeIf { it.first == p }?.let { mark(it.second, LINK_FLASH) }
     }
+}
+
+/** Every [step]-th pixel of every [step]-th row, at most [NIGHT_SAMPLE_W] across: crisp text edges, unlike a scaled copy. */
+private fun samplePixels(b: Bitmap): Triple<IntArray, Int, Int> {
+    val step = max(1, (b.width + NIGHT_SAMPLE_W - 1) / NIGHT_SAMPLE_W)
+    val sw = (b.width + step - 1) / step
+    val sh = (b.height + step - 1) / step
+    val row = IntArray(b.width)
+    val out = IntArray(sw * sh)
+    for (y in 0 until sh) {
+        b.getPixels(row, 0, b.width, 0, y * step, b.width, 1)
+        for (x in 0 until sw) out[y * sw + x] = row[x * step]
+    }
+    return Triple(out, sw, sh)
 }
 
 /** Thumbnails of every page to jump to one; drawn small on the renderer's thread as they scroll in. */
@@ -1433,6 +1473,7 @@ private val LINK_FLASH = Color(0x553D8BFF)
 private const val NIGHT_SCALE = -0.88f
 private const val NIGHT_OFFSET = 240f
 private val NIGHT_PAPER = Color(0xFF101010)
+private const val NIGHT_SAMPLE_W = 600
 private val NIGHT_FILTER = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
