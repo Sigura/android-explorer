@@ -1,6 +1,7 @@
 package com.mediaviewer.ui.search
 
 import android.os.SystemClock
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,12 @@ class SearchState(private val vm: AppViewModel) {
 
     val hits = mutableStateListOf<FileFinder.Hit>()
 
+    /** Kept here so Back from a result returns to the same place in the list. */
+    val list = LazyListState()
+
+    // A device can hold two files of the same name in one folder; the list keys by path.
+    private val seen = HashSet<String>()
+
     /** The query the results are for; null before the first search. */
     var searched by mutableStateOf<SearchQuery?>(null)
         private set
@@ -66,6 +73,7 @@ class SearchState(private val vm: AppViewModel) {
         if (roots.isEmpty()) return
         job?.cancel()
         hits.clear()
+        seen.clear()
         folders = 0
         files = 0
         dir = ""
@@ -82,7 +90,7 @@ class SearchState(private val vm: AppViewModel) {
             fun current() = job === me
             try {
                 finder.run(roots, q).collect { u ->
-                    hits.addAll(u.hits)
+                    hits.addAll(u.hits.filter { seen.add(it.entry.path) })
                     folders = u.folders
                     files = u.files
                     dir = u.dir

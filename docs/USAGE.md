@@ -90,7 +90,7 @@ A tap (or `Enter`) on a PDF opens it in the app; *Open with…* in the context m
 - **Page n / N** under the name in the top bar: a tap (or `G`, `Ctrl` + G) asks for a page number. The grid button shows every page as a thumbnail: a tap goes there (on phones the grid fills the screen and closes).
 - **Top bar:** *Share*, *Open with…*, *Edit* (sends the file to a PDF editor), *Print* (`Ctrl` + P); on phones in ⋮.
 - **Android 15, or Android 12–14 with the PDF module update** (Google Play system updates): 🔍 *Find* (`Ctrl` + F: `3 / 17`, `Enter` / `Shift` + `Enter`, `F3`, `Esc`), a long press selects a word and a drag extends it (*Copy*, `Ctrl` + C), *Copy page text* in ⋮, links open (web addresses in the browser, pages of the file scroll there), and protected files ask for their password. Older versions don't have these: the controls are hidden, and a protected file shows a message.
-- A file that can't be shown (protected, damaged, empty, too slow, or one that closed the app last time) shows why, with *Open with…* (and *Try again* where it may help).
+- A file that can't be shown (protected, damaged, empty, too slow, a page too large for memory, or one that closed the app last time) shows why, with *Open with…* (and *Try again* where it may help).
 
 ## Printing
 

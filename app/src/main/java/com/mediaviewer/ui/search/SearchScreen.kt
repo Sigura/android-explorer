@@ -32,7 +32,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,6 +104,7 @@ fun SearchScreen(vm: AppViewModel) {
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     var picker by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val rootFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { vm.refreshVolumes() }
     DisposableEffect(Unit) { onDispose { st.keep() } }
     val q = st.query
@@ -133,7 +135,9 @@ fun SearchScreen(vm: AppViewModel) {
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding(),
+        // Focusable itself, so keys reach this screen and not the folder grid under it.
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().focusRequester(rootFocus).focusable(),
+        state = st.list,
         contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
     ) {
         item {
@@ -149,7 +153,7 @@ fun SearchScreen(vm: AppViewModel) {
             }
             if (st.searched == null && prefs.history.isNotEmpty()) {
                 item { Section("Recent searches") }
-                items(prefs.history, key = { "h" + it.hashCode() }) { h ->
+                items(prefs.history) { h ->
                     Row(
                         Modifier.fillMaxWidth().clickable { st.query = h }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -182,7 +186,7 @@ fun SearchScreen(vm: AppViewModel) {
         }
     }
     LaunchedEffect(Unit) {
-        if (st.searched == null) focus.requestFocus()
+        runCatching { if (st.searched == null) focus.requestFocus() else rootFocus.requestFocus() }
     }
 }
 
@@ -449,5 +453,5 @@ private fun entryIcon(e: FileEntry): ImageVector = when {
     e.other == OtherKind.AUDIO -> Icons.Rounded.AudioFile
     e.other == OtherKind.CODE -> Icons.Rounded.Code
     e.other == OtherKind.TEXT -> Icons.Rounded.Description
-    else -> Icons.Rounded.InsertDriveFile
+    else -> Icons.AutoMirrored.Rounded.InsertDriveFile
 }

@@ -103,9 +103,10 @@ class PdfSession(private val file: File, private val password: String?) {
     private var pdf: PdfFile? = null
 
     @Volatile private var stuck = false
+    private var closed = false
 
     /** Opens the file and reads each page's size here, on the renderer's thread (more time for long files). */
-    suspend fun open(): PdfFile = run(OPEN_MS) { PdfFile.open(file, password).also { it.sizes; pdf = it } }
+    suspend fun open(): PdfFile = run(OPEN_MS) { PdfFile.open(file, password).also { pdf = it; it.sizes } }
 
     suspend fun <T> call(block: (PdfFile) -> T): T = run(Thumbnails.DECODE_MS) { block(pdf ?: throw PdfError(PdfError.Kind.DAMAGED)) }
 
@@ -114,7 +115,20 @@ class PdfSession(private val file: File, private val password: String?) {
         val started = CompletableDeferred<Unit>()
         val job: Deferred<T> = scope.async {
             started.complete(Unit)
-            runInterruptible { block() }
+            runInterruptible {
+                // A page the renderer can't read throws its own exceptions; a page too large for memory, OOM.
+                try {
+                    block()
+                } catch (e: PdfError) {
+                    throw e
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: OutOfMemoryError) {
+                    throw PdfError(PdfError.Kind.TOO_LARGE, e)
+                } catch (e: RuntimeException) {
+                    throw PdfError(PdfError.Kind.DAMAGED, e)
+                }
+            }
         }
         return try {
             started.await()
@@ -129,17 +143,20 @@ class PdfSession(private val file: File, private val password: String?) {
         }
     }
 
-    /** Closes the renderer on its own thread, after the calls already queued. */
+    /**
+     * Closes the renderer on its own thread, after the calls already queued: an open still running
+     * when the viewer leaves is closed once it finishes.
+     */
     fun close() {
-        val p = pdf
-        pdf = null
-        if (p != null && !stuck) {
-            executor.execute {
-                try {
-                    p.close()
-                } catch (e: Exception) {
-                    android.util.Log.w("MediaViewer", "Closing ${file.path}", e)
-                }
+        if (closed) return
+        closed = true
+        executor.execute {
+            val p = pdf
+            pdf = null
+            try {
+                p?.close()
+            } catch (e: Exception) {
+                android.util.Log.w("MediaViewer", "Closing ${file.path}", e)
             }
         }
         scope.cancel()
