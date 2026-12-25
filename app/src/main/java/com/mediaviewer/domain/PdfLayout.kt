@@ -104,6 +104,16 @@ class PdfLayout(val sizes: List<PageSize>, val viewW: Float, val viewH: Float, v
 
     fun clampY(y: Float, zoom: Float): Float = y.coerceIn(0f, maxScrollY(zoom))
 
+    /** Where the scroll handle sits on a [track] px long (its own height left out) for [scrollY]. */
+    fun handleOffset(scrollY: Float, zoom: Float, track: Float): Float {
+        val m = maxScrollY(zoom)
+        return if (m <= 0f || track <= 0f) 0f else (scrollY / m).coerceIn(0f, 1f) * track
+    }
+
+    /** The scroll position for the handle dragged to [offset] on a [track] px long. */
+    fun scrollForHandle(offset: Float, zoom: Float, track: Float): Float =
+        if (track <= 0f) 0f else clampY(offset / track * maxScrollY(zoom), zoom)
+
     /** The page shown as "Page n / N": the one at the middle of the viewport, the last one at the end. */
     fun currentPage(scrollY: Float, zoom: Float): Int =
         if (count > 0 && scrollY >= maxScrollY(zoom) - 0.5f && maxScrollY(zoom) > 0) count - 1 else pageAt(scrollY + viewH / 2, zoom)

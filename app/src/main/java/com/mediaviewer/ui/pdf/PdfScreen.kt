@@ -15,6 +15,8 @@ import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -27,8 +29,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,11 +43,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -472,12 +478,13 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
+                                .align(Alignment.BottomCenter)
                                 .padding(12.dp)
                                 .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
+                    if (err == null && sz != null && sz.size > 2) ScrollHandle(view, sz.size)
                 }
                 if (state.pagesOpen && session != null && sizes != null && state.error == null) {
                     PageGrid(
@@ -505,6 +512,79 @@ private fun sendForEditing(context: Context, path: String) {
         context.startActivity(Intent.createChooser(edit, "Edit with"))
     } catch (e: android.content.ActivityNotFoundException) {
         // Nothing takes PDFs.
+    }
+}
+
+/**
+ * A handle on the right edge for long files: it shows while the pages move, and dragging it goes
+ * through the file with the page number beside it.
+ */
+@Composable
+private fun BoxScope.ScrollHandle(view: PdfView, count: Int) {
+    val l = view.layout ?: return
+    var dragging by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    LaunchedEffect(l) {
+        var first = true
+        snapshotFlow { view.y }.collectLatest {
+            if (first) {
+                first = false
+                return@collectLatest
+            }
+            moving = true
+            delay(HANDLE_SHOWN_MS)
+            moving = false
+        }
+    }
+    val density = LocalDensity.current
+    val thumbH = 48.dp
+    BoxWithConstraints(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(44.dp)) {
+        val track = constraints.maxHeight - with(density) { thumbH.toPx() }
+        val offset = l.handleOffset(view.y, view.zoom, track)
+        AnimatedVisibility(moving || dragging, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier
+                    .offset { IntOffset(0, offset.roundToInt()) }
+                    .size(44.dp, thumbH)
+                    .pointerInput(l, track) {
+                        var at = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                dragging = true
+                                at = l.handleOffset(view.y, view.zoom, track)
+                            },
+                            onDragEnd = { dragging = false },
+                            onDragCancel = { dragging = false },
+                        ) { change, dy ->
+                            change.consume()
+                            at = (at + dy).coerceIn(0f, track)
+                            view.y = l.scrollForHandle(at, view.zoom, track)
+                        }
+                    },
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp)
+                        .size(if (dragging) 10.dp else 6.dp, thumbH)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(5.dp)),
+                )
+            }
+        }
+        if (dragging) {
+            // The bubble goes to the handle's left, outside this narrow column.
+            Text(
+                "${view.page() + 1} / $count",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                softWrap = false,
+                modifier = Modifier
+                    .offset { IntOffset(-with(density) { 96.dp.roundToPx() }, offset.roundToInt() + with(density) { 10.dp.roundToPx() }) }
+                    .wrapContentWidth(unbounded = true)
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 
@@ -1107,3 +1187,5 @@ private const val RENDER_DELAY_MS = 90L
 private const val WHEEL_PX = 48f
 private const val MAX_THUMBS = 120
 private val LINK_SCHEMES = setOf("http", "https", "mailto")
+
+private const val HANDLE_SHOWN_MS = 1500L
