@@ -19,15 +19,6 @@ import java.io.File
 import java.nio.charset.Charset
 import java.util.Locale
 
-/** What the player screen shows beside the controls for one file (todo §4.1, §4.4, §4.5). */
-data class TrackExtras(
-    val path: String,
-    val chapters: List<Chapter> = emptyList(),
-    val lyrics: Lyrics? = null,
-    /** Title tag, when there is one and it differs from the file name. */
-    val tagTitle: String? = null,
-    val cover: Bitmap? = null,
-)
 
 /**
  * Reads a file's [TrackExtras] on IO: chapters (embedded, else a `.cue` sheet in the folder),
@@ -41,7 +32,7 @@ object TrackExtrasLoader {
     private const val MAX_TEXT_BYTES = 2 * 1024 * 1024
     private const val COVER_PX = 1024
 
-    suspend fun load(path: String, durationMs: Long, legacyCharset: Charset): TrackExtras {
+    suspend fun load(path: String, durationMs: Long, legacyCharset: Charset): TrackExtras<Bitmap> {
         // A file on a camera or phone (todo §11.4) streams; its tags and neighbours aren't read.
         if (MtpPaths.isMtp(path)) return TrackExtras(path, emptyList(), null, null, null)
         val file = File(path)

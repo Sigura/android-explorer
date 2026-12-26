@@ -1,6 +1,7 @@
 package com.mediaviewer.playback
 
 import android.content.ComponentName
+import android.graphics.Bitmap
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -43,62 +44,28 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.random.Random
 
-/** What the sleep timer waits for (todo §4.2). */
-enum class SleepMode { OFF, TIME, END_OF_FILE, END_OF_CHAPTER }
-
-/** What the mini player and the player screen show. */
-data class NowPlaying(
-    /** The file playing; the folder view marks and focuses its tile. */
-    val path: String,
-    val folder: String,
-    val title: String,
-    val index: Int,
-    val count: Int,
-    val playing: Boolean,
-    val positionMs: Long,
-    val durationMs: Long,
-    val speed: Float = 1f,
-    /** Loading or waiting for data (slow USB storage): the play button shows a spinner. */
-    val buffering: Boolean = false,
-    /** Sleep timer: wall-clock time it pauses at, 0 = off (only for [SleepMode.TIME]). */
-    val sleepAtMs: Long = 0,
-    /** Sleep timer: pauses when this file ends. */
-    val sleepEndOfFile: Boolean = false,
-    val sleepMode: SleepMode = SleepMode.OFF,
-    /** The sleep timer is fading the sound out: a shake or a tap on the timer adds 5 min. */
-    val sleepFading: Boolean = false,
-    /** Music mode (todo §3.1): shuffled, shorter skips, no resume rewind, no book bar. */
-    val music: Boolean = false,
-    /** The skip buttons' length (settings, by mode; todo §4.6). */
-    val skipMs: Long = 30_000,
-    /** Music mode's repeat: `Player.REPEAT_MODE_OFF` / `ONE` / `ALL`. */
-    val repeat: Int = Player.REPEAT_MODE_OFF,
-    /** The player screen shows lyrics / subtitle lines (todo §4.6); per folder. */
-    val cc: Boolean = true,
-)
-
 /**
  * The UI side of [PlaybackService] (todo §3.3): one `MediaController` shared by the folder Play
  * button, the mini player and the player screen. Controller calls run on the main thread (they are
  * cheap: the player lives in this process); building the queue, reading history and tags run on IO.
  */
-class BookPlayer(private val app: MediaViewerApp) {
+class BookPlayer(private val app: MediaViewerApp) : BookPlayback<Bitmap> {
     private val _state = MutableStateFlow<NowPlaying?>(null)
-    val state: StateFlow<NowPlaying?> = _state.asStateFlow()
+    override val state: StateFlow<NowPlaying?> = _state.asStateFlow()
 
     private val _times = MutableStateFlow<BookTimes?>(null)
     /** Durations of the queue's files, for the book's total and the segmented bar. */
-    val times: StateFlow<BookTimes?> = _times.asStateFlow()
+    override val times: StateFlow<BookTimes?> = _times.asStateFlow()
     private var timesJob: Job? = null
 
-    private val _extras = MutableStateFlow<TrackExtras?>(null)
+    private val _extras = MutableStateFlow<TrackExtras<Bitmap>?>(null)
     /** Chapters, lyrics, title tag and cover of the file playing (todo §4.1, §4.4, §4.5); null while read. */
-    val extras: StateFlow<TrackExtras?> = _extras.asStateFlow()
+    override val extras: StateFlow<TrackExtras<Bitmap>?> = _extras.asStateFlow()
     private var extrasJob: Job? = null
     private var extrasFor: String? = null
     /** The last few files' extras, so ⏮ / ⏭ back and forth doesn't read tags again. */
-    private val extrasCache = object : LinkedHashMap<String, TrackExtras>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TrackExtras>?) = size > 4
+    private val extrasCache = object : LinkedHashMap<String, TrackExtras<Bitmap>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TrackExtras<Bitmap>>?) = size > 4
     }
 
     /** Music mode of the folder playing (todo §3.1). */
@@ -119,19 +86,19 @@ class BookPlayer(private val app: MediaViewerApp) {
     private val waiting = ArrayList<(MediaController) -> Unit>()
 
     /** On app start: show the mini player if the service is still playing from before. */
-    fun connectIfRunning() {
+    override fun connectIfRunning() {
         if (PlaybackService.running) connect {}
     }
 
     /** Starts or continues the book in [folder]. Returns the file it starts with, or null when it has nothing to play. */
-    suspend fun play(folder: String): String? {
+    override suspend fun play(folder: String): String? {
         val point = withContext(Dispatchers.IO) { BookFolder.resume(folder, app.history, app.legacyCharset()) } ?: return null
         start(point)
         return point.queue.getOrNull(point.index)?.path
     }
 
     /** Plays [path]'s folder from that file (a tap on an audio file, todo §4.1). False when it can't be played. */
-    suspend fun playFrom(path: String): Boolean {
+    override suspend fun playFrom(path: String): Boolean {
         val point = withContext(Dispatchers.IO) { BookFolder.startAt(path, app.history, app.legacyCharset()) } ?: return false
         start(point)
         return true
@@ -156,18 +123,24 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** True when [folder]'s book was heard to the end: Play asks *Start over?* first (todo §3.4). */
-    suspend fun isFinished(folder: String): Boolean = withContext(Dispatchers.IO) { BookFolder.isFinished(folder, app.history) }
+    override suspend fun isFinished(folder: String): Boolean = withContext(Dispatchers.IO) { BookFolder.isFinished(folder, app.history) }
 
-    fun togglePlay() = controller?.let { if (it.isPlaying) it.pause() else it.play() }
+    override fun togglePlay() {
+        controller?.let { if (it.isPlaying) it.pause() else it.play() }
+    }
 
     /** Back by the skip length of the settings and the mode; the service's player does it (the notification skips the same). */
-    fun skipBack() = controller?.seekBack()
+    override fun skipBack() {
+        controller?.seekBack()
+    }
 
     /** Forward by the skip length; past the end of a file, the next one. */
-    fun skipForward() = controller?.seekForward()
+    override fun skipForward() {
+        controller?.seekForward()
+    }
 
     /** Lyrics / subtitle lines on the player screen on or off; kept per folder. */
-    fun setCc(on: Boolean) {
+    override fun setCc(on: Boolean) {
         cc = on
         val folder = _state.value?.folder ?: return
         app.appScope.launch(Dispatchers.IO) { app.history.setCc(folder, on) }
@@ -175,7 +148,7 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** Music mode's repeat: off → all → one → off; kept per folder. */
-    fun cycleRepeat() {
+    override fun cycleRepeat() {
         val c = controller ?: return
         if (!music) return
         val next = when (c.repeatMode) {
@@ -194,7 +167,7 @@ class BookPlayer(private val app: MediaViewerApp) {
      * ⏮: inside a file with chapters, the start of this chapter (or the previous one within its
      * first 3 s); otherwise the previous file within the first 3 s of this one, else its start.
      */
-    fun previous() {
+    override fun previous() {
         val c = controller ?: return
         val ch = chapters()
         if (ch.isNotEmpty()) {
@@ -206,26 +179,32 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** ⏭: the next chapter, else the next file in the queue. */
-    fun next() {
+    override fun next() {
         val c = controller ?: return
         val to = chapters().takeIf { it.isNotEmpty() }?.let { Chapters.nextStart(it, c.currentPosition) }
         if (to != null) c.seekTo(to) else c.seekToNextMediaItem()
     }
 
     /** The position right now, between the polls of [refresh]; null without a connection. */
-    fun positionMs(): Long? = controller?.currentPosition
+    override fun positionMs(): Long? = controller?.currentPosition
 
     /** The seek bar: a position in the file playing. */
-    fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
+    override fun seekTo(positionMs: Long) {
+        controller?.seekTo(positionMs)
+    }
 
     /** The book bar and the queue list: file [index] — from its start, or at [positionMs]. */
-    fun playFile(index: Int, positionMs: Long = 0) = controller?.let {
-        it.seekTo(index, positionMs)
-        it.play()
+    override fun playFile(index: Int, positionMs: Long) {
+        controller?.let {
+            it.seekTo(index, positionMs)
+            it.play()
+        }
     }
 
     /** Saved with the position, so the book resumes at this speed. */
-    fun setSpeed(speed: Float) = controller?.setPlaybackSpeed(PlayerSpeed.snap(speed))
+    override fun setSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(PlayerSpeed.snap(speed))
+    }
 
     // ------------------------------------------------------------------ shuffle / music mode
 
@@ -233,7 +212,7 @@ class BookPlayer(private val app: MediaViewerApp) {
      * Shuffle on: music mode, the queue reordered in place around the file playing (no reload, no
      * gap), a new seed. Off: book mode, back to the folder's playlist / name order. Saved per folder.
      */
-    fun setShuffle(on: Boolean) {
+    override fun setShuffle(on: Boolean) {
         val c = controller ?: return
         val folder = _state.value?.folder ?: return
         val current = c.currentMediaItem?.mediaId ?: return
@@ -277,7 +256,7 @@ class BookPlayer(private val app: MediaViewerApp) {
     // ------------------------------------------------------------------ sleep timer
 
     /** Pauses in [minutes]; replaces a timer already set. */
-    fun sleepIn(minutes: Int) {
+    override fun sleepIn(minutes: Int) {
         cancelSleep()
         sleepMode = SleepMode.TIME
         sleepAt = System.currentTimeMillis() + minutes.coerceIn(1, SleepTimer.MAX_MINUTES) * 60_000L
@@ -285,7 +264,7 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** Pauses when the file playing ends. */
-    fun sleepAtEndOfFile() {
+    override fun sleepAtEndOfFile() {
         cancelSleep()
         sleepMode = SleepMode.END_OF_FILE
         sleepPath = controller?.currentMediaItem?.mediaId
@@ -293,7 +272,7 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** Pauses when the chapter playing ends (the file's end when it has no chapters). */
-    fun sleepAtEndOfChapter() {
+    override fun sleepAtEndOfChapter() {
         cancelSleep()
         sleepMode = SleepMode.END_OF_CHAPTER
         sleepPath = controller?.currentMediaItem?.mediaId
@@ -301,7 +280,7 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** While fading: 5 more minutes (a shake, or a tap on the timer). */
-    fun extendSleep() {
+    override fun extendSleep() {
         if (sleepMode == SleepMode.OFF) return
         sleepMode = SleepMode.TIME
         sleepAt = maxOf(sleepAt, System.currentTimeMillis()) + SleepTimer.EXTEND_MS
@@ -310,7 +289,7 @@ class BookPlayer(private val app: MediaViewerApp) {
         refresh()
     }
 
-    fun cancelSleep() {
+    override fun cancelSleep() {
         sleepJob?.cancel()
         sleepJob = null
         if (sleepFading) controller?.volume = 1f
@@ -397,13 +376,13 @@ class BookPlayer(private val app: MediaViewerApp) {
     // ------------------------------------------------------------------ history for the queue list
 
     /** Saved positions of the files in [folder]: ✓ heard, ◐ partly heard (todo §4.1). */
-    suspend fun fileHistory(folder: String): Map<String, FileHistory> = withContext(Dispatchers.IO) { app.history.files(folder) }
+    override suspend fun fileHistory(folder: String): Map<String, FileHistory> = withContext(Dispatchers.IO) { app.history.files(folder) }
 
     /** Marks one file heard or not heard. */
-    suspend fun setFileFinished(path: String, finished: Boolean) = withContext(Dispatchers.IO) { app.history.setFileFinished(path, finished) }
+    override suspend fun setFileFinished(path: String, finished: Boolean) = withContext(Dispatchers.IO) { app.history.setFileFinished(path, finished) }
 
     /** ⋮ *Start over*: the book's history forgotten, playing from its first file. */
-    fun startOver() {
+    override fun startOver() {
         val folder = _state.value?.folder ?: return
         app.appScope.launch {
             withContext(Dispatchers.IO) { app.history.reset(folder) }
@@ -415,14 +394,14 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** ⋮ *Mark as finished*: the book ends here; the next Play starts it over. */
-    fun markFinished() {
+    override fun markFinished() {
         val folder = _state.value?.folder ?: return
         stop()
         app.appScope.launch(Dispatchers.IO) { app.history.markBookFinished(folder, true) }
     }
 
     /** Stops playback and hides the mini player; the position is saved by the service. */
-    fun stop() {
+    override fun stop() {
         controller?.let {
             it.pause()
             it.stop()
@@ -438,7 +417,7 @@ class BookPlayer(private val app: MediaViewerApp) {
     }
 
     /** Position for the mini player's progress line; polled by the UI while it is visible. */
-    fun refresh() {
+    override fun refresh() {
         val c = controller ?: return
         val item = c.currentMediaItem
         if (item == null || c.mediaItemCount == 0) {
