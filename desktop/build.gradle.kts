@@ -25,8 +25,10 @@ compose.desktop {
             packageName = "media-viewer"
             packageVersion = "0.1.0"
             description = "Media Viewer"
+            vendor = "Artur Dudnik"
             linux {
                 menuGroup = "AudioVideo"
+                debMaintainer = "adudnik@gmail.com"
             }
         }
     }
