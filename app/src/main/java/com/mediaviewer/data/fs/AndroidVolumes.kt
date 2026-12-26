@@ -7,19 +7,9 @@ import android.os.StatFs
 import android.os.storage.StorageManager
 import java.io.File
 
-data class Volume(
-    val path: String,
-    val label: String,
-    val removable: Boolean,
-    val freeBytes: Long,
-    val totalBytes: Long,
-    /** A storage of an MTP / PTP device (todo §9); [path] is an `mtp://` path. */
-    val device: Boolean = false,
-)
-
 /** Storage roots shown on the root screen (README §4 "Root"): internal, SD cards, USB drives. */
-object Volumes {
-    fun list(context: Context): List<Volume> {
+class AndroidVolumes(private val context: Context) : VolumeSource {
+    override fun list(): List<Volume> {
         val sm = context.getSystemService(StorageManager::class.java)
         val result = LinkedHashMap<String, Volume>()
         if (Build.VERSION.SDK_INT >= 30) {
@@ -51,8 +41,4 @@ object Volumes {
         }
         return Volume(dir.path, label, removable, free, total)
     }
-
-    /** The volume root containing [path], or null if it is on none of them. */
-    fun rootOf(path: String, volumes: List<Volume>): Volume? =
-        volumes.filter { path == it.path || path.startsWith(it.path + "/") }.maxByOrNull { it.path.length }
 }

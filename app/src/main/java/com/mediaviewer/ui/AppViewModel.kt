@@ -30,7 +30,7 @@ import com.mediaviewer.data.history.FolderHistory
 import com.mediaviewer.data.history.LECTURE_AUTO
 import com.mediaviewer.data.history.LECTURE_NO
 import com.mediaviewer.data.history.LECTURE_YES
-import com.mediaviewer.data.mtp.MtpDevices
+import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.settings.RecentFolder
 import com.mediaviewer.data.settings.RestoreMode
@@ -125,7 +125,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
 
     /** Recent files, grouped by who made them (todo §12). */
     val recentFiles = mv.recentFiles
-    val devices: StateFlow<List<MtpDevices.Device>> = mtp.devices
+    val devices: StateFlow<List<MtpDeviceAccess.Device>> = mtp.devices
 
     /** The folder view's selection from before the process was killed, for the folder it was made in to take once. */
     private var restoredSelection: Pair<String, List<String>>? =
@@ -223,7 +223,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         viewModelScope.launch {
             // An unplugged device (todo §9.7): leave its folders, like a removed SD card.
             devices.collect { list ->
-                val ready = list.filter { it.state == MtpDevices.State.READY }.mapNotNullTo(HashSet()) { it.key }
+                val ready = list.filter { it.state == MtpDeviceAccess.State.READY }.mapNotNullTo(HashSet()) { it.key }
                 fun gone(path: String?) = MtpPaths.deviceOf(path)?.let { it !in ready } == true
                 // A device folder, or a slideshow over one (todo §11.4), closes.
                 val l = _listing.value
@@ -535,7 +535,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
 
     fun refreshVolumes() {
         viewModelScope.launch {
-            _volumes.value = withContext(Dispatchers.IO) { Volumes.list(getApplication()) }
+            _volumes.value = withContext(Dispatchers.IO) { mv.volumes.list() }
         }
     }
 
@@ -561,7 +561,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                     recent -> { p, _ -> recentFiles.scan(p) }
                     else -> com.mediaviewer.data.fs.FolderScanner::scan
                 },
-                watch = !remote && !recent,
+                watcher = if (!remote && !recent) mv.folderWatcher else null,
                 live = when {
                     remote -> mtp.watch(path, settings.value.showHidden)
                     recent -> recentFiles.watch(path)
@@ -637,7 +637,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     }
 
     /** The newest recent files, for the home screen; null while turned off. Reads MediaStore. */
-    suspend fun loadRecentFiles(): com.mediaviewer.data.fs.RecentFiles.Result? {
+    suspend fun loadRecentFiles(): com.mediaviewer.data.fs.RecentFilesSource.Result? {
         if (!settings.value.recentFiles || !hasStoragePermission()) return null
         return try {
             withContext(Dispatchers.IO) { recentFiles.load() }
@@ -1279,7 +1279,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
             refreshVolumes()
             var p: File? = File(path).parentFile
             while (p != null && abandonable(500) { p!!.isDirectory } != true) p = p.parentFile
-            val vols = withContext(Dispatchers.IO) { Volumes.list(getApplication()) }
+            val vols = withContext(Dispatchers.IO) { mv.volumes.list() }
             if (p == null || Volumes.rootOf(p.path, vols) == null) goRoot() else openFolder(p.path, showBusy = false)
         }
     }
@@ -1357,12 +1357,12 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         viewModelScope.launch {
             _ready.first { it }
             val d = withTimeoutOrNull(DEVICE_OPEN_WAIT_MS) {
-                devices.first { list -> list.any { it.id == id && (it.state == MtpDevices.State.READY || it.state == MtpDevices.State.FAILED) } }
+                devices.first { list -> list.any { it.id == id && (it.state == MtpDeviceAccess.State.READY || it.state == MtpDeviceAccess.State.FAILED) } }
             }?.firstOrNull { it.id == id }
             val s = _screen.value
             if (s !is Screen.Root && s !is Screen.Folder) return@launch
             val storage = d?.storages?.singleOrNull()
-            if (d?.state == MtpDevices.State.READY && storage != null) openFolder(storage.path) else goRoot()
+            if (d?.state == MtpDeviceAccess.State.READY && storage != null) openFolder(storage.path) else goRoot()
         }
     }
 

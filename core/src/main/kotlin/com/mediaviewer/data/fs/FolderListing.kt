@@ -1,7 +1,5 @@
 package com.mediaviewer.data.fs
 
-import android.os.Build
-import android.os.FileObserver
 import com.mediaviewer.platform.Log
 import com.mediaviewer.domain.SlideOrder
 import com.mediaviewer.domain.model.FileEntry
@@ -29,7 +27,8 @@ class FolderListing(
     private val showHidden: Boolean,
     /** Folders on MTP devices (todo §9) are listed by the device connection and not watched. */
     private val scanner: (String, Boolean) -> Flow<FolderScanner.Event> = FolderScanner::scan,
-    private val watch: Boolean = true,
+    /** Null: not watched. */
+    private val watcher: FolderWatcher? = null,
     /** Live updates from elsewhere than a folder watcher: device events (todo §9.8 item 3). */
     private val live: Flow<Change>? = null,
     private val onFailed: (path: String, reason: String) -> Unit,
@@ -66,7 +65,7 @@ class FolderListing(
 
     private var job: Job? = null
     private var liveJob: Job? = null
-    private var observer: FileObserver? = null
+    private var observer: FolderWatcher.Watch? = null
 
     fun start() {
         if (job?.isActive == true) return
@@ -86,7 +85,7 @@ class FolderListing(
             _started.value = true
             if (_status.value == Status.LOADING) _status.value = Status.DONE
         }
-        if (watch) startWatching()
+        if (watcher != null) startWatching(watcher)
         if (live != null && liveJob == null) {
             liveJob = scope.launch(Dispatchers.Default) {
                 live.collect { ch ->
@@ -115,7 +114,7 @@ class FolderListing(
         job?.cancel()
         liveJob?.cancel()
         liveJob = null
-        observer?.stopWatching()
+        observer?.stop()
         observer = null
     }
 
@@ -156,49 +155,33 @@ class FolderListing(
         _entries.value = ArrayList(sorted)
     }
 
-    @Suppress("DEPRECATION")
-    private fun startWatching() {
+    private fun startWatching(w: FolderWatcher) {
         if (observer != null) return
-        val mask = FileObserver.CREATE or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or
-            FileObserver.DELETE or FileObserver.MOVED_FROM or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
-        val dir = File(path)
-        val obs = if (Build.VERSION.SDK_INT >= 29) {
-            object : FileObserver(dir, mask) {
-                override fun onEvent(event: Int, name: String?) = handle(event, name)
-            }
-        } else {
-            object : FileObserver(path, mask) {
-                override fun onEvent(event: Int, name: String?) = handle(event, name)
-            }
-        }
-        observer = obs
-        try {
-            obs.startWatching()
-        } catch (e: Exception) {
-            Log.w(TAG, "Can't watch $path", e)
-        }
+        observer = w.watch(path, ::handle)
     }
 
-    private fun handle(event: Int, name: String?) {
-        val ev = event and FileObserver.ALL_EVENTS
-        if (ev and (FileObserver.DELETE_SELF or FileObserver.MOVE_SELF) != 0) {
-            onFailed(path, "removed")
-            return
+    private fun handle(event: FolderWatcher.Event) {
+        val child = when (event) {
+            FolderWatcher.Event.Gone -> {
+                onFailed(path, "removed")
+                return
+            }
+            is FolderWatcher.Event.Removed -> File(path, event.name)
+            is FolderWatcher.Event.Added -> File(path, event.name)
         }
-        if (name == null) return
-        val child = File(path, name)
         scope.launch(Dispatchers.IO) {
-            when {
-                ev and (FileObserver.DELETE or FileObserver.MOVED_FROM) != 0 -> remove(child.path)
-                ev and (FileObserver.CREATE or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE) != 0 -> {
+            when (event) {
+                is FolderWatcher.Event.Removed -> remove(child.path)
+                is FolderWatcher.Event.Added -> {
                     val e = FolderScanner.entryFor(child, showHidden) ?: return@launch
-                    if (ev and (FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO) != 0) {
+                    if (event.replaces) {
                         // A finished write may change the type (".crdownload" renamed) or size; a
                         // file renamed over an existing one (a safe save) replaces its entry.
                         remove(child.path)
                     }
                     add(e)
                 }
+                FolderWatcher.Event.Gone -> {}
             }
         }
     }
