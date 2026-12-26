@@ -127,7 +127,6 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.contentDescription
@@ -143,6 +142,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.tags.FileInfo
 import com.mediaviewer.data.tags.TrackExtras
@@ -163,7 +163,6 @@ import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.common.TipIconButton
 import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.middleEllipsis
-import com.mediaviewer.ui.common.shareFiles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -322,7 +321,7 @@ private fun playerKey(ev: androidx.compose.ui.input.key.KeyEvent, now: NowPlayin
 private fun PlayerTopBar(now: NowPlaying, player: BookPlayer, onBack: () -> Unit, onOpenFolder: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
-    val context = LocalContext.current
+    val apps = LocalOtherApps.current
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         TipIconButton("Back (Esc)", onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
         Text(
@@ -348,7 +347,7 @@ private fun PlayerTopBar(now: NowPlaying, player: BookPlayer, onBack: () -> Unit
                     onClick = {
                         menu = false
                         val f = File(now.path)
-                        shareFiles(context, listOf(FileEntry(f.path, f.name, MediaType.OTHER, 0, 0, OtherKind.AUDIO)))
+                        apps.share(listOf(FileEntry(f.path, f.name, MediaType.OTHER, 0, 0, OtherKind.AUDIO)))
                     },
                 )
                 DropdownMenuItem(text = { Text("Start over") }, onClick = { menu = false; player.startOver() })

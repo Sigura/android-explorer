@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.Printing
 import android.app.Activity
 import android.app.UiModeManager
@@ -222,7 +223,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val grid = rememberLazyGridState()
-    val browser = remember { BrowserState(vm, ctx, grid) }
+    val apps = LocalOtherApps.current
+    val browser = remember { BrowserState(vm, apps, grid) }
     val miniHeight = LocalMiniPlayerHeight.current
     // Play button (todo §3.7): book playback for audio, mixed and lecture folders, else the slideshow.
     // Classified on IO once the listing is complete, and again when the folder changes.
