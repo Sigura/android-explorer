@@ -12,14 +12,20 @@ import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
 import com.mediaviewer.data.CrashHandler
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.fs.AndroidFolderWatcher
+import com.mediaviewer.data.fs.AndroidVolumes
+import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.MediaScan
 import com.mediaviewer.data.fs.RecentFiles
+import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Trash
+import com.mediaviewer.data.fs.VolumeSource
 import com.mediaviewer.data.history.BookFolder
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.history.HistoryStore
 import com.mediaviewer.data.meta.MetaStorage
 import com.mediaviewer.data.meta.MetaStore
+import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.mtp.MtpDevices
 import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.data.settings.SettingsStore
@@ -54,10 +60,10 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
     }
 
     /** Cameras and phones over USB (todo §9). */
-    val mtp by lazy { MtpDevices(this, appScope, settings) }
+    val mtp: MtpDeviceAccess by lazy { MtpDevices(this, appScope, settings) }
 
     /** Recent files on the home screen (todo §12). */
-    val recentFiles by lazy { RecentFiles(this) { settings.settings.value } }
+    val recentFiles: RecentFilesSource by lazy { RecentFiles(this) { settings.settings.value } }
 
     /** Listening history (todo §3.4): user data, unlike [meta]. */
     val history: HistoryStorage by lazy { HistoryStore(this) }
@@ -72,6 +78,9 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
 
     /** Purges leftovers from disk on creation: first touch it off the main thread. */
     val trash by lazy { Trash(filesDir) }
+
+    val volumes: VolumeSource by lazy { AndroidVolumes(this) }
+    val folderWatcher: FolderWatcher = AndroidFolderWatcher
 
     /** Whether this app's main process last ended in a native crash; null below Android 11, which can't say. */
     private fun lastExitNativeCrash(): Boolean? {

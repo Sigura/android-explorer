@@ -17,6 +17,8 @@ import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.mtp.MtpDeviceAccess.Device
+import com.mediaviewer.data.mtp.MtpDeviceAccess.State
 import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
@@ -46,24 +48,10 @@ import java.util.concurrent.ConcurrentHashMap
  * into a mirror in the app's cache to be shown, since the slideshow, players and decoders all
  * read local files.
  */
-class MtpDevices(private val context: Context, private val scope: CoroutineScope, private val settings: SettingsStorage) {
-    enum class State { NO_ACCESS, OPENING, READY, FAILED }
-
-    data class Device(
-        /** The USB device id: this connection only. */
-        val id: Int,
-        val name: String,
-        val state: State,
-        val storages: List<Volume> = emptyList(),
-        /** Why the device can't be browsed, or a hint ("Unlock the phone…"). */
-        val message: String? = null,
-        /** Its key in paths (`MtpPaths.deviceKey`), known once it is open. */
-        val key: String? = null,
-    )
-
+class MtpDevices(private val context: Context, private val scope: CoroutineScope, private val settings: SettingsStorage) : MtpDeviceAccess {
     private val usb: UsbManager? = context.getSystemService(UsbManager::class.java)
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
-    val devices: StateFlow<List<Device>> = _devices.asStateFlow()
+    override val devices: StateFlow<List<Device>> = _devices.asStateFlow()
 
     private val connections = ConcurrentHashMap<Int, MtpConnection>()
     /** USB device id → its key in paths (todo §11.4). */
@@ -78,7 +66,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
      * The app is on screen (todo §11.4): only then does a remembered device ask for access by
      * itself when it is plugged in; otherwise the prompt would cover another app.
      */
-    @Volatile var foreground = false
+    @Volatile override var foreground = false
         set(value) {
             val came = value && !field
             field = value
@@ -86,7 +74,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
         }
 
     /** Local copies of device files: `cache/mtp/<device>/<storage>/<folders>/<name>`. */
-    val mirror = MtpMirror(File(context.cacheDir, "mtp"), ::connection)
+    override val mirror = MtpMirror(File(context.cacheDir, "mtp"), ::connection)
 
     private val transfers = MtpTransfer(::connection, File(context.cacheDir, "mtp-transfer"))
 
@@ -108,7 +96,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
     }
 
     /** Registers for plug events and lists what is connected. Copies left from the last run are removed. */
-    fun start() {
+    override fun start() {
         if (started || usb == null) return
         started = true
         val filter = IntentFilter().apply {
@@ -125,7 +113,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
     }
 
     /** Re-reads the connected devices; ones that were already opened keep their state. */
-    fun refresh() {
+    override fun refresh() {
         val m = usb ?: return
         scope.launch(Dispatchers.IO) {
             val found = try {
@@ -160,7 +148,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
     }
 
     /** Tapping a device: the system permission prompt, or a new attempt after a failure. */
-    fun requestAccess(id: Int) {
+    override fun requestAccess(id: Int) {
         val m = usb ?: return
         scope.launch(Dispatchers.IO) {
             val dev = m.deviceList.values.firstOrNull { it.deviceId == id } ?: return@launch refresh()
@@ -225,13 +213,13 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
     }
 
     /** The name of the device [path] is on, connected or remembered; null for other paths. */
-    fun nameOf(path: String): String? {
+    override fun nameOf(path: String): String? {
         val key = MtpPaths.deviceOf(path) ?: return null
         return _devices.value.firstOrNull { it.key == key }?.name ?: settings.settings.value.knownDevices[key]
     }
 
     /** The device [path] is on is connected and open. */
-    fun isReady(path: String): Boolean {
+    override fun isReady(path: String): Boolean {
         val key = MtpPaths.deviceOf(path) ?: return false
         return _devices.value.any { it.key == key && it.state == State.READY }
     }
@@ -240,7 +228,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
      * A tap on a folder of a device that isn't open (todo §11.4): plugged in without access → the
      * permission prompt; else false (it isn't plugged in).
      */
-    fun requestAccessFor(path: String): Boolean {
+    override fun requestAccessFor(path: String): Boolean {
         val model = MtpPaths.deviceOf(path)?.let(MtpPaths::modelOf) ?: return false
         val m = usb ?: return false
         val dev = m.deviceList.values.firstOrNull { isMtp(it) && MtpPaths.modelPrefix(it.vendorId, it.productId) == model } ?: return false
@@ -285,7 +273,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
     }
 
     /** The open connection of the device [path] is on, found by its key. */
-    fun connection(path: String): MtpConnection? {
+    override fun connection(path: String): MtpConnection? {
         val key = MtpPaths.deviceOf(path) ?: return null
         val id = keys.entries.firstOrNull { it.value == key }?.key ?: return null
         return connections[id]
@@ -297,9 +285,9 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
         return _devices.value.firstNotNullOfOrNull { d -> d.storages.firstOrNull { it.path == root } }
     }
 
-    fun isConnected(path: String): Boolean = connection(path)?.let { !it.hung } == true
+    override fun isConnected(path: String): Boolean = connection(path)?.let { !it.hung } == true
 
-    fun scan(dir: String, showHidden: Boolean): Flow<FolderScanner.Event> {
+    override fun scan(dir: String, showHidden: Boolean): Flow<FolderScanner.Event> {
         val c = connection(dir) ?: return kotlinx.coroutines.flow.flowOf(FolderScanner.Event.Failed("removed"))
         return c.scan(dir, showHidden).flowOn(Dispatchers.IO)
     }
@@ -308,7 +296,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
      * Live updates of the open device folder [dir] (todo §9.8 item 3), from the device's events.
      * Hidden files are left out unless [showHidden].
      */
-    fun watch(dir: String, showHidden: Boolean): Flow<FolderListing.Change> {
+    override fun watch(dir: String, showHidden: Boolean): Flow<FolderListing.Change> {
         val c = connection(dir) ?: return emptyFlow()
         return c.changes.mapNotNull { ch ->
             when (ch) {
@@ -328,7 +316,7 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
      * (todo §9.8 item 8: some cameras for RAW + JPEG pairs, many players), the file itself,
      * downloaded into the mirror.
      */
-    suspend fun thumbnail(entry: FileEntry): ByteArray? {
+    override suspend fun thumbnail(entry: FileEntry): ByteArray? {
         val c = connection(entry.path) ?: return null
         c.thumbnail(entry.path)?.let { return it }
         if (c.hasThumbnail(entry.path) != false || !downloadsForThumbnail(entry)) return null
@@ -336,38 +324,38 @@ class MtpDevices(private val context: Context, private val scope: CoroutineScope
     }
 
     /** Folder collage candidates on a device (todo §9.8 item 5) and the folder's item count. */
-    suspend fun folderPreview(dir: String): Pair<List<FileEntry>, Int> = connection(dir)?.folderPreview(dir) ?: (emptyList<FileEntry>() to 0)
+    override suspend fun folderPreview(dir: String): Pair<List<FileEntry>, Int> = connection(dir)?.folderPreview(dir) ?: (emptyList<FileEntry>() to 0)
 
     /** Whether a device file can play straight from the device (todo §11.4) instead of from a copy. */
-    fun streams(path: String): Boolean = connection(path)?.streams(path) == true
+    override fun streams(path: String): Boolean = connection(path)?.streams(path) == true
 
     /** Everything in a device folder, hidden files too, for *Search files*. */
-    suspend fun list(dir: String): List<FileEntry> = connection(dir)?.list(dir, showHidden = true) ?: throw DeviceGone()
+    override suspend fun list(dir: String): List<FileEntry> = connection(dir)?.list(dir, showHidden = true) ?: throw DeviceGone()
 
     /** Subfolders of a device folder, for the folder picker. */
-    suspend fun subfolders(dir: String): List<FileEntry> = connection(dir)?.list(dir, showHidden = false)?.filter { it.isFolder } ?: throw DeviceGone()
+    override suspend fun subfolders(dir: String): List<FileEntry> = connection(dir)?.list(dir, showHidden = false)?.filter { it.isFolder } ?: throw DeviceGone()
 
     /** *New folder* on a device (todo §9.8 item 2); returns its path. */
-    suspend fun mkdir(dir: String, name: String): String = (connection(dir) ?: throw DeviceGone()).mkdir(dir, name)
+    override suspend fun mkdir(dir: String, name: String): String = (connection(dir) ?: throw DeviceGone()).mkdir(dir, name)
 
     /** Deletes a device file or folder for good (todo §9.8 item 1), and its copy in the mirror. */
-    suspend fun delete(path: String) {
+    override suspend fun delete(path: String) {
         (connection(path) ?: throw DeviceGone()).delete(path)
         mirror.forget(path)
     }
 
     // ---------------------------------------------------------------- local mirror
 
-    fun isMirror(path: String): Boolean = mirror.isMirror(path)
+    override fun isMirror(path: String): Boolean = mirror.isMirror(path)
 
     /** The device path of a mirrored file or folder. */
-    fun remoteOf(localPath: String): String? = mirror.remoteOf(localPath)
+    override fun remoteOf(localPath: String): String? = mirror.remoteOf(localPath)
 
     /**
      * *Copy to…* / *Move to…* with a device on either side (todo §9.5, §9.8 item 2): files and
      * whole folders, `(1)` names for clashes, progress per file and Stop.
      */
-    suspend fun transfer(
+    override suspend fun transfer(
         entries: List<FileEntry>,
         destDir: String,
         move: Boolean,
