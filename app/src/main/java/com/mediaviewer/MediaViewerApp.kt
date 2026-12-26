@@ -42,6 +42,7 @@ import com.mediaviewer.platform.AndroidClock
 import com.mediaviewer.platform.AndroidLog
 import com.mediaviewer.platform.Log
 import com.mediaviewer.platform.SystemClock
+import com.mediaviewer.playback.BookPlayback
 import com.mediaviewer.playback.BookPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
 
     /** Listening history (todo §3.4): user data, unlike [meta]. */
     val history: HistoryStorage by lazy { HistoryStore(this) }
-    val bookPlayer by lazy { BookPlayer(this) }
+    val bookPlayer: BookPlayback<Bitmap> by lazy { BookPlayer(this) }
 
     /** Charset for playlists and text without a declared encoding (setting, else by device language). */
     fun legacyCharset(): java.nio.charset.Charset = try {
