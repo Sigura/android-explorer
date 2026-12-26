@@ -1,7 +1,5 @@
 package com.mediaviewer.domain.model
 
-import androidx.compose.runtime.Immutable
-
 enum class MediaType { FOLDER, IMAGE, ANIMATED, VIDEO, PARTIAL, OTHER }
 
 /** Sub-kind for [MediaType.OTHER], picks the tile icon (README §3). */
@@ -26,7 +24,6 @@ enum class OtherKind {
     val hasTextPreview: Boolean get() = this == TEXT || this == CODE
 }
 
-@Immutable
 data class FileEntry(
     val path: String,
     val name: String,
