@@ -15,10 +15,9 @@ import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
-import android.os.SystemClock
-import android.util.Log
+import com.mediaviewer.platform.SystemClock
+import com.mediaviewer.platform.Log
 import android.util.LruCache
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -29,8 +28,11 @@ import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.meta.MediaMeta
-import com.mediaviewer.data.meta.MetaStore
+import com.mediaviewer.data.meta.MetaStorage
 import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.data.thumbs.ThumbnailSource.Companion.DECODE_MS
+import com.mediaviewer.data.thumbs.ThumbnailSource.Companion.mayAnimate
+import com.mediaviewer.data.thumbs.ThumbnailSource.DecodeFailed
 import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.tags.FileSource
 import com.mediaviewer.domain.Companions
@@ -72,51 +74,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-@Immutable
-class Still(val image: ImageBitmap, val srcWidth: Int, val srcHeight: Int)
-
-sealed interface Thumb {
-    class Image(val still: Still) : Thumb
-
-    /** 5 frames at 10/30/50/70/90 % (README §4.3). [complete] is false while only the first frame is known. */
-    class Strip(
-        val frames: List<ImageBitmap>,
-        val srcWidth: Int,
-        val srcHeight: Int,
-        val durationMs: Long?,
-        /** An animated image (GIF, animated WebP): the tile shows [badge] instead of a duration. */
-        val gif: Boolean,
-        val complete: Boolean,
-        val badge: String = "GIF",
-    ) : Thumb
-
-    /**
-     * First lines of a text file (README §3.10): glyph coverage only (`ALPHA_8`), tinted by the tile.
-     * [textPx] is the font size it was drawn with; a new system font size draws it again.
-     */
-    class Text(val image: ImageBitmap, val textPx: Float, val mono: Typeface?) : Thumb
-
-    /**
-     * The picture of a document, book, audio file or app (todo §1.0) and a [badge] (pages,
-     * duration, the app's name, the format). [fit]: show it whole (book covers, icons); otherwise
-     * it fills the tile from the top (a PDF page, album art).
-     */
-    class Cover(val still: Still, val badge: String?, val fit: Boolean) : Thumb
-
-    /**
-     * Folder collage (README §4.1): candidates chosen cheap-first, shown 4 at a time. [audioCount]:
-     * audio files directly inside (counted during the same scan), for the tile's ▶ button (todo §3.2).
-     */
-    class Folder(
-        val candidates: List<FileEntry>,
-        val itemCount: Int,
-        val groups: ConcurrentHashMap<Int, List<Still>>,
-        val audioCount: Int = 0,
-    ) : Thumb {
-        val groupCount: Int get() = (candidates.size + 3) / 4
-    }
-}
-
 class DecodeTimeout : Exception("decode timed out")
 
 /** The file a [Thumbnails.load] decodes and how much longer its watchdogs allow after earlier timeouts. */
@@ -134,11 +91,11 @@ private class DecodeAttempt(val path: String, val scale: Int) : AbstractCoroutin
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Thumbnails(
-    private val meta: MetaStore,
+    private val meta: MetaStorage,
     private val errors: ErrorReporter,
-) {
+) : ThumbnailSource<ImageBitmap, Typeface> {
     /** A thumbnail, the tile width it was decoded for, and the file's size and mtime then. */
-    private class Cached(val thumb: Thumb, val width: Int, val size: Long, val mtime: Long)
+    private class Cached(val thumb: Thumb<ImageBitmap>, val width: Int, val size: Long, val mtime: Long)
 
     private val cache = LruCache<String, Cached>(MIN_CACHE)
     private val failed = ConcurrentHashMap<String, Boolean>() // path -> timed out
@@ -152,17 +109,17 @@ class Thumbnails(
     /** Abandoned decodes keep running here after a timeout; their result is dropped. */
     private val abandonScope = CoroutineScope(SupervisorJob() + decodeDispatcher)
 
-    @Volatile var largeGifBytes: Long = 40L * 1024 * 1024
+    @Volatile override var largeGifBytes: Long = 40L * 1024 * 1024
 
     /** Text previews (README §3.10): font size and padding in px, set by the folder view. */
-    @Volatile var textPx: Float = 30f
-    @Volatile var textPadPx: Int = 18
+    @Volatile override var textPx: Float = 30f
+    @Volatile override var textPadPx: Int = 18
 
     /** Font of monospace text previews (todo §10.9); a new one draws them again. */
-    @Volatile var monoTypeface: Typeface = Typeface.MONOSPACE
+    @Volatile override var monoTypeface: Typeface = Typeface.MONOSPACE
 
     /** Text files without a detectable encoding (setting "Text files without encoding"). */
-    @Volatile var legacyCharset: Charset = Charsets.ISO_8859_1
+    @Volatile override var legacyCharset: Charset = Charsets.ISO_8859_1
 
     /** MediaStore's own video thumbnails (todo §10.10); set by the app. */
     @Volatile var contentResolver: ContentResolver? = null
@@ -183,21 +140,21 @@ class Thumbnails(
     private val notText: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Any cached thumbnail, also one decoded for a smaller tile; it is shown while a sharper one loads. */
-    fun cached(path: String): Thumb? = cache.get(path)?.thumb
+    override fun cached(path: String): Thumb<ImageBitmap>? = cache.get(path)?.thumb
 
     /**
      * A cached thumbnail sharp enough for a tile [width] px wide (README §3.4). After the window
      * or the thumbnail size grows, smaller ones are decoded again instead of being upscaled.
      */
-    fun cached(path: String, width: Int): Thumb? = cache.get(path)?.takeIf { it.width * UPSCALE_SLACK >= width }?.thumb
+    fun cached(path: String, width: Int): Thumb<ImageBitmap>? = cache.get(path)?.takeIf { it.width * UPSCALE_SLACK >= width }?.thumb
 
-    fun failure(path: String): Boolean? = failed[path]
+    override fun failure(path: String): Boolean? = failed[path]
 
     /**
      * A cached thumbnail that is good enough for this request: a first-frame strip only satisfies
      * [firstOnly], or a large GIF that the user hasn't asked to animate yet ([full]).
      */
-    fun usable(entry: FileEntry, width: Int, full: Boolean, firstOnly: Boolean): Thumb? {
+    override fun usable(entry: FileEntry, width: Int, full: Boolean, firstOnly: Boolean): Thumb<ImageBitmap>? {
         // A file changed in place by another app (same path): decode the new content. Not folders:
         // the home screen asks for their collages without a size or mtime.
         if (!entry.isFolder) cache.get(entry.path)?.takeIf { it.size != entry.size || it.mtime != entry.mtime }?.let { forget(entry.path) }
@@ -208,7 +165,7 @@ class Thumbnails(
     }
 
     /** Opening a file manually retries it (README §2.1). */
-    fun clearFailure(path: String) {
+    override fun clearFailure(path: String) {
         failed.remove(path)
     }
 
@@ -216,7 +173,7 @@ class Thumbnails(
      * Suspends until a timed-out [path] may be tried again: no thumbnail work has run for
      * [IDLE_RETRY_MS] and its previous decode has ended. The caller then calls [load] again.
      */
-    suspend fun awaitRetry(path: String) {
+    override suspend fun awaitRetry(path: String) {
         while (true) {
             active.first { it == 0 }
             delay(IDLE_RETRY_MS)
@@ -226,7 +183,7 @@ class Thumbnails(
     }
 
     /** A file saved in the editor (todo §6.4): its preview is drawn again from the new content. */
-    fun forget(path: String) {
+    override fun forget(path: String) {
         cache.remove(path)
         notText.remove(path)
         failed.remove(path)
@@ -234,19 +191,19 @@ class Thumbnails(
     }
 
     /** Grow the cache when more tiles than [MIN_CACHE] are on screen (README §2, rule 6). */
-    fun ensureCapacity(visibleTiles: Int) {
+    override fun ensureCapacity(visibleTiles: Int) {
         val want = max(MIN_CACHE, visibleTiles)
         if (want > cache.maxSize()) cache.resize(want)
     }
 
-    fun clearMemory() = cache.evictAll()
+    override fun clearMemory() = cache.evictAll()
 
     /**
      * Thumbnail for [entry], emitted progressively (first frame, then the full strip).
      * @param full for large GIFs: run the full frame pass (the user hovered or swiped the tile).
      * @param firstOnly GIFs and videos: stop after the first frame (the folder is still being listed).
      */
-    fun load(entry: FileEntry, width: Int, height: Int, full: Boolean = false, firstOnly: Boolean = false): Flow<Thumb> = flow {
+    override fun load(entry: FileEntry, width: Int, height: Int, full: Boolean, firstOnly: Boolean): Flow<Thumb<ImageBitmap>> = flow {
         usable(entry, width, full, firstOnly)?.let {
             emit(it)
             return@flow
@@ -288,15 +245,13 @@ class Thumbnails(
         }
     }.flowOn(DecodeAttempt(entry.path, 1 shl min(timeouts[entry.path] ?: 0, MAX_SCALE_SHIFT)))
 
-    class DecodeFailed(val timedOut: Boolean) : Exception()
-
     private fun fail(path: String, timedOut: Boolean, reason: String, e: Throwable?): Nothing {
         failed[path] = timedOut
         errors.readError(path, reason, e)
         throw DecodeFailed(timedOut)
     }
 
-    private fun cachePut(entry: FileEntry, width: Int, t: Thumb): Thumb {
+    private fun cachePut(entry: FileEntry, width: Int, t: Thumb<ImageBitmap>): Thumb<ImageBitmap> {
         cache.put(entry.path, Cached(t, width, entry.size, entry.mtime))
         return t
     }
@@ -338,7 +293,7 @@ class Thumbnails(
 
     // ---------------------------------------------------------------- static images
 
-    private suspend fun still(path: String, w: Int, h: Int): Still = watchdog(DECODE_MS) { decodeStill(path, w, h) }
+    private suspend fun still(path: String, w: Int, h: Int): Still<ImageBitmap> = watchdog(DECODE_MS) { decodeStill(path, w, h) }
 
     /** Scale that covers the tile, capped so panoramas don't decode huge. */
     private fun coverScale(srcW: Int, srcH: Int, w: Int, h: Int): Float {
@@ -347,7 +302,7 @@ class Thumbnails(
         return min(min(s, cap), 1f)
     }
 
-    private fun decodeStill(path: String, w: Int, h: Int): Still {
+    private fun decodeStill(path: String, w: Int, h: Int): Still<ImageBitmap> {
         if (Build.VERSION.SDK_INT >= 28) {
             var sw = 0
             var sh = 0
@@ -372,7 +327,7 @@ class Thumbnails(
     }
 
     /** A device thumbnail (JPEG, usually 160 px): the device call has its own watchdog, the decode this one. */
-    private suspend fun remoteStill(entry: FileEntry, w: Int, h: Int): Still? {
+    private suspend fun remoteStill(entry: FileEntry, w: Int, h: Int): Still<ImageBitmap>? {
         val bytes = remote?.invoke(entry) ?: return null
         return watchdog(DECODE_MS) {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -390,7 +345,7 @@ class Thumbnails(
     // ---------------------------------------------------------------- GIF
 
     /** GIF block scan, cached per path + size + mtime. */
-    suspend fun gifMeta(entry: FileEntry): MediaMeta {
+    override suspend fun gifMeta(entry: FileEntry): MediaMeta {
         meta.get(entry.path, entry.size, entry.mtime)?.let { return it }
         val info = watchdog(SCAN_MS * 4) { GifCodec.scan(File(entry.path)) }
         return MediaMeta(info.width, info.height, info.frameCount, info.durationMs).also {
@@ -398,7 +353,7 @@ class Thumbnails(
         }
     }
 
-    private suspend fun gif(entry: FileEntry, w: Int, h: Int, full: Boolean, firstOnly: Boolean, emit: suspend (Thumb) -> Unit) {
+    private suspend fun gif(entry: FileEntry, w: Int, h: Int, full: Boolean, firstOnly: Boolean, emit: suspend (Thumb<ImageBitmap>) -> Unit) {
         val file = File(entry.path)
         // A GIF that isn't a GIF (wrong extension): decode it as a still image.
         if (FileTypes.sniff(file).type != MediaType.ANIMATED) {
@@ -473,10 +428,10 @@ class Thumbnails(
      * Animated WebP and APNG as a strip, like a GIF: the first frame from the still decoder at
      * once, then 5 frames composited by [webpFrames] / [apngFrames]. A still one stays an image.
      */
-    private suspend fun animatedStill(entry: FileEntry, w: Int, h: Int, full: Boolean, firstOnly: Boolean, emit: suspend (Thumb) -> Unit) {
+    private suspend fun animatedStill(entry: FileEntry, w: Int, h: Int, full: Boolean, firstOnly: Boolean, emit: suspend (Thumb<ImageBitmap>) -> Unit) {
         val badge = if (isWebp(entry)) "WEBP" else "APNG"
         // First visit: the still (frame 1) goes up at once; the container scan comes after it.
-        var shown: Still? = null
+        var shown: Still<ImageBitmap>? = null
         if (meta.get(entry.path, entry.size, entry.mtime) == null) {
             shown = still(entry.path, w, h)
             emit(Thumb.Image(shown))
@@ -598,7 +553,7 @@ class Thumbnails(
     // ---------------------------------------------------------------- video
 
     /** Also an audio file's duration, for the player's book total (todo §4.3). */
-    suspend fun videoMeta(entry: FileEntry): MediaMeta {
+    override suspend fun videoMeta(entry: FileEntry): MediaMeta {
         meta.get(entry.path, entry.size, entry.mtime)?.let { return it }
         return watchdog(SCAN_MS) {
             val r = MediaMetadataRetriever()
@@ -626,7 +581,7 @@ class Thumbnails(
      * retriever is not thread-safe, and after a timeout the abandoned decode must still be the
      * only user of it. The first frame is handed over early so the tile shows it at once.
      */
-    private suspend fun video(entry: FileEntry, w: Int, h: Int, firstOnly: Boolean, emit: suspend (Thumb) -> Unit) {
+    private suspend fun video(entry: FileEntry, w: Int, h: Int, firstOnly: Boolean, emit: suspend (Thumb<ImageBitmap>) -> Unit) {
         // MediaStore's thumbnail first (usually made by the gallery already): on screen at once.
         mediaStoreFrame(entry, w, h)?.let { ms ->
             val known = meta.get(entry.path, entry.size, entry.mtime)
@@ -638,7 +593,7 @@ class Thumbnails(
             }
             emit(strip)
         }
-        val first = CompletableDeferred<Thumb.Strip>()
+        val first = CompletableDeferred<Thumb.Strip<ImageBitmap>>()
         val started = CompletableDeferred<Unit>()
         val job = abandonScope.async {
             started.complete(Unit)
@@ -676,7 +631,7 @@ class Thumbnails(
             started.await()
             val scale = timeoutScale()
             val early = withTimeout((SCAN_MS + DECODE_MS) * scale) {
-                select<Thumb.Strip> {
+                select<Thumb.Strip<ImageBitmap>> {
                     first.onAwait { it }
                     job.onAwait { it }
                 }
@@ -730,7 +685,7 @@ class Thumbnails(
      * MediaStore's thumbnail of a video (API 29+), or null: files in `.nomedia` folders, on
      * storage MediaStore doesn't index, not scanned yet, or any error. Its own short watchdog.
      */
-    private suspend fun mediaStoreFrame(entry: FileEntry, w: Int, h: Int): Still? {
+    private suspend fun mediaStoreFrame(entry: FileEntry, w: Int, h: Int): Still<ImageBitmap>? {
         if (Build.VERSION.SDK_INT < 29) return null
         val resolver = contentResolver ?: return null
         return try {
@@ -767,7 +722,7 @@ class Thumbnails(
     // ---------------------------------------------------------------- text (README §3.10)
 
     /** Text files, code and extensionless files that turn out to be text; null = keep the icon. */
-    private suspend fun text(entry: FileEntry, w: Int, h: Int): Thumb.Text? {
+    private suspend fun text(entry: FileEntry, w: Int, h: Int): Thumb.Text<ImageBitmap>? {
         if (!(entry.other.hasTextPreview || entry.other == OtherKind.UNKNOWN) || entry.path in notText) return null
         val px = textPx
         val pad = textPadPx
@@ -800,7 +755,7 @@ class Thumbnails(
     // ---------------------------------------------------------------- documents, books, audio, apps (todo §1.0)
 
     /** Other files: a cover or page for documents, books, audio and apps; the first lines of text; null = the icon. */
-    private suspend fun other(entry: FileEntry, w: Int, h: Int): Thumb? = when (entry.other) {
+    private suspend fun other(entry: FileEntry, w: Int, h: Int): Thumb<ImageBitmap>? = when (entry.other) {
         OtherKind.PDF -> pdf(entry.path, w, h)
         OtherKind.AUDIO -> audioCover(entry.path, w, h)
         OtherKind.BOOK, OtherKind.DOCUMENT -> docCover(entry, w, h)
@@ -810,7 +765,7 @@ class Thumbnails(
     }
 
     /** PDF: page 1 on white, filling the tile's width from the top; the page count as the badge. */
-    private suspend fun pdf(path: String, w: Int, h: Int): Thumb.Cover = watchdog(DECODE_MS) {
+    private suspend fun pdf(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap> = watchdog(DECODE_MS) {
         val p = PdfFile.firstPage(File(path), w, h)
         Thumb.Cover(Still(p.bitmap.asImageBitmap(), p.size.width, p.size.height), "${p.pageCount} p.", fit = false)
     }
@@ -819,7 +774,7 @@ class Thumbnails(
     private val folderCovers = LruCache<String, String>(64)
 
     /** Audio: the picture inside the file, else the folder's cover image; the duration as the badge. Null = the icon. */
-    private suspend fun audioCover(path: String, w: Int, h: Int): Thumb.Cover? = watchdog(DECODE_MS) {
+    private suspend fun audioCover(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? = watchdog(DECODE_MS) {
         val r = MediaMetadataRetriever()
         val (art, durationMs) = try {
             r.setDataSource(path)
@@ -839,7 +794,7 @@ class Thumbnails(
      * EPUB, CBZ, FB2, ODF and OOXML: the cover or the thumbnail the app saved inside; a DOCX
      * without one shows its text. The format as the badge.
      */
-    private suspend fun docCover(entry: FileEntry, w: Int, h: Int): Thumb? {
+    private suspend fun docCover(entry: FileEntry, w: Int, h: Int): Thumb<ImageBitmap>? {
         val name = entry.name.lowercase()
         val badge = if (name.endsWith(".fb2.zip")) "FB2" else FileTypes.extension(entry.name)?.uppercase()
         if (name.endsWith(".fb2")) {
@@ -871,7 +826,7 @@ class Thumbnails(
     }
 
     /** APK: the app's icon on the tile, its name as the badge. */
-    private suspend fun apk(path: String, w: Int, h: Int): Thumb.Cover? {
+    private suspend fun apk(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? {
         val pm = packageManager ?: return null
         return watchdog(DECODE_MS) {
             val info = pm.getPackageArchiveInfo(path, 0)?.applicationInfo ?: return@watchdog null
@@ -891,7 +846,7 @@ class Thumbnails(
      * SVG / SVGZ: the drawing scaled into the tile (AndroidSVG, todo §10.10). No external
      * resources are fetched (no file resolver is set); large files keep the icon.
      */
-    private suspend fun svg(entry: FileEntry, w: Int, h: Int): Thumb.Cover? = watchdog(DECODE_MS) {
+    private suspend fun svg(entry: FileEntry, w: Int, h: Int): Thumb.Cover<ImageBitmap>? = watchdog(DECODE_MS) {
         val f = File(entry.path)
         if (f.length() > MAX_SVG_BYTES) return@watchdog null
         val svg = f.inputStream().buffered().use { raw ->
@@ -912,7 +867,7 @@ class Thumbnails(
     }
 
     /** A picture from bytes (a cover inside a file), sampled down to about the tile. */
-    private fun decodeBytes(bytes: ByteArray, w: Int, h: Int): Still? {
+    private fun decodeBytes(bytes: ByteArray, w: Int, h: Int): Still<ImageBitmap>? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
         if (o.outWidth <= 0) return null
@@ -931,29 +886,29 @@ class Thumbnails(
     // ---------------------------------------------------------------- folders
 
     /** A device folder's collage from its files' device thumbnails; null (the icon) when none has one. */
-    private suspend fun remoteFolder(path: String, w: Int, h: Int): Thumb.Folder? = listedFolder(remoteFolder?.invoke(path), w, h)
+    private suspend fun remoteFolder(path: String, w: Int, h: Int): Thumb.Folder<ImageBitmap>? = listedFolder(remoteFolder?.invoke(path), w, h)
 
     /** A collage from [listed] candidates and count; null (the icon) when none has a preview. */
-    private suspend fun listedFolder(listed: Pair<List<FileEntry>, Int>?, w: Int, h: Int): Thumb.Folder? {
+    private suspend fun listedFolder(listed: Pair<List<FileEntry>, Int>?, w: Int, h: Int): Thumb.Folder<ImageBitmap>? {
         val (candidates, count) = listed ?: return null
         if (candidates.isEmpty()) return null
-        val t = Thumb.Folder(candidates, count, ConcurrentHashMap())
+        val t = Thumb.Folder<ImageBitmap>(candidates, count, ConcurrentHashMap())
         return t.takeIf { loadFolderGroup(it, 0, w, h).isNotEmpty() }
     }
 
-    private suspend fun folder(path: String, w: Int, h: Int): Thumb.Folder {
+    private suspend fun folder(path: String, w: Int, h: Int): Thumb.Folder<ImageBitmap> {
         val scan = watchdog(SCAN_MS) { folderCandidates(path) }
-        val t = Thumb.Folder(scan.candidates, scan.count, ConcurrentHashMap(), scan.audio)
+        val t = Thumb.Folder<ImageBitmap>(scan.candidates, scan.count, ConcurrentHashMap(), scan.audio)
         loadFolderGroup(t, 0, w, h)
         return t
     }
 
     /** Decodes the previews of one group of 4 (scrubbing moves through the groups). */
-    suspend fun loadFolderGroup(t: Thumb.Folder, group: Int, w: Int, h: Int): List<Still> {
+    override suspend fun loadFolderGroup(t: Thumb.Folder<ImageBitmap>, group: Int, w: Int, h: Int): List<Still<ImageBitmap>> {
         t.groups[group]?.let { return it }
         val pw = max(1, w / 2)
         val ph = max(1, h / 2)
-        val out = ArrayList<Still>()
+        val out = ArrayList<Still<ImageBitmap>>()
         for (c in t.candidates.drop(group * 4).take(4)) {
             if (failed.containsKey(c.path)) continue
             try {
@@ -969,7 +924,7 @@ class Thumbnails(
         return out
     }
 
-    private suspend fun previewStill(e: FileEntry, w: Int, h: Int): Still = if (MtpPaths.isMtp(e.path)) {
+    private suspend fun previewStill(e: FileEntry, w: Int, h: Int): Still<ImageBitmap> = if (MtpPaths.isMtp(e.path)) {
         remoteStill(e, w, h) ?: throw IllegalStateException("no device thumbnail")
     } else when (e.type) {
         MediaType.ANIMATED -> watchdog(DECODE_MS) {
@@ -992,7 +947,7 @@ class Thumbnails(
     }
 
     /** A document, book, audio file or text file as a collage picture; text as dark ink on a light page. */
-    private suspend fun otherStill(e: FileEntry, w: Int, h: Int): Still? = when (val t = other(e, w, h)) {
+    private suspend fun otherStill(e: FileEntry, w: Int, h: Int): Still<ImageBitmap>? = when (val t = other(e, w, h)) {
         is Thumb.Cover -> t.still
         is Thumb.Text -> watchdog(DECODE_MS) {
             val alpha = t.image.asAndroidBitmap()
@@ -1088,7 +1043,6 @@ class Thumbnails(
         const val MIN_CACHE = 100
         /** A thumbnail up to 25 % smaller than its tile is still sharp enough. */
         const val UPSCALE_SLACK = 1.25f
-        const val DECODE_MS = 5_000L
         const val SCAN_MS = 3_000L
         const val LARGE_GIF_MS = 60_000L
         const val MAX_CANDIDATES = 20
@@ -1102,8 +1056,6 @@ class Thumbnails(
         const val SLOW_FIRST_FRAME_MS = 800L
 
         /** WebP files may be animated: their tiles take the strip path, which shows a still WebP as an image (todo §10.2). */
-        /** WebP and PNG files may be animated (todo §10.2, §10.10): the tile takes the strip path and finds out. */
-        fun mayAnimate(entry: FileEntry) = entry.type == MediaType.IMAGE && FileTypes.extension(entry.name).let { it == "webp" || it == "png" || it == "apng" }
 
         private fun isWebp(entry: FileEntry) = entry.name.endsWith(".webp", ignoreCase = true)
     }

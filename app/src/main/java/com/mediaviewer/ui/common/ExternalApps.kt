@@ -8,12 +8,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.TransactionTooLargeException
-import android.util.Log
+import com.mediaviewer.platform.Log
 import android.webkit.MimeTypeMap
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.FileProvider
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.domain.OpenWith
 import com.mediaviewer.domain.model.FileEntry
+import com.mediaviewer.platform.OtherApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -129,3 +131,13 @@ object ExternalApps {
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: m
     }
 }
+
+/** [OtherApps] through intents started from [context] (an activity). */
+class AndroidOtherApps(private val context: Context) : OtherApps {
+    override suspend fun open(e: FileEntry, chooser: Boolean, positionMs: Long): Boolean = ExternalApps.open(context, e, chooser, positionMs)
+    override suspend fun openAll(entries: List<FileEntry>): Boolean = ExternalApps.openAll(context, entries)
+    override fun share(entries: List<FileEntry>) = shareFiles(context, entries)
+    override fun print(e: FileEntry, text: () -> String?) = Printing.print(context, e, text)
+}
+
+val LocalOtherApps = staticCompositionLocalOf<OtherApps> { error("no OtherApps") }

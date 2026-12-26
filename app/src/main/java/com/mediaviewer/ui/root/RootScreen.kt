@@ -57,14 +57,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import com.mediaviewer.data.fs.RecentFiles
+import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.history.FolderHistory
-import com.mediaviewer.data.mtp.MtpDevices
+import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.mtp.MtpPaths
+import androidx.compose.ui.graphics.ImageBitmap
 import com.mediaviewer.data.thumbs.Still
 import com.mediaviewer.data.thumbs.Thumb
-import com.mediaviewer.data.thumbs.Thumbnails
+import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.model.FileEntry
@@ -91,10 +92,10 @@ fun RootScreen(vm: AppViewModel) {
     // Read again when a book starts, stops or changes file, so the row follows what was heard.
     val books by produceState(emptyList<FolderHistory>(), now?.folder, now?.index, now?.playing) { value = vm.continueListening() }
     // Recent files (todo §12.1): read each time the home screen shows, when the settings for it change and a moment after MediaStore does.
-    val recentFiles by produceState<RecentFiles.Result?>(null, settings.recentFiles, settings.recentDays, settings.recentPerGroup, settings.recentRules, settings.showHidden) {
+    val recentFiles by produceState<RecentFilesSource.Result?>(null, settings.recentFiles, settings.recentDays, settings.recentPerGroup, settings.recentRules, settings.showHidden) {
         value = vm.loadRecentFiles() ?: return@produceState
         vm.recentFiles.changes().collect {
-            delay(RecentFiles.SETTLE_MS)
+            delay(RecentFilesSource.SETTLE_MS)
             value = vm.loadRecentFiles()
         }
     }
@@ -104,7 +105,7 @@ fun RootScreen(vm: AppViewModel) {
     }
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     // Recent folders and favourites on a camera or phone (todo §11.4): dimmed while it is unplugged.
-    val ready = devices.filter { it.state == MtpDevices.State.READY }.mapNotNullTo(HashSet()) { it.key }
+    val ready = devices.filter { it.state == MtpDeviceAccess.State.READY }.mapNotNullTo(HashSet()) { it.key }
     fun absent(path: String) = MtpPaths.deviceOf(path)?.let { it !in ready } == true
     fun where(path: String, parent: String): String =
         if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
@@ -126,7 +127,7 @@ fun RootScreen(vm: AppViewModel) {
         if (devices.isNotEmpty()) {
             item { SectionTitle("Devices") }
             for (d in devices) {
-                if (d.state == MtpDevices.State.READY && d.storages.isNotEmpty()) {
+                if (d.state == MtpDeviceAccess.State.READY && d.storages.isNotEmpty()) {
                     items(d.storages, key = { "d:" + it.path }) { v ->
                         val title = if (d.storages.size == 1) d.name else "${d.name} · ${v.label}"
                         RootRow(Icons.Rounded.PhotoCamera, title, v.label, onClick = { vm.openFolder(v.path) }) { SpaceBar(v) }
@@ -134,8 +135,8 @@ fun RootScreen(vm: AppViewModel) {
                 } else {
                     item(key = "d:${d.id}") {
                         val hint = when (d.state) {
-                            MtpDevices.State.NO_ACCESS -> "Tap to allow access"
-                            MtpDevices.State.OPENING -> "Connecting…"
+                            MtpDeviceAccess.State.NO_ACCESS -> "Tap to allow access"
+                            MtpDeviceAccess.State.OPENING -> "Connecting…"
                             else -> d.message ?: "Can't be opened — tap to try again"
                         }
                         RootRow(Icons.Rounded.PhotoCamera, d.name, hint, onClick = { vm.mtp.requestAccess(d.id) })
@@ -303,13 +304,13 @@ private fun BigFolderTile(path: String, name: String, subtitle: String, onClick:
     // The same cheap-first collage as folder tiles (README §4.1, §7.2).
     val thumbs = LocalThumbnails.current
     val sizePx = with(LocalDensity.current) { IntSize(152.dp.roundToPx(), 96.dp.roundToPx()) }
-    var stills by remember(path) { mutableStateOf<List<Still>>(emptyList()) }
+    var stills by remember(path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
     LaunchedEffect(path) {
         try {
             thumbs.load(FileEntry(path, name, MediaType.FOLDER, 0, 0), sizePx.width, sizePx.height).collect { t ->
                 if (t is Thumb.Folder) stills = t.groups[0] ?: thumbs.loadFolderGroup(t, 0, sizePx.width, sizePx.height)
             }
-        } catch (e: Thumbnails.DecodeFailed) {
+        } catch (e: ThumbnailSource.DecodeFailed) {
             // Unreadable folder: plain icon.
         }
     }

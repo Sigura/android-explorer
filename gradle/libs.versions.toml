@@ -2,6 +2,8 @@
 agp = "8.9.2"
 kotlin = "2.1.20"
 coroutines = "1.10.1"
+# Compose Multiplatform for the Linux desktop app (desktop/).
+compose-multiplatform = "1.8.2"
 compose-bom = "2025.04.01"
 activity = "1.10.1"
 lifecycle = "2.8.7"
@@ -20,6 +22,7 @@ androidsvg = "1.4"
 
 [libraries]
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
@@ -54,4 +57,6 @@ json = { module = "org.json:json", version.ref = "json" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }

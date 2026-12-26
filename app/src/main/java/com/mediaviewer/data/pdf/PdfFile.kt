@@ -15,6 +15,7 @@ import android.os.ParcelFileDescriptor
 import android.os.ext.SdkExtensions
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresExtension
+import com.mediaviewer.domain.Box
 import com.mediaviewer.domain.PageSize
 import java.io.Closeable
 import java.io.File
@@ -23,32 +24,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Why a PDF can't be shown (README §3.11). */
-class PdfError(val kind: Kind, cause: Throwable? = null) : IOException(kind.text, cause) {
-    enum class Kind(val text: String) {
-        /** Encrypted; [PdfFile.extended] says whether a password can be given on this device. */
-        PASSWORD("This PDF is protected by a password"),
-        WRONG_PASSWORD("Wrong password"),
-        DAMAGED("This PDF is damaged or not a PDF"),
-        EMPTY("This PDF has no pages"),
-        /** The app closed while this file was being rendered ([PdfGuard]). */
-        CRASHED("This PDF closed the app the last time it was opened"),
-        TIMEOUT("This PDF takes too long to render"),
-        TOO_LARGE("A page of this PDF is too large to show"),
-    }
-}
-
 /** Page 1 of a file for its tile. */
 class FirstPage(val bitmap: Bitmap, val size: PageSize, val pageCount: Int)
-
-/** A link on a page: a web or mail address, or a page of the same file. Rectangles in page points. */
-sealed class PdfLink(val bounds: List<RectF>) {
-    class Web(bounds: List<RectF>, val uri: String) : PdfLink(bounds)
-    class Page(bounds: List<RectF>, val page: Int, val y: Float) : PdfLink(bounds)
-}
-
-/** Selected text and its rectangles in page points. */
-class PdfSelection(val page: Int, val text: String, val bounds: List<RectF>)
 
 /**
  * One open PDF (README §3.11): `PdfRenderer`, or on Android 12–14 with the PDF module update
@@ -57,23 +34,23 @@ class PdfSelection(val page: Int, val text: String, val bounds: List<RectF>)
  * every call on one thread. Every native call runs inside [PdfGuard], so a file that crashes the
  * app in native code is known at the next start.
  */
-class PdfFile private constructor(val path: String, private val fd: ParcelFileDescriptor, private val engine: Engine) : Closeable {
-    val pageCount: Int get() = engine.pageCount
+class PdfFile private constructor(override val path: String, private val fd: ParcelFileDescriptor, private val engine: Engine) : PdfDocument<Bitmap> {
+    override val pageCount: Int get() = engine.pageCount
 
     /** Every page's size in points, read on first use (on the renderer's thread, like every call). */
     /** All pages' sizes, under one marker: a marker per page made long files slow to open. */
-    val sizes: List<PageSize> by lazy { PdfGuard.guard(path) { List(engine.pageCount) { i -> engine.size(i) } } }
+    override val sizes: List<PageSize> by lazy { PdfGuard.guard(path) { List(engine.pageCount) { i -> engine.size(i) } } }
 
     fun size(page: Int): PageSize = PdfGuard.guard(path) { engine.size(page) }
 
     /** Text, search, selection and links work on this file. */
-    val extended: Boolean get() = engine.extended
+    override val extended: Boolean get() = engine.extended
 
     /**
      * Renders the part of page [page] that starts at ([left], [top]) px, at [scale] px per point,
      * into [bmp] (ARGB_8888), on white.
      */
-    fun render(page: Int, bmp: Bitmap, scale: Float, left: Float = 0f, top: Float = 0f) {
+    override fun render(page: Int, bmp: Bitmap, scale: Float, left: Float, top: Float) {
         bmp.eraseColor(Color.WHITE)
         val m = Matrix().apply {
             setScale(scale, scale)
@@ -83,15 +60,15 @@ class PdfFile private constructor(val path: String, private val fd: ParcelFileDe
     }
 
     /** Matches of [query] on [page]: each match's rectangles in points. Empty where [extended] is false. */
-    fun search(page: Int, query: String): List<List<RectF>> = if (!extended || query.isEmpty()) emptyList() else PdfGuard.guard(path) { engine.search(page, query) }
+    override fun search(page: Int, query: String): List<List<Box>> = if (!extended || query.isEmpty()) emptyList() else PdfGuard.guard(path) { engine.search(page, query) }
 
-    fun links(page: Int): List<PdfLink> = if (!extended) emptyList() else PdfGuard.guard(path) { engine.links(page) }
+    override fun links(page: Int): List<PdfLink> = if (!extended) emptyList() else PdfGuard.guard(path) { engine.links(page) }
 
     /** The text between two points of [page] (points; the same point = the word there); null when there is none. */
-    fun select(page: Int, from: Point, to: Point): PdfSelection? = if (!extended) null else PdfGuard.guard(path) { engine.select(page, from, to) }
+    override fun select(page: Int, from: PagePoint, to: PagePoint): PdfSelection? = if (!extended) null else PdfGuard.guard(path) { engine.select(page, from, to) }
 
     /** All the text of [page], for *Copy page text*. */
-    fun text(page: Int): String = if (!extended) "" else PdfGuard.guard(path) { engine.text(page) }
+    override fun text(page: Int): String = if (!extended) "" else PdfGuard.guard(path) { engine.text(page) }
 
     override fun close() {
         try {
@@ -101,9 +78,9 @@ class PdfFile private constructor(val path: String, private val fd: ParcelFileDe
         }
     }
 
-    companion object {
+    companion object : PdfRendering<Bitmap> {
         /** `PdfRendererPreV` and the extended `PdfRenderer` calls (api-versions.xml: API 35, or extension S / T / U 13). */
-        val extendedSupported: Boolean =
+        override val extendedSupported: Boolean =
             Build.VERSION.SDK_INT >= 35 || (Build.VERSION.SDK_INT >= 31 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13)
 
         /**
@@ -111,7 +88,7 @@ class PdfFile private constructor(val path: String, private val fd: ParcelFileDe
          * given: [PdfError.Kind.WRONG_PASSWORD]), [PdfError.Kind.EMPTY], [PdfError.Kind.CRASHED] for
          * a file that took the app down before, [PdfError.Kind.DAMAGED] for anything else.
          */
-        fun open(file: File, password: String? = null): PdfFile {
+        override fun open(file: File, password: String?): PdfFile {
             if (PdfGuard.isCrashed(file)) throw PdfError(PdfError.Kind.CRASHED)
             val fd = try {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -169,9 +146,9 @@ private interface Engine : Closeable {
     val extended: Boolean
     fun size(i: Int): PageSize
     fun render(i: Int, bmp: Bitmap, m: Matrix)
-    fun search(i: Int, q: String): List<List<RectF>> = emptyList()
+    fun search(i: Int, q: String): List<List<Box>> = emptyList()
     fun links(i: Int): List<PdfLink> = emptyList()
-    fun select(i: Int, a: Point, b: Point): PdfSelection? = null
+    fun select(i: Int, a: PagePoint, b: PagePoint): PdfSelection? = null
     fun text(i: Int): String = ""
 }
 
@@ -188,13 +165,13 @@ private open class Platform(protected val r: PdfRenderer) : Engine {
 private class Platform35(fd: ParcelFileDescriptor, password: String?) :
     Platform(if (password != null) PdfRenderer(fd, LoadParams.Builder().setPassword(password).build()) else PdfRenderer(fd)) {
     override val extended: Boolean get() = true
-    override fun search(i: Int, q: String) = r.openPage(i).use { p -> p.searchText(q).map { it.bounds } }
+    override fun search(i: Int, q: String) = r.openPage(i).use { p -> p.searchText(q).map { it.bounds.map(::box) } }
     override fun links(i: Int) = r.openPage(i).use { p ->
-        p.linkContents.map { PdfLink.Web(it.bounds, it.uri.toString()) } +
-            p.gotoLinks.map { PdfLink.Page(it.bounds, it.destination.pageNumber, it.destination.yCoordinate) }
+        p.linkContents.map { PdfLink.Web(it.bounds.map(::box), it.uri.toString()) } +
+            p.gotoLinks.map { PdfLink.Page(it.bounds.map(::box), it.destination.pageNumber, it.destination.yCoordinate) }
     }
-    override fun select(i: Int, a: Point, b: Point) = r.openPage(i).use { p ->
-        p.selectContent(SelectionBoundary(a), SelectionBoundary(b))?.let { s -> selection(i, s.selectedTextContents.map { it.text to it.bounds }) }
+    override fun select(i: Int, a: PagePoint, b: PagePoint) = r.openPage(i).use { p ->
+        p.selectContent(SelectionBoundary(Point(a.x, a.y)), SelectionBoundary(Point(b.x, b.y)))?.let { s -> selection(i, s.selectedTextContents.map { it.text to it.bounds }) }
     }
     override fun text(i: Int) = r.openPage(i).use { p -> p.textContents.joinToString("\n") { it.text } }
 }
@@ -207,19 +184,21 @@ private class PreV(fd: ParcelFileDescriptor, password: String?) : Engine {
     override fun size(i: Int): PageSize = r.openPage(i).use { PageSize(it.width, it.height) }
     override fun render(i: Int, bmp: Bitmap, m: Matrix) =
         r.openPage(i).use { it.render(bmp, null, m, RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY).build()) }
-    override fun search(i: Int, q: String) = r.openPage(i).use { p -> p.searchText(q).map { it.bounds } }
+    override fun search(i: Int, q: String) = r.openPage(i).use { p -> p.searchText(q).map { it.bounds.map(::box) } }
     override fun links(i: Int) = r.openPage(i).use { p ->
-        p.linkContents.map { PdfLink.Web(it.bounds, it.uri.toString()) } +
-            p.gotoLinks.map { PdfLink.Page(it.bounds, it.destination.pageNumber, it.destination.yCoordinate) }
+        p.linkContents.map { PdfLink.Web(it.bounds.map(::box), it.uri.toString()) } +
+            p.gotoLinks.map { PdfLink.Page(it.bounds.map(::box), it.destination.pageNumber, it.destination.yCoordinate) }
     }
-    override fun select(i: Int, a: Point, b: Point) = r.openPage(i).use { p ->
-        p.selectContent(SelectionBoundary(a), SelectionBoundary(b))?.let { s -> selection(i, s.selectedTextContents.map { it.text to it.bounds }) }
+    override fun select(i: Int, a: PagePoint, b: PagePoint) = r.openPage(i).use { p ->
+        p.selectContent(SelectionBoundary(Point(a.x, a.y)), SelectionBoundary(Point(b.x, b.y)))?.let { s -> selection(i, s.selectedTextContents.map { it.text to it.bounds }) }
     }
     override fun text(i: Int) = r.openPage(i).use { p -> p.textContents.joinToString("\n") { it.text } }
     override fun close() = r.close()
 }
 
+private fun box(r: RectF) = Box(r.left, r.top, r.right, r.bottom)
+
 private fun selection(page: Int, parts: List<Pair<String, List<RectF>>>): PdfSelection? {
     val text = parts.joinToString("") { it.first }
-    return if (text.isBlank()) null else PdfSelection(page, text, parts.flatMap { it.second })
+    return if (text.isBlank()) null else PdfSelection(page, text, parts.flatMap { it.second.map(::box) })
 }

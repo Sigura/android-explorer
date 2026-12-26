@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.playback
 
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -127,7 +128,6 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.contentDescription
@@ -143,6 +143,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.tags.FileInfo
 import com.mediaviewer.data.tags.TrackExtras
@@ -156,14 +157,13 @@ import com.mediaviewer.domain.TimedLine
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
-import com.mediaviewer.playback.BookPlayer
+import com.mediaviewer.playback.BookPlayback
 import com.mediaviewer.playback.NowPlaying
 import com.mediaviewer.playback.SleepMode
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.common.TipIconButton
 import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.middleEllipsis
-import com.mediaviewer.ui.common.shareFiles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -293,7 +293,7 @@ fun PlayerScreen(vm: AppViewModel) {
 }
 
 /** The keyboard (todo §4.2). Returns true when the key was used. */
-private fun playerKey(ev: androidx.compose.ui.input.key.KeyEvent, now: NowPlaying, player: BookPlayer, extras: TrackExtras?, onClose: () -> Unit): Boolean {
+private fun playerKey(ev: androidx.compose.ui.input.key.KeyEvent, now: NowPlaying, player: BookPlayback<Bitmap>, extras: TrackExtras<Bitmap>?, onClose: () -> Unit): Boolean {
     if (ev.isCtrlPressed) return false
     return when (ev.key) {
         Key.Spacebar, Key.K, Key.MediaPlayPause -> player.togglePlay().let { true }
@@ -319,10 +319,10 @@ private fun playerKey(ev: androidx.compose.ui.input.key.KeyEvent, now: NowPlayin
 }
 
 @Composable
-private fun PlayerTopBar(now: NowPlaying, player: BookPlayer, onBack: () -> Unit, onOpenFolder: () -> Unit) {
+private fun PlayerTopBar(now: NowPlaying, player: BookPlayback<Bitmap>, onBack: () -> Unit, onOpenFolder: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
-    val context = LocalContext.current
+    val apps = LocalOtherApps.current
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         TipIconButton("Back (Esc)", onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
         Text(
@@ -348,7 +348,7 @@ private fun PlayerTopBar(now: NowPlaying, player: BookPlayer, onBack: () -> Unit
                     onClick = {
                         menu = false
                         val f = File(now.path)
-                        shareFiles(context, listOf(FileEntry(f.path, f.name, MediaType.OTHER, 0, 0, OtherKind.AUDIO)))
+                        apps.share(listOf(FileEntry(f.path, f.name, MediaType.OTHER, 0, 0, OtherKind.AUDIO)))
                     },
                 )
                 DropdownMenuItem(text = { Text("Start over") }, onClick = { menu = false; player.startOver() })
@@ -416,9 +416,9 @@ private fun FittedControls(coverMax: Dp, modifier: Modifier, content: @Composabl
 @Composable
 private fun Controls(
     now: NowPlaying,
-    player: BookPlayer,
+    player: BookPlayback<Bitmap>,
     times: BookTimes?,
-    extras: TrackExtras?,
+    extras: TrackExtras<Bitmap>?,
     coverMax: Dp,
     coverFocus: FocusRequester,
     openPane: (Pane) -> Unit,
@@ -521,7 +521,7 @@ private fun Controls(
 
 /** The list expanded: one row with the title and play / pause, so the sound stays at hand. */
 @Composable
-private fun CollapsedControls(now: NowPlaying, player: BookPlayer) {
+private fun CollapsedControls(now: NowPlaying, player: BookPlayback<Bitmap>) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(middleEllipsis(File(now.path).name, 60), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
@@ -560,7 +560,7 @@ internal fun humanTime(ms: Long): String {
  * swipe = previous / next file. Focusable: ←/→ skip, `Shift` + ←/→ change file, Enter plays.
  */
 @Composable
-private fun Cover(now: NowPlaying, player: BookPlayer, extras: TrackExtras?, modifier: Modifier, focus: FocusRequester) {
+private fun Cover(now: NowPlaying, player: BookPlayback<Bitmap>, extras: TrackExtras<Bitmap>?, modifier: Modifier, focus: FocusRequester) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p by rememberUpdatedState(player)
@@ -639,7 +639,7 @@ private fun Cover(now: NowPlaying, player: BookPlayer, extras: TrackExtras?, mod
  * player then, and a line changes with the sound instead of up to half a second (at 2×, a second) late.
  */
 @Composable
-private fun lyricsPosition(lyrics: Lyrics, now: NowPlaying, player: BookPlayer): Long {
+private fun lyricsPosition(lyrics: Lyrics, now: NowPlaying, player: BookPlayback<Bitmap>): Long {
     val pos by produceState(now.positionMs, lyrics, now.positionMs, now.playing, now.speed) {
         value = now.positionMs
         if (!lyrics.synced || !now.playing) return@produceState
@@ -659,7 +659,7 @@ private fun lyricsPosition(lyrics: Lyrics, now: NowPlaying, player: BookPlayer):
  * text is hidden faded; it follows the player, so it stops on pause and jumps on a seek.
  */
 @Composable
-private fun Caption(cue: TimedLine?, now: NowPlaying, player: BookPlayer, modifier: Modifier) {
+private fun Caption(cue: TimedLine?, now: NowPlaying, player: BookPlayback<Bitmap>, modifier: Modifier) {
     val style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
     val text = cue?.text.orEmpty()
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
@@ -707,7 +707,7 @@ private fun Caption(cue: TimedLine?, now: NowPlaying, player: BookPlayer, modifi
 
 /** [Lyrics.tickerAt] for [cue], read every frame while playing: the player's position moved on by the time since. */
 @Composable
-private fun tickerProgress(cue: TimedLine, now: NowPlaying, player: BookPlayer): Float {
+private fun tickerProgress(cue: TimedLine, now: NowPlaying, player: BookPlayback<Bitmap>): Float {
     val progress by produceState(Lyrics.tickerAt(cue, now.positionMs), cue, now.positionMs, now.playing, now.speed) {
         val base = player.positionMs() ?: now.positionMs
         value = Lyrics.tickerAt(cue, base)
@@ -727,7 +727,7 @@ private fun tickerProgress(cue: TimedLine, now: NowPlaying, player: BookPlayer):
  * Lyrics (LRC) show the line before, the line playing (highlighted) and the line after.
  */
 @Composable
-private fun LyricsPreview(lyrics: Lyrics, now: NowPlaying, player: BookPlayer, onOpen: () -> Unit) {
+private fun LyricsPreview(lyrics: Lyrics, now: NowPlaying, player: BookPlayback<Bitmap>, onOpen: () -> Unit) {
     if (!lyrics.synced) return
     val positionMs = lyricsPosition(lyrics, now, player)
     val i = lyrics.indexAt(positionMs)
@@ -766,7 +766,7 @@ private fun LyricsPreview(lyrics: Lyrics, now: NowPlaying, player: BookPlayer, o
 }
 
 @Composable
-private fun SleepChip(now: NowPlaying, player: BookPlayer, onOpen: () -> Unit) {
+private fun SleepChip(now: NowPlaying, player: BookPlayback<Bitmap>, onOpen: () -> Unit) {
     val active = now.sleepMode != SleepMode.OFF
     val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     TextButton(
@@ -822,9 +822,9 @@ private fun SheetHandle(expanded: Boolean, onToggle: (Boolean) -> Unit) {
 @Composable
 private fun ListPane(
     now: NowPlaying,
-    player: BookPlayer,
+    player: BookPlayback<Bitmap>,
     times: BookTimes?,
-    extras: TrackExtras?,
+    extras: TrackExtras<Bitmap>?,
     files: Map<String, FileHistory>,
     onFilesChanged: () -> Unit,
     pane: Pane,
@@ -895,7 +895,7 @@ private fun FollowCurrent(state: LazyListState, index: Int) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileList(now: NowPlaying, player: BookPlayer, times: BookTimes?, files: Map<String, FileHistory>, onChanged: () -> Unit) {
+private fun FileList(now: NowPlaying, player: BookPlayback<Bitmap>, times: BookTimes?, files: Map<String, FileHistory>, onChanged: () -> Unit) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (now.index - 2).coerceAtLeast(0))
     FollowCurrent(state, now.index)
     val scope = rememberCoroutineScope()
@@ -967,7 +967,7 @@ private fun FileList(now: NowPlaying, player: BookPlayer, times: BookTimes?, fil
 }
 
 @Composable
-private fun ChapterList(now: NowPlaying, player: BookPlayer, chapters: List<Chapter>) {
+private fun ChapterList(now: NowPlaying, player: BookPlayback<Bitmap>, chapters: List<Chapter>) {
     val current = Chapters.indexAt(chapters, now.positionMs)
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 2).coerceAtLeast(0))
     FollowCurrent(state, current)
@@ -1000,7 +1000,7 @@ private fun ChapterList(now: NowPlaying, player: BookPlayer, chapters: List<Chap
 
 /** All lines; synced ones follow the playback, and a tap on a line plays from it. */
 @Composable
-private fun LyricsList(lyrics: Lyrics, now: NowPlaying, player: BookPlayer) {
+private fun LyricsList(lyrics: Lyrics, now: NowPlaying, player: BookPlayback<Bitmap>) {
     val current = lyrics.indexAt(lyricsPosition(lyrics, now, player))
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 3).coerceAtLeast(0))
     LaunchedEffect(current) {
@@ -1067,7 +1067,7 @@ private fun SpeedDialog(speed: Float, onSpeed: (Float) -> Unit, skipSilence: Boo
 /** Sleep timer (todo §4.2): preset or typed minutes, the end of this file or chapter, off. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SleepDialog(now: NowPlaying, hasChapters: Boolean, player: BookPlayer, onDismiss: () -> Unit) {
+private fun SleepDialog(now: NowPlaying, hasChapters: Boolean, player: BookPlayback<Bitmap>, onDismiss: () -> Unit) {
     var custom by remember { mutableStateOf("") }
     val minutes = custom.toIntOrNull()?.takeIf { it in 1..SleepTimer.MAX_MINUTES }
     AlertDialog(

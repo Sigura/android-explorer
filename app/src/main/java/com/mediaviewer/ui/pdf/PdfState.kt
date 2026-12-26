@@ -1,7 +1,6 @@
 package com.mediaviewer.ui.pdf
 
 import android.graphics.Bitmap
-import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Stable
@@ -11,9 +10,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mediaviewer.data.pdf.PdfError
-import com.mediaviewer.data.pdf.PdfFile
+import com.mediaviewer.data.pdf.PdfDocument
+import com.mediaviewer.data.pdf.PdfRendering
 import com.mediaviewer.data.pdf.PdfSelection
-import com.mediaviewer.data.thumbs.Thumbnails
+import com.mediaviewer.data.thumbs.ThumbnailSource
+import com.mediaviewer.domain.Box
 import com.mediaviewer.domain.PdfAnchor
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.Screen
@@ -32,7 +33,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** A match of *Find* on a page: its rectangles in page points. */
-class PdfMatch(val page: Int, val rects: List<RectF>)
+class PdfMatch(val page: Int, val rects: List<Box>)
 
 /**
  * The PDF viewer's state that outlives the screen (README §3.11): kept in the view model, so it
@@ -95,23 +96,23 @@ class PdfState(private val vm: AppViewModel, val screen: Screen.Pdf) {
 }
 
 /**
- * One open PDF for the viewer: the [PdfFile] and the single thread every call on it runs on
+ * One open PDF for the viewer: the [PdfDocument] and the single thread every call on it runs on
  * (`PdfRenderer` is not thread-safe). Each call is under the thumbnails' decode watchdog, counted
  * from when it starts; a call that times out leaves its thread behind and marks the session stuck,
  * so the screen shows the message instead of queueing more work behind it.
  */
-class PdfSession(private val file: File, private val password: String?) {
+class PdfSession(private val rendering: PdfRendering<Bitmap>, private val file: File, private val password: String?) {
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "pdf-render").apply { isDaemon = true } }
     private val scope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
-    private var pdf: PdfFile? = null
+    private var pdf: PdfDocument<Bitmap>? = null
 
     @Volatile private var stuck = false
     private var closed = false
 
     /** Opens the file and reads each page's size here, on the renderer's thread (more time for long files). */
-    suspend fun open(): PdfFile = run(OPEN_MS) { PdfFile.open(file, password).also { pdf = it; it.sizes } }
+    suspend fun open(): PdfDocument<Bitmap> = run(OPEN_MS) { rendering.open(file, password).also { pdf = it; it.sizes } }
 
-    suspend fun <T> call(block: (PdfFile) -> T): T = run(Thumbnails.DECODE_MS) { block(pdf ?: throw PdfError(PdfError.Kind.DAMAGED)) }
+    suspend fun <T> call(block: (PdfDocument<Bitmap>) -> T): T = run(ThumbnailSource.DECODE_MS) { block(pdf ?: throw PdfError(PdfError.Kind.DAMAGED)) }
 
     private suspend fun <T> run(ms: Long, block: () -> T): T {
         if (stuck) throw PdfError(PdfError.Kind.TIMEOUT)
@@ -159,7 +160,7 @@ class PdfSession(private val file: File, private val password: String?) {
             try {
                 p?.close()
             } catch (e: Exception) {
-                android.util.Log.w("MediaViewer", "Closing ${file.path}", e)
+                com.mediaviewer.platform.Log.w("MediaViewer", "Closing ${file.path}", e)
             }
         }
         scope.cancel()
@@ -167,7 +168,7 @@ class PdfSession(private val file: File, private val password: String?) {
     }
 
     private companion object {
-        const val OPEN_MS = Thumbnails.DECODE_MS * 3
+        const val OPEN_MS = ThumbnailSource.DECODE_MS * 3
     }
 }
 

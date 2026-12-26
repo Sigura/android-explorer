@@ -83,7 +83,7 @@ import androidx.compose.ui.unit.dp
 import com.mediaviewer.domain.BookTimes
 import com.mediaviewer.domain.PlayerSpeed
 import com.mediaviewer.domain.SleepTimer
-import com.mediaviewer.playback.BookPlayer
+import com.mediaviewer.playback.BookPlayback
 import com.mediaviewer.playback.NowPlaying
 import com.mediaviewer.playback.SleepMode
 import com.mediaviewer.ui.common.TipIconButton
@@ -112,7 +112,7 @@ private val SLEEP_MINUTES = intArrayOf(15, 30, 60)
 
 /** The skip buttons, as long as the settings say for books or music mode (todo §4.6); icons with a number for 5, 10 and 30 s. */
 @Composable
-internal fun SkipBackButton(now: NowPlaying, player: BookPlayer, modifier: Modifier, iconSize: Dp = 24.dp) {
+internal fun SkipBackButton(now: NowPlaying, player: BookPlayback<*>, modifier: Modifier, iconSize: Dp = 24.dp) {
     val sec = now.skipMs / 1000
     val label = "Back $sec seconds"
     val icon = when (sec) {
@@ -127,7 +127,7 @@ internal fun SkipBackButton(now: NowPlaying, player: BookPlayer, modifier: Modif
 }
 
 @Composable
-internal fun SkipForwardButton(now: NowPlaying, player: BookPlayer, modifier: Modifier, iconSize: Dp = 24.dp) {
+internal fun SkipForwardButton(now: NowPlaying, player: BookPlayback<*>, modifier: Modifier, iconSize: Dp = 24.dp) {
     val sec = now.skipMs / 1000
     val label = "Forward $sec seconds"
     val icon = when (sec) {
@@ -151,7 +151,7 @@ internal fun SkipForwardButton(now: NowPlaying, player: BookPlayer, modifier: Mo
 @Composable
 fun MiniPlayer(
     now: NowPlaying,
-    player: BookPlayer,
+    player: BookPlayback<*>,
     compact: Boolean,
     onCompact: (Boolean) -> Unit,
     onOpenPlayer: () -> Unit,
@@ -196,7 +196,7 @@ fun MiniPlayer(
 }
 
 @Composable
-private fun CompactPlayer(now: NowPlaying, player: BookPlayer, onCompact: (Boolean) -> Unit, onOpenPlayer: () -> Unit) {
+private fun CompactPlayer(now: NowPlaying, player: BookPlayback<*>, onCompact: (Boolean) -> Unit, onOpenPlayer: () -> Unit) {
     val narrow = LocalConfiguration.current.screenWidthDp < 480
     LinearProgressIndicator(
         progress = { trackFraction(now) },
@@ -222,7 +222,7 @@ private fun CompactPlayer(now: NowPlaying, player: BookPlayer, onCompact: (Boole
 }
 
 @Composable
-private fun FullPlayer(now: NowPlaying, player: BookPlayer, onCompact: (Boolean) -> Unit, onOpenPlayer: () -> Unit) {
+private fun FullPlayer(now: NowPlaying, player: BookPlayback<*>, onCompact: (Boolean) -> Unit, onOpenPlayer: () -> Unit) {
     val narrow = LocalConfiguration.current.screenWidthDp < 480
     val times by player.times.collectAsState()
     // Music mode has no book bar (todo §3.1); the space stays, so the grid's padding still fits.
@@ -346,7 +346,7 @@ internal fun BookBar(now: NowPlaying, times: BookTimes?, onPick: (Int) -> Unit, 
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SeekRow(now: NowPlaying, player: BookPlayer, modifier: Modifier, marks: List<Long> = emptyList(), bubble: Boolean = false) {
+internal fun SeekRow(now: NowPlaying, player: BookPlayback<*>, modifier: Modifier, marks: List<Long> = emptyList(), bubble: Boolean = false) {
     var drag by remember(now.path) { mutableStateOf<Float?>(null) }
     // After release: shown until the player reports the new position.
     var target by remember(now.path) { mutableStateOf<Long?>(null) }
@@ -445,23 +445,23 @@ private fun SeekThumb(interaction: MutableInteractionSource) {
 }
 
 @Composable
-internal fun PreviousButton(player: BookPlayer, modifier: Modifier) =
+internal fun PreviousButton(player: BookPlayback<*>, modifier: Modifier) =
     TipIconButton("Previous file", onClick = { player.previous() }, modifier = modifier) { Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous file") }
 
 @Composable
-internal fun NextButton(now: NowPlaying, player: BookPlayer, modifier: Modifier, hasNextChapter: Boolean = false) =
+internal fun NextButton(now: NowPlaying, player: BookPlayback<*>, modifier: Modifier, hasNextChapter: Boolean = false) =
     TipIconButton("Next file", onClick = { player.next() }, enabled = now.index < now.count - 1 || hasNextChapter, modifier = modifier) {
         Icon(Icons.Rounded.SkipNext, contentDescription = "Next file")
     }
 
 /** ✕ stops while paused. */
 @Composable
-private fun StopButton(player: BookPlayer, modifier: Modifier) =
+private fun StopButton(player: BookPlayback<*>, modifier: Modifier) =
     TipIconButton("Stop", onClick = { player.stop() }, modifier = modifier) { Icon(Icons.Rounded.Close, contentDescription = "Stop") }
 
 /** Play / pause, with a ring while the file loads or waits for data. */
 @Composable
-internal fun PlayPauseButton(now: NowPlaying, player: BookPlayer, modifier: Modifier, big: Boolean = false) {
+internal fun PlayPauseButton(now: NowPlaying, player: BookPlayback<*>, modifier: Modifier, big: Boolean = false) {
     val label = if (now.playing) "Pause" else "Play"
     TipIconButton(label, onClick = { player.togglePlay() }, modifier = modifier) {
         Box(contentAlignment = Alignment.Center) {
@@ -479,7 +479,7 @@ private fun speedLabel(s: Float): String = PlayerSpeed.label(s)
 
 /** Playback speed; the book keeps it (saved with the position). */
 @Composable
-private fun SpeedButton(now: NowPlaying, player: BookPlayer) {
+private fun SpeedButton(now: NowPlaying, player: BookPlayback<*>) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).semantics { contentDescription = "Playback speed ${speedLabel(now.speed)}" }) {
@@ -518,7 +518,7 @@ internal fun sleepLabel(now: NowPlaying): String {
  * every option); the minutes left show beside the moon. While the sound fades, a tap adds 5 min.
  */
 @Composable
-private fun SleepButton(now: NowPlaying, player: BookPlayer) {
+private fun SleepButton(now: NowPlaying, player: BookPlayback<*>) {
     var open by remember { mutableStateOf(false) }
     val minutesLeft = if (now.sleepAtMs > 0) ((now.sleepAtMs - System.currentTimeMillis() + 59_999) / 60_000).coerceAtLeast(1) else 0
     val active = now.sleepMode != SleepMode.OFF

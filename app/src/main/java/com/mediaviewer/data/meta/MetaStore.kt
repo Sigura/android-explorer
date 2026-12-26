@@ -6,19 +6,11 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.concurrent.ConcurrentHashMap
 
-/** Duration and size of an animated image or video. */
-data class MediaMeta(
-    val width: Int,
-    val height: Int,
-    val frameCount: Int,
-    val durationMs: Long,
-)
-
 /**
  * Small SQLite cache of GIF block scans and video metadata (README §4.3 and §7.4),
  * keyed by path + size + mtime. A few dozen bytes per file; entries unused for 90 days are pruned.
  */
-class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, 1) {
+class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, 1), MetaStorage {
     private val memory = ConcurrentHashMap<String, MediaMeta>()
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -43,7 +35,7 @@ class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, 1
 
     private fun memKey(path: String, size: Long, mtime: Long) = "$path|$size|$mtime"
 
-    fun get(path: String, size: Long, mtime: Long): MediaMeta? {
+    override fun get(path: String, size: Long, mtime: Long): MediaMeta? {
         memory[memKey(path, size, mtime)]?.let { return it }
         return try {
             readableDatabase.rawQuery(
@@ -61,7 +53,7 @@ class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, 1
         }
     }
 
-    fun put(path: String, size: Long, mtime: Long, meta: MediaMeta) {
+    override fun put(path: String, size: Long, mtime: Long, meta: MediaMeta) {
         memory[memKey(path, size, mtime)] = meta
         try {
             writableDatabase.insertWithOnConflict(

@@ -2,9 +2,9 @@ package com.mediaviewer.ui.browser
 
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.data.thumbs.TextDecode
+import com.mediaviewer.platform.OtherApps
 import com.mediaviewer.ui.common.Printing
 import java.io.File
-import android.content.Context
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -20,8 +20,6 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.AppViewModel
-import com.mediaviewer.ui.common.ExternalApps
-import com.mediaviewer.ui.common.shareFiles
 import kotlinx.coroutines.launch
 
 /** A move or copy waiting for its destination in the folder picker. */
@@ -31,7 +29,7 @@ data class Transfer(val move: Boolean, val entries: List<FileEntry>)
 @Stable
 class BrowserState(
     private val vm: AppViewModel,
-    private val context: Context,
+    private val apps: OtherApps,
     val grid: LazyGridState,
 ) {
     private var picked by mutableStateOf<Set<String>>(emptySet())
@@ -116,12 +114,12 @@ class BrowserState(
             e.type == MediaType.PARTIAL || selectionMode -> Unit
             // The book player streams from the device (todo §11.4); other apps get a copy.
             e.type == MediaType.OTHER && e.other == OtherKind.AUDIO ->
-                vm.playAudio(e, orElse = { vm.openDeviceFileWith(e) { local -> ExternalApps.open(context, local, chooser = false) } })
+                vm.playAudio(e, orElse = { vm.openDeviceFileWith(e) { local -> apps.open(local, chooser = false) } })
             e.type == MediaType.OTHER && e.other == OtherKind.PDF -> {
                 val folder = vm.listing.value?.path
                 vm.openDeviceFileWith(e) { local -> vm.openPdf(local, folder).let { true } }
             }
-            else -> vm.openDeviceFileWith(e) { local -> ExternalApps.open(context, local, chooser = false) }
+            else -> vm.openDeviceFileWith(e) { local -> apps.open(local, chooser = false) }
         }
     }
 
@@ -155,17 +153,17 @@ class BrowserState(
     fun print(e: FileEntry) {
         if (selectionMode || !Printing.canPrint(e)) return
         val charset = vm.thumbnails.legacyCharset
-        Printing.print(context, e) { (TextFile.load(File(e.path), charset, TextDecode.cyrillicDetector) as? TextFile.Load.Ok)?.doc?.text }
+        apps.print(e) { (TextFile.load(File(e.path), charset, TextDecode.cyrillicDetector) as? TextFile.Load.Ok)?.doc?.text }
     }
 
     /** Context menu "Open with…": always the system chooser. */
     fun openWith(e: FileEntry, chooser: Boolean = true) {
         if (selectionMode) return
-        if (MtpPaths.isMtp(e.path)) return vm.openDeviceFileWith(e) { local -> ExternalApps.open(context, local, chooser) }
+        if (MtpPaths.isMtp(e.path)) return vm.openDeviceFileWith(e) { local -> apps.open(local, chooser) }
         vm.viewModelScope.launch {
             // A video watched halfway starts there in the other player too (todo §3.6).
             val position = if (e.type == MediaType.VIDEO) vm.listenPosition(e.path) else 0L
-            if (!ExternalApps.open(context, e, chooser, position)) vm.errors.notify("No app can open ${e.name}", e.path, log = false)
+            if (!apps.open(e, chooser, position)) vm.errors.notify("No app can open ${e.name}", e.path, log = false)
         }
     }
 
@@ -218,7 +216,7 @@ class BrowserState(
         clearSelection()
         if (list.size == 1) return openWith(list[0])
         vm.viewModelScope.launch {
-            if (!ExternalApps.openAll(context, list)) vm.errors.notify("No app can open these ${list.size} files", log = false)
+            if (!apps.openAll(list)) vm.errors.notify("No app can open these ${list.size} files", log = false)
         }
     }
 
@@ -234,7 +232,7 @@ class BrowserState(
     fun share(list: List<FileEntry>) {
         if (remote) return
         clearSelection()
-        shareFiles(context, list.filter { !it.isFolder })
+        apps.share(list.filter { !it.isFolder })
     }
 
     fun transfer(list: List<FileEntry>, move: Boolean) {

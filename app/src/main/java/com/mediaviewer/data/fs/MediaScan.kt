@@ -4,7 +4,7 @@ import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.provider.MediaStore
-import android.util.Log
+import com.mediaviewer.platform.Log
 import java.io.File
 import java.util.concurrent.Executors
 

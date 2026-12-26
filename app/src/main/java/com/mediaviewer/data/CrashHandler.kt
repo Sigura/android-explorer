@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
-import android.util.Log
+import com.mediaviewer.platform.Log
 import com.mediaviewer.BuildConfig
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.ui.CrashActivity

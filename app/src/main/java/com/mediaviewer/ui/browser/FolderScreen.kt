@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.Printing
 import android.app.Activity
 import android.app.UiModeManager
@@ -222,7 +223,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val grid = rememberLazyGridState()
-    val browser = remember { BrowserState(vm, ctx, grid) }
+    val apps = LocalOtherApps.current
+    val browser = remember { BrowserState(vm, apps, grid) }
     val miniHeight = LocalMiniPlayerHeight.current
     // Play button (todo §3.7): book playback for audio, mixed and lecture folders, else the slideshow.
     // Classified on IO once the listing is complete, and again when the folder changes.
@@ -609,7 +611,7 @@ private fun Modifier.densityGestures(onZoom: (Int) -> Unit, onTwoFingerTap: (Off
     pointerInput(Unit) {
         awaitEachGesture {
             val first = awaitFirstDown(requireUnconsumed = false)
-            val start = android.os.SystemClock.uptimeMillis()
+            val start = com.mediaviewer.platform.SystemClock.uptimeMillis()
             val downAt = HashMap<androidx.compose.ui.input.pointer.PointerId, Offset>()
             downAt[first.id] = first.position
             var acc = 1f
@@ -638,7 +640,7 @@ private fun Modifier.densityGestures(onZoom: (Int) -> Unit, onTwoFingerTap: (Off
                     }
                 }
             } while (ev.changes.any { it.pressed })
-            val quick = android.os.SystemClock.uptimeMillis() - start < viewConfiguration.longPressTimeoutMillis
+            val quick = com.mediaviewer.platform.SystemClock.uptimeMillis() - start < viewConfiguration.longPressTimeoutMillis
             if (maxPointers == 2 && !zoomed && travel <= viewConfiguration.touchSlop && quick) onTwoFingerTap(first.position)
         }
     }.pointerInput(Unit) {

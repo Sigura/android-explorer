@@ -22,7 +22,7 @@ import android.print.pdf.PrintedPdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.util.Log
+import com.mediaviewer.platform.Log
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.mtp.MtpPaths

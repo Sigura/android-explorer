@@ -9,7 +9,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.util.Log
+import com.mediaviewer.platform.Log
+import com.mediaviewer.data.fs.RecentFilesSource.Companion.SETTLE_MS
+import com.mediaviewer.data.fs.RecentFilesSource.Item
+import com.mediaviewer.data.fs.RecentFilesSource.Result
 import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.RecentSources
@@ -34,20 +37,7 @@ import java.util.concurrent.ConcurrentHashMap
  * [AppSettings.recentPerGroup] files that still exist. The last result serves the source folders
  * and their collages; opening a group or the home screen reads again.
  */
-class RecentFiles(private val context: Context, private val settings: () -> AppSettings) {
-    data class Item(val entry: FileEntry, val source: String)
-
-    class Result(val groups: Map<Group, List<Item>>, val roots: List<String>) {
-        fun items(group: Group): List<Item> = groups[group].orEmpty()
-
-        /** The group's sources, in the order of their newest file, with their files. */
-        fun sources(group: Group): List<Pair<String, List<Item>>> {
-            val items = items(group)
-            val by = items.groupBy { it.source }
-            return RecentSources.sourcesInOrder(items) { it.source }.map { it to by.getValue(it) }
-        }
-    }
-
+class RecentFiles(private val context: Context, private val settings: () -> AppSettings) : RecentFilesSource {
     private class Row(val path: String, val size: Long, val time: Long, val owner: String?)
 
     @Volatile var last: Result? = null
@@ -56,10 +46,10 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
     private val labels = ConcurrentHashMap<String, String>()
 
     /** Blocking: call off the main thread. */
-    fun load(): Result {
+    override fun load(): Result {
         val s = settings()
         val rules = RecentSources.rulesOf(s.recentRules)
-        val roots = Volumes.list(context).filter { !it.device }.map { it.path }
+        val roots = AndroidVolumes(context).list().filter { !it.device }.map { it.path }
         val rows = query(s.recentDays).sortedByDescending { it.time }
         val classified = rows.asSequence()
             .filter { s.showHidden || !RecentSources.isHidden(it.path) }
@@ -108,7 +98,7 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
      * The listing of a `recent://` folder: a group lists its sources as folders, then all its
      * files; a source, its files. A group reads MediaStore again, a source uses the last result.
      */
-    fun scan(path: String): Flow<FolderScanner.Event> = flow {
+    override fun scan(path: String): Flow<FolderScanner.Event> = flow {
         val group = RecentPaths.groupOf(path)
         if (group == null) {
             emit(FolderScanner.Event.Failed("not a recent files folder"))
@@ -139,7 +129,7 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
         }
 
     /** Fires when files in MediaStore change; bursts are merged. */
-    fun changes(): Flow<Unit> = callbackFlow {
+    override fun changes(): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 trySend(Unit)
@@ -150,7 +140,7 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
     }.conflate()
 
     /** Live updates of an open `recent://` folder: MediaStore is read again a moment after its files change. */
-    fun watch(path: String): Flow<FolderListing.Change> = flow {
+    override fun watch(path: String): Flow<FolderListing.Change> = flow {
         val group = RecentPaths.groupOf(path) ?: return@flow
         var shown = last?.let { listingOf(path, group, it) }.orEmpty()
         changes().collect {
@@ -171,7 +161,7 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
     }.flowOn(Dispatchers.IO)
 
     /** Collage candidates and the file count of a `recent://` folder, from the last result. */
-    fun preview(path: String): Pair<List<FileEntry>, Int>? {
+    override fun preview(path: String): Pair<List<FileEntry>, Int>? {
         val r = last ?: return null
         val group = RecentPaths.groupOf(path) ?: return null
         val items = if (RecentPaths.sourceOf(path) == null) r.items(group)
@@ -180,13 +170,13 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
     }
 
     /** The files of a source folder, from the last result. */
-    fun filesOf(path: String): List<String> {
+    override fun filesOf(path: String): List<String> {
         val group = RecentPaths.groupOf(path) ?: return emptyList()
         return last?.sources(group)?.firstOrNull { RecentPaths.of(group, it.first) == path }?.second.orEmpty().map { it.entry.path }
     }
 
     /** The real folder a source folder (`recent://mine/Camera`) stands for, from the last result; null when there is none. */
-    fun realFolder(path: String): String? {
+    override fun realFolder(path: String): String? {
         val r = last ?: return null
         if (RecentPaths.sourceOf(path) == null) return null
         return RecentSources.commonFolder(filesOf(path), r.roots)
@@ -204,7 +194,7 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
     }
 
     /** The name of a `recent://` folder for titles. */
-    fun titleOf(path: String): String {
+    override fun titleOf(path: String): String {
         val group = RecentPaths.groupOf(path) ?: return path
         return RecentPaths.sourceOf(path)?.let(::labelOf) ?: if (group == Group.MINE) "Mine" else "From apps"
     }
@@ -212,8 +202,6 @@ class RecentFiles(private val context: Context, private val settings: () -> AppS
     companion object {
         private const val MAX_ROWS = 20_000
         private const val PREVIEWS = 16
-        /** MediaStore changes come in bursts while a file is written. */
-        const val SETTLE_MS = 1000L
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }
 }

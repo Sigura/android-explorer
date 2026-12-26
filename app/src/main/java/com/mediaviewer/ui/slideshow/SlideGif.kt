@@ -1,7 +1,7 @@
 package com.mediaviewer.ui.slideshow
 
 import android.graphics.Bitmap
-import android.os.SystemClock
+import com.mediaviewer.platform.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
