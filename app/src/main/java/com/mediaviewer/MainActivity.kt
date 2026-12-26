@@ -57,6 +57,8 @@ import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.browser.FileDrop
 import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
+import com.mediaviewer.ui.common.AndroidOtherApps
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.WaitIndicator
 import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.pdf.PdfScreen
@@ -83,6 +85,7 @@ class MainActivity : ComponentActivity() {
     }
     private val endBackGuard = Runnable { dropBack.remove() }
     private val vm: AppViewModel by viewModels()
+    private val otherApps = AndroidOtherApps(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -100,7 +103,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by vm.settings.collectAsState()
             MediaViewerTheme(settings.theme) {
-                CompositionLocalProvider(LocalThumbnails provides vm.thumbnails) {
+                CompositionLocalProvider(LocalThumbnails provides vm.thumbnails, LocalOtherApps provides otherApps) {
                     AppRoot(vm, onExit = ::finish)
                 }
             }

@@ -1,10 +1,9 @@
 package com.mediaviewer.ui.editor
 
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.ui.platform.LocalContext
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
-import com.mediaviewer.ui.common.Printing
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.runtime.CompositionLocalProvider
@@ -201,13 +200,13 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
     }
 
     fun zoom(dir: Int) = vm.settingsStore.update { it.copy(editorTextSp = stepIn(EDITOR_TEXT_STEPS, it.editorTextSp, dir)) }
-    val context = LocalContext.current
+    val apps = LocalOtherApps.current
     // Printing (README §3.11) takes the text as shown, unsaved changes included.
     fun print() {
         val doc = state.doc
         val kind = FileTypes.byExtension(doc.name)?.other?.takeIf { it == OtherKind.CODE } ?: OtherKind.TEXT
         val text = state.value.text
-        Printing.print(context, FileEntry(doc.path, doc.name, MediaType.OTHER, 0, 0, kind)) { text }
+        apps.print(FileEntry(doc.path, doc.name, MediaType.OTHER, 0, 0, kind)) { text }
     }
     val setTextSize: (Int) -> Unit = { sp -> vm.settingsStore.update { it.copy(editorTextSp = sp) } }
     val setWrap: (Boolean) -> Unit = { w -> vm.settingsStore.update { it.copy(editorWrap = w) } }

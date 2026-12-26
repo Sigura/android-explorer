@@ -95,6 +95,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.fs.FileFinder
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.data.fs.Volumes
@@ -112,10 +113,8 @@ import com.mediaviewer.ui.browser.LocalTileConfig
 import com.mediaviewer.ui.browser.ScrollGate
 import com.mediaviewer.ui.browser.StillTileContent
 import com.mediaviewer.ui.browser.TileConfig
-import com.mediaviewer.ui.common.ExternalApps
 import com.mediaviewer.ui.common.copyPath
 import com.mediaviewer.ui.common.formatSize
-import com.mediaviewer.ui.common.shareFiles
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -584,6 +583,7 @@ private fun HitTile(vm: AppViewModel, hit: FileFinder.Hit, gate: ScrollGate, mod
 @Composable
 private fun HitMenu(vm: AppViewModel, e: FileEntry, expanded: Boolean, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val apps = LocalOtherApps.current
     val scope = rememberCoroutineScope()
     // A device file isn't on this phone: no share, other apps or path.
     val local = !MtpPaths.isMtp(e.path)
@@ -592,9 +592,9 @@ private fun HitMenu(vm: AppViewModel, e: FileEntry, expanded: Boolean, onDismiss
         fun Item(label: String, action: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() })
         Item("Open folder") { vm.openSearchHitFolder(e) }
         if (local && !e.isFolder) {
-            Item("Share") { shareFiles(ctx, listOf(e)) }
+            Item("Share") { apps.share(listOf(e)) }
             Item("Open with…") {
-                scope.launch { if (!ExternalApps.open(ctx, e, chooser = true)) vm.errors.notify("No app can open ${e.name}", e.path, log = false) }
+                scope.launch { if (!apps.open(e, chooser = true)) vm.errors.notify("No app can open ${e.name}", e.path, log = false) }
             }
         }
         if (local) Item("Copy path") { copyPath(ctx, e.path) }

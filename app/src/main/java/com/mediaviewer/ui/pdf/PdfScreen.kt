@@ -164,6 +164,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.pdf.PdfError
 import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.pdf.PdfGuard
@@ -175,11 +176,8 @@ import com.mediaviewer.domain.PdfAnchor
 import com.mediaviewer.domain.PdfLayout
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.Screen
-import com.mediaviewer.ui.common.ExternalApps
-import com.mediaviewer.ui.common.Printing
 import com.mediaviewer.ui.common.TipIconButton
 import com.mediaviewer.ui.common.middleEllipsis
-import com.mediaviewer.ui.common.shareFiles
 import com.mediaviewer.ui.common.topInset
 import com.mediaviewer.ui.common.uriFor
 import kotlin.math.abs
@@ -280,6 +278,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         vm.pdfState?.takeIf { it.screen.entry.path == screen.entry.path } ?: PdfState(vm, screen).also { vm.pdfState = it }
     }
     val context = LocalContext.current
+    val apps = LocalOtherApps.current
     val scope = rememberCoroutineScope()
     val view = remember { PdfView() }
     val rootFocus = remember { FocusRequester() }
@@ -338,9 +337,9 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         view.anchor()?.let(state::save)
         vm.closePdf()
     }
-    fun print() = Printing.print(context, state.entry) { null }
+    fun print() = apps.print(state.entry) { null }
     fun openWith() {
-        scope.launch { if (!ExternalApps.open(context, state.entry, chooser = true)) vm.errors.notify("No app can open ${state.entry.name}", state.entry.path, log = false) }
+        scope.launch { if (!apps.open(state.entry, chooser = true)) vm.errors.notify("No app can open ${state.entry.name}", state.entry.path, log = false) }
     }
     fun edit() = sendForEditing(context, state.entry.path)
     fun copySelection() {
@@ -486,7 +485,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                 TopBar(
                     state, view, compact,
                     onBack = ::close, onFind = { if (state.findOpen) closeFind() else openFind() },
-                    onShare = { shareFiles(context, listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
+                    onShare = { apps.share(listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
                     onCopy = ::copySelection, onCopyPage = ::copyPage,
                     night = night, onNight = { vm.settingsStore.update { it.copy(pdfNight = !it.pdfNight) } },
                 )

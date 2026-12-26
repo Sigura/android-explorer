@@ -44,12 +44,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.formatSize
-import com.mediaviewer.ui.common.shareFiles
 import java.text.DateFormat
 import java.util.Date
 
@@ -60,7 +59,7 @@ import java.util.Date
 @Composable
 fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier = Modifier) {
     val settings by vm.settings.collectAsState()
-    val ctx = LocalContext.current
+    val apps = LocalOtherApps.current
     val first = remember { FocusRequester() }
     var showInfo by remember { mutableStateOf(false) }
     val e = c.current
@@ -135,7 +134,7 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
                 }
                 MenuButton(Icons.Rounded.Info, "File info") { showInfo = !showInfo }
                 // Device files aren't on this phone to share (as in the folder view).
-                if (!c.onDevice) MenuAction(c, Icons.Rounded.Share, "Share") { e?.let { shareFiles(ctx, listOf(it)) } }
+                if (!c.onDevice) MenuAction(c, Icons.Rounded.Share, "Share") { e?.let { apps.share(listOf(it)) } }
                 MenuButton(
                     if (settings.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                     if (settings.muted) "Unmute" else "Mute",
