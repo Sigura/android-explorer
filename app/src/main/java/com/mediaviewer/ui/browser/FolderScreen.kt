@@ -609,7 +609,7 @@ private fun Modifier.densityGestures(onZoom: (Int) -> Unit, onTwoFingerTap: (Off
     pointerInput(Unit) {
         awaitEachGesture {
             val first = awaitFirstDown(requireUnconsumed = false)
-            val start = android.os.SystemClock.uptimeMillis()
+            val start = com.mediaviewer.platform.SystemClock.uptimeMillis()
             val downAt = HashMap<androidx.compose.ui.input.pointer.PointerId, Offset>()
             downAt[first.id] = first.position
             var acc = 1f
@@ -638,7 +638,7 @@ private fun Modifier.densityGestures(onZoom: (Int) -> Unit, onTwoFingerTap: (Off
                     }
                 }
             } while (ev.changes.any { it.pressed })
-            val quick = android.os.SystemClock.uptimeMillis() - start < viewConfiguration.longPressTimeoutMillis
+            val quick = com.mediaviewer.platform.SystemClock.uptimeMillis() - start < viewConfiguration.longPressTimeoutMillis
             if (maxPointers == 2 && !zoomed && travel <= viewConfiguration.touchSlop && quick) onTwoFingerTap(first.position)
         }
     }.pointerInput(Unit) {

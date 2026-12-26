@@ -9,7 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.util.Log
+import com.mediaviewer.platform.Log
 import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.RecentSources

@@ -11,7 +11,7 @@ import android.graphics.Paint
 import android.graphics.Point
 import android.net.Uri
 import android.os.Build
-import android.util.Log
+import com.mediaviewer.platform.Log
 import android.view.View
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -99,7 +99,7 @@ fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier
         delay(300)
         visible = true
         while (true) {
-            elapsed = android.os.SystemClock.uptimeMillis() - busy.startedAt
+            elapsed = com.mediaviewer.platform.SystemClock.uptimeMillis() - busy.startedAt
             delay(500)
         }
     }

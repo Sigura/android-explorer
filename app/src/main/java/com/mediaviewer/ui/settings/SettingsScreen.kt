@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.data.settings.MouseMode
 import com.mediaviewer.data.settings.RestoreMode
-import com.mediaviewer.data.settings.SettingsStore
+import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.data.settings.ThemeMode
 import com.mediaviewer.data.settings.Transition
 import com.mediaviewer.data.thumbs.TextDecode
@@ -199,7 +199,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
         item { Header("Home screen") }
         item {
-            SliderRow("Recent folders", s.recentCount, 1..SettingsStore.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
+            SliderRow("Recent folders", s.recentCount, 1..SettingsStorage.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
         }
         item {
             SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
@@ -207,7 +207,7 @@ fun SettingsScreen(vm: AppViewModel) {
         if (s.recentFiles) {
             item { SliderRow("Recent files: days back", s.recentDays, 1..90, "${s.recentDays}") { v -> up { it.copy(recentDays = v) } } }
             item {
-                SliderRow("Recent files: files per group", s.recentPerGroup, 50..SettingsStore.MAX_RECENT_FILES, "${s.recentPerGroup}", step = 50) { v ->
+                SliderRow("Recent files: files per group", s.recentPerGroup, 50..SettingsStorage.MAX_RECENT_FILES, "${s.recentPerGroup}", step = 50) { v ->
                     up { it.copy(recentPerGroup = v) }
                 }
             }

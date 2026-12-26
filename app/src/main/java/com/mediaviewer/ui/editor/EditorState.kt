@@ -1,6 +1,6 @@
 package com.mediaviewer.ui.editor
 
-import android.os.SystemClock
+import com.mediaviewer.platform.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue

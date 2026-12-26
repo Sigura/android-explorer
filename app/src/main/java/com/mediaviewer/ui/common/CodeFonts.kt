@@ -2,7 +2,7 @@ package com.mediaviewer.ui.common
 
 import android.content.Context
 import android.graphics.Typeface
-import android.util.Log
+import com.mediaviewer.platform.Log
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle

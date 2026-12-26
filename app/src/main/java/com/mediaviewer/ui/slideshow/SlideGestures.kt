@@ -1,6 +1,6 @@
 package com.mediaviewer.ui.slideshow
 
-import android.os.SystemClock
+import com.mediaviewer.platform.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan

@@ -111,7 +111,7 @@ class FileFinder(
         try {
             FileSearch.matchLines(text, re)
         } catch (x: StackOverflowError) {
-            android.util.Log.w("MediaViewer", "Search: the pattern is too deep for a line of ${e.path}")
+            com.mediaviewer.platform.Log.w("MediaViewer", "Search: the pattern is too deep for a line of ${e.path}")
             null
         }
 

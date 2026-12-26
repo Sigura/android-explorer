@@ -5,7 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.util.Log
+import com.mediaviewer.platform.Log
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileNotFoundException

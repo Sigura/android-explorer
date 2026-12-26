@@ -1,6 +1,6 @@
 package com.mediaviewer.data.mtp
 
-import android.util.Log
+import com.mediaviewer.platform.Log
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.domain.model.FileEntry

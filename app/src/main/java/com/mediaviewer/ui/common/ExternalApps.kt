@@ -8,7 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.TransactionTooLargeException
-import android.util.Log
+import com.mediaviewer.platform.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.mediaviewer.data.fs.FileTypes

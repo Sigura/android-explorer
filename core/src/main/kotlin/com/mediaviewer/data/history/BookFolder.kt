@@ -91,7 +91,7 @@ object BookFolder {
      * files are here, moves to [folder]. Only folders on storage that is present count as gone,
      * so a book on an unplugged SD card keeps its history.
      */
-    private fun adoptMoved(folder: String, queue: List<FileEntry>, history: HistoryStore): FolderHistory? {
+    private fun adoptMoved(folder: String, queue: List<FileEntry>, history: HistoryStorage): FolderHistory? {
         // Device folders can't be checked without the device: they never count as gone.
         val orphans = history.orphans { path -> MtpPaths.isMtp(path) || File(path).exists() || !File(storageRoot(path)).exists() }
         if (orphans.isEmpty()) return null
@@ -119,7 +119,7 @@ object BookFolder {
     private fun repeatOf(h: FolderHistory?): Int = if (h?.shuffle == true) h.repeat else 0
 
     /** True when [folder]'s book was heard to the end: Play asks *Start over?* first (todo §3.4). */
-    fun isFinished(folder: String, history: HistoryStore): Boolean = history.folder(folder)?.finished == true
+    fun isFinished(folder: String, history: HistoryStorage): Boolean = history.folder(folder)?.finished == true
 
     /** The queue in play order: shuffled in music mode, from the saved seed and pinned file. */
     private fun ordered(queue: List<FileEntry>, h: FolderHistory?): List<FileEntry> =
@@ -129,7 +129,7 @@ object BookFolder {
      * Continue where the book stopped, with smart rewind (books only: music resumes where it
      * stopped). A finished book, or one whose current file is gone, starts from the beginning.
      */
-    fun resume(folder: String, history: HistoryStore, legacyCharset: Charset): ResumePoint? {
+    fun resume(folder: String, history: HistoryStorage, legacyCharset: Charset): ResumePoint? {
         val plain = queue(folder, legacyCharset)
         if (plain.isEmpty()) return null
         val h = history.folder(folder)?.takeIf { it.currentPath != null || it.finished } ?: adoptMoved(folder, plain, history) ?: history.folder(folder)
@@ -164,7 +164,7 @@ object BookFolder {
      * A tap on one file (todo §4.1): the folder's queue from that file — at its saved position in
      * book mode, from the start in music mode or when it was heard to the end. Null when [path] isn't playable.
      */
-    fun startAt(path: String, history: HistoryStore, legacyCharset: Charset): ResumePoint? {
+    fun startAt(path: String, history: HistoryStorage, legacyCharset: Charset): ResumePoint? {
         val folder = parentOf(path) ?: return null
         val h = history.folder(folder)
         val queue = ordered(queue(folder, legacyCharset), h)

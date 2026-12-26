@@ -7,7 +7,7 @@ import android.mtp.MtpObjectInfo
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import android.os.ParcelFileDescriptor
-import android.util.Log
+import com.mediaviewer.platform.Log
 import com.mediaviewer.data.fs.TAG
 import java.io.File
 

@@ -2,7 +2,7 @@ package com.mediaviewer.data.fs
 
 import android.os.Build
 import android.os.FileObserver
-import android.util.Log
+import com.mediaviewer.platform.Log
 import com.mediaviewer.domain.SlideOrder
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType

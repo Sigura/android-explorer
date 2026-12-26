@@ -1,7 +1,7 @@
 package com.mediaviewer.data.fs
 
-import android.os.SystemClock
-import android.util.Log
+import com.mediaviewer.platform.SystemClock
+import com.mediaviewer.platform.Log
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import kotlinx.coroutines.Dispatchers

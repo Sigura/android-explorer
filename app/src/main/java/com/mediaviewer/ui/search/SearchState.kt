@@ -1,6 +1,6 @@
 package com.mediaviewer.ui.search
 
-import android.os.SystemClock
+import com.mediaviewer.platform.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf

@@ -1,6 +1,6 @@
 package com.mediaviewer.data.fs
 
-import android.util.Log
+import com.mediaviewer.platform.Log
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
