@@ -1,7 +1,6 @@
 package com.mediaviewer.data.fs
 
-import android.content.Context
-import android.util.Log
+import com.mediaviewer.platform.Log
 import java.io.File
 
 /**
@@ -10,10 +9,10 @@ import java.io.File
  * even for huge files. It is removed for good when the undo snackbar closes.
  * Pending entries are kept in a small file and purged on the next start if the app was killed.
  */
-class Trash(context: Context) {
+class Trash(filesDir: File) {
     data class Ticket(val original: String, val trashed: String)
 
-    private val pendingFile = File(context.filesDir, "pending_trash.txt")
+    private val pendingFile = File(filesDir, "pending_trash.txt")
     private val pending = LinkedHashMap<String, Ticket>()
 
     init {

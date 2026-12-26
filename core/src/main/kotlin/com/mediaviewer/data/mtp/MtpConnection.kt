@@ -1,7 +1,7 @@
 package com.mediaviewer.data.mtp
 
-import android.os.SystemClock
-import android.util.Log
+import com.mediaviewer.platform.SystemClock
+import com.mediaviewer.platform.Log
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderScanner

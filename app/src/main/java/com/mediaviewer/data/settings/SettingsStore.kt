@@ -10,7 +10,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.mediaviewer.domain.CropMode
+import com.mediaviewer.data.settings.SettingsStorage.Companion.MAX_RECENT
+import com.mediaviewer.data.settings.SettingsStorage.Companion.MAX_RECENT_FILES
 import com.mediaviewer.domain.FolderSort
 import com.mediaviewer.domain.SearchKind
 import com.mediaviewer.domain.SearchPrefs
@@ -28,134 +29,36 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Transition { NONE, FADE, SLIDE }
-enum class RestoreMode { OFF, FOLDER, FOLDER_AND_SLIDESHOW }
-enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
-
-/** README §2, "Desktops": AUTO = desktop clicks in Samsung DeX and on Chromebooks, gallery clicks elsewhere. */
-enum class MouseMode { AUTO, GALLERY, DESKTOP }
-
-/** Every setting from README §9. Stored as soon as it changes (README §7.1). */
-data class AppSettings(
-    val intervalSec: Int = 14,
-    val transition: Transition = Transition.FADE,
-    val invertSwipe: Boolean = false,
-    val random: Boolean = false,
-    val restore: RestoreMode = RestoreMode.FOLDER_AND_SLIDESHOW,
-    val largeGifMb: Int = 40,
-    /** Videos longer than this resume where the slideshow left them, and make lecture folders (README §3.11); 0 = off. */
-    val longVideoMin: Int = 3,
-    /** "Text files without encoding" (README §3.10); empty = by device language. */
-    val textCharset: String = "",
-    val muted: Boolean = true,
-    val tileDp: Int = 160,
-    /** The thumbnail size follows the window width until the user picks one (README §2, "Folder view"). */
-    val tileAuto: Boolean = true,
-    val cropMode: CropMode = CropMode.SMART,
-    val cropThresholdPct: Int = 10,
-    val sort: SortSpec = SortSpec(),
-    val showHidden: Boolean = false,
-    val theme: ThemeMode = ThemeMode.SYSTEM,
-    val favourites: Set<String> = emptySet(),
-    /** Files kept at the top of their folder, after its folders, and first in its slideshow (README §2, "Folder view"). */
-    val favouriteFiles: Set<String> = emptySet(),
-    /**
-     * Cameras and phones seen before (todo §11.4), by device key (`MtpPaths.deviceKey`) → name:
-     * recent folders and favourites on one show its name while it is unplugged.
-     */
-    val knownDevices: Map<String, String> = emptyMap(),
-    /** How many recent folders the root screen shows (README §4 "Root"); up to MAX_RECENT are kept. */
-    val recentCount: Int = 20,
-    val showNames: Boolean = false,
-    /** The tap-zone hint has been shown once in the slideshow (README §5.2). */
-    val zonesHintShown: Boolean = false,
-    val mouseMode: MouseMode = MouseMode.AUTO,
-    /** The "maximise the window" hint has been shown once in a windowed slideshow (README §3.9). */
-    val windowHintShown: Boolean = false,
-    /** Editor text size in sp (todo §6.6), one of `EDITOR_TEXT_STEPS`. */
-    val editorTextSp: Int = 14,
-    /** Long lines wrap in the editor and in read-only files (todo §11.2). */
-    val editorWrap: Boolean = true,
-    /** Code, logs and tables in the bundled JetBrains Mono; false = the system monospace (todo §10.9). */
-    val codeFontBundled: Boolean = true,
-    /** Editor colour theme id (`EditorThemes`); "" = *Default*, by the app's day / night (todo §10.8). */
-    val editorTheme: String = "",
-    /** Line numbers in a gutter, and tabs / trailing spaces marked (todo §10.8). */
-    val editorLineNumbers: Boolean = false,
-    /** PDF viewer: pages drawn with their colours inverted, light text on dark. */
-    val pdfNight: Boolean = false,
-    val editorWhitespace: Boolean = false,
-    /** A tap on a text file opens the editor; otherwise another app (todo §6.2). */
-    val textInApp: Boolean = true,
-    /** The player is collapsed to its slim bar (todo §4.3). */
-    val playerCompact: Boolean = false,
-    /** Skip back / forward in books and in music mode, seconds (todo §4.6). */
-    val skipBookSec: Int = 30,
-    val skipMusicSec: Int = 10,
-    /** The player leaves out silent stretches (todo §4.6). */
-    val skipSilence: Boolean = false,
-    /** The battery-optimisation hint has been shown once (todo §3.3). */
-    val batteryHintShown: Boolean = false,
-    /** *Recent files* on the home screen (todo §12): on, how many days back, files per group. */
-    val recentFiles: Boolean = true,
-    val recentDays: Int = 30,
-    val recentPerGroup: Int = 500,
-    /** The source table (domain/RecentSources); empty = the default table. */
-    val recentRules: String = "",
-)
-
-/** README §7.2. The anchor is the key of the first visible item plus its pixel offset. */
-data class RecentFolder(
-    val path: String,
-    val lastOpened: Long,
-    val anchorKey: String? = null,
-    val anchorOffset: Int = 0,
-    val lastViewed: String? = null,
-)
-
-/** README §7.3. */
-data class SlideshowSession(
-    val active: Boolean,
-    val folder: String,
-    val current: String,
-    val random: Boolean,
-    val seed: Long,
-    val pinnedFirst: String?,
-    val positionMs: Long,
-    val listCount: Int,
-    val listHash: Int,
-)
-
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-class SettingsStore(context: Context, private val scope: CoroutineScope) {
+class SettingsStore(context: Context, private val scope: CoroutineScope) : SettingsStorage {
     private val store = context.applicationContext.dataStore
     private val mutex = Mutex()
 
     private val _settings = MutableStateFlow(AppSettings())
-    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+    override val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private val _recent = MutableStateFlow<List<RecentFolder>>(emptyList())
-    val recent: StateFlow<List<RecentFolder>> = _recent.asStateFlow()
+    override val recent: StateFlow<List<RecentFolder>> = _recent.asStateFlow()
 
-    var session: SlideshowSession? = null
+    override var session: SlideshowSession? = null
         private set
 
     /** The recent files folder open when the app stopped (todo §12): restored before *Recent*, which it never enters. */
-    var lastRecentFolder: String? = null
+    override var lastRecentFolder: String? = null
         private set
 
     private val _folderSorts = MutableStateFlow<Map<String, FolderSort>>(emptyMap())
     /** Sort chosen in a folder's top bar, by folder path (README §2, "Folder view"); oldest dropped first. */
-    val folderSorts: StateFlow<Map<String, FolderSort>> = _folderSorts.asStateFlow()
+    override val folderSorts: StateFlow<Map<String, FolderSort>> = _folderSorts.asStateFlow()
 
     private val _favouriteOrders = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     /** Favourite files put in order by hand, by folder path; oldest dropped first. */
-    val favouriteOrders: StateFlow<Map<String, List<String>>> = _favouriteOrders.asStateFlow()
+    override val favouriteOrders: StateFlow<Map<String, List<String>>> = _favouriteOrders.asStateFlow()
 
     private val _search = MutableStateFlow(SearchPrefs())
     /** *Search files*: the last search, folders searched before and earlier searches. */
-    val search: StateFlow<SearchPrefs> = _search.asStateFlow()
+    override val search: StateFlow<SearchPrefs> = _search.asStateFlow()
 
     private val _loaded = MutableStateFlow(false)
     /** The splash screen stays up until this is true, so the UI never flashes defaults. */
@@ -218,7 +121,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         val favouriteOrders = stringPreferencesKey("favourite_orders")
     }
 
-    suspend fun load() {
+    override suspend fun load() {
         val p = try {
             store.data.first()
         } catch (e: Exception) {
@@ -236,14 +139,14 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         _loaded.value = true
     }
 
-    fun update(transform: (AppSettings) -> AppSettings) {
+    override fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
         if (next == _settings.value) return
         _settings.value = next
         write { write(it, next) }
     }
 
-    fun updateRecent(transform: (List<RecentFolder>) -> List<RecentFolder>) {
+    override fun updateRecent(transform: (List<RecentFolder>) -> List<RecentFolder>) {
         val next = transform(_recent.value).sortedByDescending { it.lastOpened }.take(MAX_RECENT)
         _recent.value = next
         val json = JSONArray().apply {
@@ -258,7 +161,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
     }
 
     /** Remembers [sort] for [path]; null goes back to the default order. */
-    fun setFolderSort(path: String, sort: FolderSort?) {
+    override fun setFolderSort(path: String, sort: FolderSort?) {
         val next = LinkedHashMap(_folderSorts.value)
         next.remove(path)
         if (sort != null) next[path] = sort
@@ -271,7 +174,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
     }
 
     /** Remembers the order of [path]'s favourite files; null or empty goes back to the folder's sort. */
-    fun setFavouriteOrder(path: String, order: List<String>?) {
+    override fun setFavouriteOrder(path: String, order: List<String>?) {
         val next = LinkedHashMap(_favouriteOrders.value)
         next.remove(path)
         if (!order.isNullOrEmpty()) next[path] = order
@@ -283,7 +186,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         write { it[K.favouriteOrders] = json }
     }
 
-    fun saveSearch(prefs: SearchPrefs) {
+    override fun saveSearch(prefs: SearchPrefs) {
         if (prefs == _search.value) return
         _search.value = prefs
         val json = JSONObject().put("last", queryJson(prefs.last)).put("folders", JSONArray(prefs.folders))
@@ -326,13 +229,13 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
         SearchPrefs()
     }
 
-    fun saveLastRecentFolder(path: String?) {
+    override fun saveLastRecentFolder(path: String?) {
         if (path == lastRecentFolder) return
         lastRecentFolder = path
         write { if (path == null) it.remove(K.lastRecentFolder) else it[K.lastRecentFolder] = path }
     }
 
-    fun saveSession(s: SlideshowSession?) {
+    override fun saveSession(s: SlideshowSession?) {
         session = s
         val json = s?.let {
             JSONObject().put("active", it.active).put("folder", it.folder).put("current", it.current)
@@ -348,7 +251,7 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
                 try {
                     store.edit(block)
                 } catch (e: Exception) {
-                    android.util.Log.w("MediaViewer", "Settings write failed", e)
+                    com.mediaviewer.platform.Log.w("MediaViewer", "Settings write failed", e)
                 }
             }
         }
@@ -513,9 +416,6 @@ class SettingsStore(context: Context, private val scope: CoroutineScope) {
     }
 
     companion object {
-        const val MAX_RECENT = 50
-        const val MAX_RECENT_FILES = 2000
-
         /** Folders whose own sort is kept; a few dozen bytes each. */
         const val MAX_FOLDER_SORTS = 2000
     }

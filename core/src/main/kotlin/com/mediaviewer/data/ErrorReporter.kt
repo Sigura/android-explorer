@@ -1,7 +1,6 @@
 package com.mediaviewer.data
 
-import android.content.Context
-import android.util.Log
+import com.mediaviewer.platform.Log
 import com.mediaviewer.data.fs.TAG
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +35,8 @@ data class UiMessage(
  * Ignore-and-notify error handling (README §2.1): every error is logged with the `MediaViewer`
  * tag and kept in a 200-entry log; read errors from one folder within 2 s become one message.
  */
-class ErrorReporter(context: Context, private val scope: CoroutineScope) {
-    private val logFile = File(context.filesDir, "error_log.txt")
+class ErrorReporter(filesDir: File, private val scope: CoroutineScope) {
+    private val logFile = File(filesDir, "error_log.txt")
     private val _log = MutableStateFlow<List<ErrorRecord>>(emptyList())
     val log: StateFlow<List<ErrorRecord>> = _log.asStateFlow()
 

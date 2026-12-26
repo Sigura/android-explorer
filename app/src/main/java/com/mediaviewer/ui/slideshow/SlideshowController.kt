@@ -1,8 +1,8 @@
 package com.mediaviewer.ui.slideshow
 
 import android.net.Uri
-import android.os.SystemClock
-import android.util.Log
+import com.mediaviewer.platform.SystemClock
+import com.mediaviewer.platform.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf

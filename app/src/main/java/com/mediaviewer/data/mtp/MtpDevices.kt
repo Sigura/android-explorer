@@ -10,14 +10,14 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.mtp.MtpDevice
 import android.os.Build
-import android.util.Log
+import com.mediaviewer.platform.Log
 import androidx.core.content.ContextCompat
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.Volume
-import com.mediaviewer.data.settings.SettingsStore
+import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap
  * into a mirror in the app's cache to be shown, since the slideshow, players and decoders all
  * read local files.
  */
-class MtpDevices(private val context: Context, private val scope: CoroutineScope, private val settings: SettingsStore) {
+class MtpDevices(private val context: Context, private val scope: CoroutineScope, private val settings: SettingsStorage) {
     enum class State { NO_ACCESS, OPENING, READY, FAILED }
 
     data class Device(

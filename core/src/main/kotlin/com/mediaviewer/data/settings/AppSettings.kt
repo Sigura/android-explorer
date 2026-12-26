@@ -1,0 +1,102 @@
+package com.mediaviewer.data.settings
+
+import com.mediaviewer.domain.CropMode
+import com.mediaviewer.domain.SortSpec
+
+enum class Transition { NONE, FADE, SLIDE }
+enum class RestoreMode { OFF, FOLDER, FOLDER_AND_SLIDESHOW }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
+
+/** README §2, "Desktops": AUTO = desktop clicks in Samsung DeX and on Chromebooks, gallery clicks elsewhere. */
+enum class MouseMode { AUTO, GALLERY, DESKTOP }
+
+/** Every setting from README §9. Stored as soon as it changes (README §7.1). */
+data class AppSettings(
+    val intervalSec: Int = 14,
+    val transition: Transition = Transition.FADE,
+    val invertSwipe: Boolean = false,
+    val random: Boolean = false,
+    val restore: RestoreMode = RestoreMode.FOLDER_AND_SLIDESHOW,
+    val largeGifMb: Int = 40,
+    /** Videos longer than this resume where the slideshow left them, and make lecture folders (README §3.11); 0 = off. */
+    val longVideoMin: Int = 3,
+    /** "Text files without encoding" (README §3.10); empty = by device language. */
+    val textCharset: String = "",
+    val muted: Boolean = true,
+    val tileDp: Int = 160,
+    /** The thumbnail size follows the window width until the user picks one (README §2, "Folder view"). */
+    val tileAuto: Boolean = true,
+    val cropMode: CropMode = CropMode.SMART,
+    val cropThresholdPct: Int = 10,
+    val sort: SortSpec = SortSpec(),
+    val showHidden: Boolean = false,
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val favourites: Set<String> = emptySet(),
+    /** Files kept at the top of their folder, after its folders, and first in its slideshow (README §2, "Folder view"). */
+    val favouriteFiles: Set<String> = emptySet(),
+    /**
+     * Cameras and phones seen before (todo §11.4), by device key (`MtpPaths.deviceKey`) → name:
+     * recent folders and favourites on one show its name while it is unplugged.
+     */
+    val knownDevices: Map<String, String> = emptyMap(),
+    /** How many recent folders the root screen shows (README §4 "Root"); up to MAX_RECENT are kept. */
+    val recentCount: Int = 20,
+    val showNames: Boolean = false,
+    /** The tap-zone hint has been shown once in the slideshow (README §5.2). */
+    val zonesHintShown: Boolean = false,
+    val mouseMode: MouseMode = MouseMode.AUTO,
+    /** The "maximise the window" hint has been shown once in a windowed slideshow (README §3.9). */
+    val windowHintShown: Boolean = false,
+    /** Editor text size in sp (todo §6.6), one of `EDITOR_TEXT_STEPS`. */
+    val editorTextSp: Int = 14,
+    /** Long lines wrap in the editor and in read-only files (todo §11.2). */
+    val editorWrap: Boolean = true,
+    /** Code, logs and tables in the bundled JetBrains Mono; false = the system monospace (todo §10.9). */
+    val codeFontBundled: Boolean = true,
+    /** Editor colour theme id (`EditorThemes`); "" = *Default*, by the app's day / night (todo §10.8). */
+    val editorTheme: String = "",
+    /** Line numbers in a gutter, and tabs / trailing spaces marked (todo §10.8). */
+    val editorLineNumbers: Boolean = false,
+    /** PDF viewer: pages drawn with their colours inverted, light text on dark. */
+    val pdfNight: Boolean = false,
+    val editorWhitespace: Boolean = false,
+    /** A tap on a text file opens the editor; otherwise another app (todo §6.2). */
+    val textInApp: Boolean = true,
+    /** The player is collapsed to its slim bar (todo §4.3). */
+    val playerCompact: Boolean = false,
+    /** Skip back / forward in books and in music mode, seconds (todo §4.6). */
+    val skipBookSec: Int = 30,
+    val skipMusicSec: Int = 10,
+    /** The player leaves out silent stretches (todo §4.6). */
+    val skipSilence: Boolean = false,
+    /** The battery-optimisation hint has been shown once (todo §3.3). */
+    val batteryHintShown: Boolean = false,
+    /** *Recent files* on the home screen (todo §12): on, how many days back, files per group. */
+    val recentFiles: Boolean = true,
+    val recentDays: Int = 30,
+    val recentPerGroup: Int = 500,
+    /** The source table (domain/RecentSources); empty = the default table. */
+    val recentRules: String = "",
+)
+
+/** README §7.2. The anchor is the key of the first visible item plus its pixel offset. */
+data class RecentFolder(
+    val path: String,
+    val lastOpened: Long,
+    val anchorKey: String? = null,
+    val anchorOffset: Int = 0,
+    val lastViewed: String? = null,
+)
+
+/** README §7.3. */
+data class SlideshowSession(
+    val active: Boolean,
+    val folder: String,
+    val current: String,
+    val random: Boolean,
+    val seed: Long,
+    val pinnedFirst: String?,
+    val positionMs: Long,
+    val listCount: Int,
+    val listHash: Int,
+)

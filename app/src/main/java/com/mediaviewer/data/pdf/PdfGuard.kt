@@ -1,6 +1,6 @@
 package com.mediaviewer.data.pdf
 
-import android.util.Log
+import com.mediaviewer.platform.Log
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong

@@ -159,7 +159,7 @@ class PdfSession(private val file: File, private val password: String?) {
             try {
                 p?.close()
             } catch (e: Exception) {
-                android.util.Log.w("MediaViewer", "Closing ${file.path}", e)
+                com.mediaviewer.platform.Log.w("MediaViewer", "Closing ${file.path}", e)
             }
         }
         scope.cancel()

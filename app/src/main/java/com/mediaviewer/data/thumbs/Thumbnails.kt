@@ -15,8 +15,8 @@ import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
-import android.os.SystemClock
-import android.util.Log
+import com.mediaviewer.platform.SystemClock
+import com.mediaviewer.platform.Log
 import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,7 +29,7 @@ import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.meta.MediaMeta
-import com.mediaviewer.data.meta.MetaStore
+import com.mediaviewer.data.meta.MetaStorage
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.tags.FileSource
@@ -134,7 +134,7 @@ private class DecodeAttempt(val path: String, val scale: Int) : AbstractCoroutin
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Thumbnails(
-    private val meta: MetaStore,
+    private val meta: MetaStorage,
     private val errors: ErrorReporter,
 ) {
     /** A thumbnail, the tile width it was decoded for, and the file's size and mtime then. */
