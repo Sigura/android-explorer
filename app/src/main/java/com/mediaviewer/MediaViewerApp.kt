@@ -97,7 +97,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
         // The crash screen's own process needs nothing else (README §3.5).
         if (CrashHandler.isCrashProcess(this)) return
         CrashHandler.install(this)
-        PdfGuard.init(filesDir, lastExitNativeCrash())
+        PdfGuard.init(filesDir, lastExitNativeCrash(), android.os.Process.myPid())
         MediaScan.install(this)
         // Books on a camera or phone over USB (todo §11.4): their folders come from the device.
         BookFolder.device = object : BookFolder.Device {

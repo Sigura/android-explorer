@@ -19,15 +19,18 @@ object PdfGuard {
     @Volatile private var dir: File? = null
     private var crashed: MutableSet<String>? = null
     private var nativeCrash: Boolean? = null
+    @Volatile private var pid = 0
 
     /**
      * Called once from `Application.onCreate` (each call is a new start for the tests); touches no
      * files. [lastExitNativeCrash]: how the last process ended, where Android says (API 30+); a
-     * process that was killed or swiped away leaves markers that blame nothing.
+     * process that was killed or swiped away leaves markers that blame nothing. [pid] goes into
+     * this process's marker names.
      */
     @Synchronized
-    fun init(filesDir: File, lastExitNativeCrash: Boolean? = null) {
+    fun init(filesDir: File, lastExitNativeCrash: Boolean? = null, pid: Int = 0) {
         dir = File(filesDir, "pdf_guard")
+        this.pid = pid
         crashed = null
         nativeCrash = lastExitNativeCrash
     }
@@ -98,7 +101,7 @@ object PdfGuard {
     fun <T> guard(path: String, block: () -> T): T {
         list()
         val d = dir ?: return block()
-        val marker = File(d, "${next.incrementAndGet()}-${android.os.Process.myPid()}.open")
+        val marker = File(d, "${next.incrementAndGet()}-$pid.open")
         try {
             d.mkdirs()
             marker.writeText(path)
