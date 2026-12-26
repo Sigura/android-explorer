@@ -98,7 +98,7 @@ import androidx.compose.ui.unit.sp
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.thumbs.Still
 import com.mediaviewer.data.thumbs.Thumb
-import com.mediaviewer.data.thumbs.Thumbnails
+import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.ListenStatus
 import com.mediaviewer.domain.RecentPaths
@@ -132,13 +132,13 @@ data class TileConfig(
 
 private const val RESIZE_SETTLE_MS = 300L
 
-val LocalThumbnails = staticCompositionLocalOf<Thumbnails> { error("no Thumbnails") }
+val LocalThumbnails = staticCompositionLocalOf<ThumbnailSource<ImageBitmap, *>> { error("no Thumbnails") }
 val LocalTileConfig = staticCompositionLocalOf { TileConfig(IntSize(320, 240), CropMode.SMART, 10, false) }
 
 sealed interface TileState {
     data object Placeholder : TileState
     data object Loading : TileState
-    data class Ready(val thumb: Thumb) : TileState
+    data class Ready(val thumb: Thumb<ImageBitmap>) : TileState
     data class Failed(val timedOut: Boolean) : TileState
 }
 
@@ -178,7 +178,7 @@ fun rememberThumb(entry: FileEntry, gate: ScrollGate, full: Boolean = false, fir
             try {
                 thumbs.load(entry, size.width, size.height, full, firstOnly).collect { state = TileState.Ready(it) }
                 return@LaunchedEffect
-            } catch (e: Thumbnails.DecodeFailed) {
+            } catch (e: ThumbnailSource.DecodeFailed) {
                 if (state !is TileState.Ready) state = TileState.Failed(e.timedOut)
                 if (!e.timedOut) return@LaunchedEffect
             }
@@ -577,7 +577,7 @@ fun EntryTile(
     }
     val input = remember(entry.path) { TileInput() }
     // A WebP may be animated (todo §10.2): it takes the strip path, which shows a still one as an image.
-    val webp = Thumbnails.mayAnimate(entry)
+    val webp = ThumbnailSource.mayAnimate(entry)
     val scrubbable = entry.type == MediaType.FOLDER || entry.type == MediaType.ANIMATED || entry.type == MediaType.VIDEO || webp
     TileFrame(entry, browser, input, scrubbable, requestFocus, dropModifier, swipeScrub = entry.type != MediaType.FOLDER) {
         when (entry.type) {
@@ -729,7 +729,7 @@ private fun BoxScope.FolderContent(entry: FileEntry, input: TileInput, gate: Scr
     }
     // An empty or unreadable folder (e.g. Android/data) has no groups at all.
     val group = folder?.takeIf { it.groupCount > 0 }?.let { input.index(it.groupCount) ?: autoGroup.coerceIn(0, it.groupCount - 1) } ?: 0
-    var stills by remember(entry.path) { mutableStateOf<List<Still>>(emptyList()) }
+    var stills by remember(entry.path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
     LaunchedEffect(folder, group) {
         if (folder == null) return@LaunchedEffect
         folder.groups[group]?.let {
@@ -775,7 +775,7 @@ private val COLLAGE_ANGLES = floatArrayOf(-7f, 5f, 8f, -4f)
 private val COLLAGE_ALIGN = arrayOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd)
 
 @Composable
-internal fun BoxScope.Collage(stills: List<Still>) {
+internal fun BoxScope.Collage(stills: List<Still<ImageBitmap>>) {
     Box(Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 12.dp)) {
         stills.take(4).forEachIndexed { i, s ->
             val single = stills.size == 1
@@ -826,7 +826,7 @@ private fun BoxScope.PreviewContent(entry: FileEntry, gate: ScrollGate) {
 
 /** A cover, page or icon: whole on the tile's colour ([Thumb.Cover.fit]), or filling it from the top. */
 @Composable
-private fun BoxScope.CoverContent(c: Thumb.Cover) {
+private fun BoxScope.CoverContent(c: Thumb.Cover<ImageBitmap>) {
     if (c.fit) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
         Image(c.still.image, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(6.dp))

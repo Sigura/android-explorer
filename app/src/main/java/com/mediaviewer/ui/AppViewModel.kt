@@ -117,6 +117,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     val settings = mv.settings.settings
     val errors = mv.errors
     val thumbnails = mv.thumbnails
+    val pdfRendering = mv.pdfRendering
     val bookPlayer = mv.bookPlayer
     val drafts = Drafts(File(app.filesDir, "drafts"))
 

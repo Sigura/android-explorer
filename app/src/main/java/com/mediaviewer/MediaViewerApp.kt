@@ -1,7 +1,12 @@
 package com.mediaviewer
 
+import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.pdf.PdfGuard
+import com.mediaviewer.data.pdf.PdfRendering
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Typeface
+import androidx.compose.ui.graphics.ImageBitmap
 import android.os.Build
 import android.os.StrictMode
 import coil3.ImageLoader
@@ -30,6 +35,7 @@ import com.mediaviewer.data.mtp.MtpDevices
 import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.data.settings.SettingsStore
 import com.mediaviewer.data.thumbs.TextDecode
+import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.data.thumbs.Thumbnails
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.platform.AndroidClock
@@ -49,7 +55,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
     val errors by lazy { ErrorReporter(filesDir, appScope) }
     val settings: SettingsStorage by lazy { SettingsStore(this, appScope) }
     val meta: MetaStorage by lazy { MetaStore(this) }
-    val thumbnails by lazy {
+    val thumbnails: ThumbnailSource<ImageBitmap, Typeface> by lazy {
         Thumbnails(meta, errors).also {
             it.remote = { entry -> mtp.thumbnail(entry) }
             it.remoteFolder = { path -> mtp.folderPreview(path) }
@@ -81,6 +87,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
 
     val volumes: VolumeSource by lazy { AndroidVolumes(this) }
     val folderWatcher: FolderWatcher = AndroidFolderWatcher
+    val pdfRendering: PdfRendering<Bitmap> = PdfFile
 
     /** Whether this app's main process last ended in a native crash; null below Android 11, which can't say. */
     private fun lastExitNativeCrash(): Boolean? {

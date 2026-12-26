@@ -6,8 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Point
-import android.graphics.RectF
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -166,7 +164,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.pdf.PdfError
-import com.mediaviewer.data.pdf.PdfFile
+import com.mediaviewer.data.pdf.PagePoint
+import com.mediaviewer.domain.Box
 import com.mediaviewer.data.pdf.PdfGuard
 import com.mediaviewer.data.pdf.PdfLink
 import com.mediaviewer.domain.Box as PageBox
@@ -243,17 +242,17 @@ private class PdfView {
     }
 
     /** Scrolls so that [r] (points) on [page] is in view, a third from the top. */
-    fun show(page: Int, r: RectF) {
+    fun show(page: Int, r: Box) {
         val l = layout ?: return
         val pr = l.pageRect(page, zoom)
         val s = l.scale(zoom)
         y = l.clampY(pr.top + r.top * s - l.viewH / 3, zoom)
-        val cx = pr.left + r.centerX() * s
+        val cx = pr.left + (r.left + r.right) * 0.5f * s
         if (cx < x || cx > x + l.viewW) x = l.clampX(cx - l.viewW / 2, zoom)
     }
 
     /** The page under viewport point ([px], [py]) and the point on it in page points; null in a gap or beside the pages. */
-    fun hit(px: Float, py: Float): Pair<Int, Point>? {
+    fun hit(px: Float, py: Float): Pair<Int, PagePoint>? {
         val l = layout ?: return null
         if (l.count == 0) return null
         val cy = y + py
@@ -262,7 +261,7 @@ private class PdfView {
         val cx = x + px
         if (!r.contains(cx, cy)) return null
         val s = l.scale(zoom)
-        return p to Point(((cx - r.left) / s).roundToInt(), ((cy - r.top) / s).roundToInt())
+        return p to PagePoint(((cx - r.left) / s).roundToInt(), ((cy - r.top) / s).roundToInt())
     }
 }
 
@@ -316,7 +315,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
-    val session = remember(started, starts, state.attempt) { if (started) PdfSession(state.file, state.password) else null }
+    val session = remember(started, starts, state.attempt) { if (started) PdfSession(vm.pdfRendering, state.file, state.password) else null }
     SideEffect { current[0] = session }
     var sizes by remember(session) { mutableStateOf<List<PageSize>?>(null) }
     DisposableEffect(session) { onDispose { session?.close() } }
@@ -496,7 +495,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     val err = state.error
                     val sz = sizes
                     when {
-                        err != null -> Message(err, state, onOpenWith = ::openWith)
+                        err != null -> Message(err, state, vm.pdfRendering.extendedSupported, onOpenWith = ::openWith)
                         session != null && sz != null -> Pages(
                             state, session, sz, view, viewFocus, context, night,
                             onCopy = { copySelection(); state.selection = null },
@@ -747,7 +746,7 @@ private fun FindBar(state: PdfState, focus: FocusRequester, onStep: (Boolean) ->
 
 /** Encrypted, damaged, empty or crashed files: what happened, and other apps (README §3.11). */
 @Composable
-private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit) {
+private fun Message(kind: PdfError.Kind, state: PdfState, extendedSupported: Boolean, onOpenWith: () -> Unit) {
     val password = kind == PdfError.Kind.PASSWORD || kind == PdfError.Kind.WRONG_PASSWORD
     var typed by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(false) }
@@ -759,14 +758,14 @@ private fun Message(kind: PdfError.Kind, state: PdfState, onOpenWith: () -> Unit
         Icon(if (password) Icons.Rounded.Lock else Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(kind.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         val detail = when {
-            password && !PdfFile.extendedSupported -> "This version of Android can't open protected PDFs. Another app may."
+            password && !extendedSupported -> "This version of Android can't open protected PDFs. Another app may."
             kind == PdfError.Kind.CRASHED -> "It is not opened again, so the app can't close again. Another app may show it."
-            kind == PdfError.Kind.TIMEOUT -> "Rendering a page took over ${com.mediaviewer.data.thumbs.Thumbnails.DECODE_MS / 1000} s."
+            kind == PdfError.Kind.TIMEOUT -> "Rendering a page took over ${com.mediaviewer.data.thumbs.ThumbnailSource.DECODE_MS / 1000} s."
             kind == PdfError.Kind.TOO_LARGE -> "There wasn't enough memory for it. Closing other apps may help."
             else -> null
         }
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        if (password && PdfFile.extendedSupported) {
+        if (password && extendedSupported) {
             OutlinedTextField(
                 value = typed,
                 onValueChange = { typed = it },
@@ -904,17 +903,17 @@ private fun Pages(
         }
 
         // Selection (where the platform has it): long press on a word, drag to extend within the page.
-        var selectFrom by remember { mutableStateOf<Pair<Int, Point>?>(null) }
-        fun pagePoint(page: Int, at: Offset): Point? {
+        var selectFrom by remember { mutableStateOf<Pair<Int, PagePoint>?>(null) }
+        fun pagePoint(page: Int, at: Offset): PagePoint? {
             val l = view.layout ?: return null
             val r = l.pageRect(page, view.zoom)
             val s = l.scale(view.zoom)
-            return Point(
+            return PagePoint(
                 ((view.x + at.x - r.left) / s).coerceIn(0f, sizes[page].width.toFloat()).roundToInt(),
                 ((view.y + at.y - r.top) / s).coerceIn(0f, sizes[page].height.toFloat()).roundToInt(),
             )
         }
-        fun select(page: Int, from: Point, to: Point, keep: Boolean) {
+        fun select(page: Int, from: PagePoint, to: PagePoint, keep: Boolean) {
             scope.launch {
                 try {
                     val sel = session.call { it.select(page, from, to) }
@@ -934,7 +933,7 @@ private fun Pages(
             fling = scope.launch { animate(view.zoom, to, animationSpec = tween(ZOOM_ANIM_MS)) { z, _ -> view.zoomTo(z, fx, fy) } }
         }
         // A link tapped shows for a moment; after a jump inside the file, a way back for a while.
-        var flash by remember { mutableStateOf<Pair<Int, List<RectF>>?>(null) }
+        var flash by remember { mutableStateOf<Pair<Int, List<Box>>?>(null) }
         LaunchedEffect(flash) {
             if (flash != null) {
                 delay(LINK_FLASH_MS)
@@ -981,7 +980,7 @@ private fun Pages(
                 }
                 is PdfLink.Page -> {
                     view.anchor()?.let { back = it to view.page() }
-                    view.show(link.page.coerceIn(0, sizes.size - 1), RectF(0f, link.y, 1f, link.y + 1f))
+                    view.show(link.page.coerceIn(0, sizes.size - 1), Box(0f, link.y, 1f, link.y + 1f))
                 }
                 null -> empty()
             }
@@ -1135,9 +1134,9 @@ private fun Pages(
                     handleDrag = HandleDrag(
                         start,
                         sel.page,
-                        Point((if (start) fixed.right - 0.5f else fixed.left + 0.5f).roundToInt(), fixed.centerY().roundToInt()),
+                        PagePoint((if (start) fixed.right - 0.5f else fixed.left + 0.5f).roundToInt(), ((fixed.top + fixed.bottom) * 0.5f).roundToInt()),
                         Offset(r.left + (if (start) moving.left else moving.right) * sc - view.x, r.top + moving.bottom * sc - view.y),
-                        moving.height() * sc / 2,
+                        moving.height * sc / 2,
                     )
                 }) { d ->
                     val g = handleDrag ?: return@SelectionHandle
@@ -1195,7 +1194,7 @@ private fun Pages(
 
 private enum class Gesture { NONE, PAN, ZOOM, SELECT }
 
-private class HandleDrag(val start: Boolean, val page: Int, val fixed: Point, var tip: Offset, val lift: Float)
+private class HandleDrag(val start: Boolean, val page: Int, val fixed: PagePoint, var tip: Offset, val lift: Float)
 
 /** The theme's own TextView selection handles (`textSelectHandleLeft` / `Right`), so they look as elsewhere on the phone. */
 @Composable
@@ -1296,7 +1295,7 @@ private fun DrawScope.drawPages(
     state: PdfState,
     night: Boolean,
     photos: Map<Int, List<PageBox>>,
-    flash: Pair<Int, List<RectF>>?,
+    flash: Pair<Int, List<Box>>?,
 ) {
     val filter = if (night) NIGHT_FILTER else null
     val z = view.zoom
@@ -1333,8 +1332,8 @@ private fun DrawScope.drawPages(
             clipRect(left + b.left * r.width, top + b.top * r.height, left + b.right * r.width, top + b.bottom * r.height) { content(null) }
         }
         drawRect(PAGE_EDGE, Offset(left, top), Size(r.width, r.height), style = Stroke(1f))
-        fun mark(rects: List<RectF>, colour: Color) {
-            for (b in rects) drawRect(colour, Offset(left + b.left * s, top + b.top * s), Size(b.width() * s, b.height() * s))
+        fun mark(rects: List<Box>, colour: Color) {
+            for (b in rects) drawRect(colour, Offset(left + b.left * s, top + b.top * s), Size(b.width * s, b.height * s))
         }
         state.matches.forEachIndexed { i, m -> if (m.page == p) mark(m.rects, if (i == state.current) CURRENT_MATCH else MATCH) }
         state.selection?.takeIf { it.page == p }?.let { mark(it.bounds, SELECTION) }
