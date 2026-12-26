@@ -388,6 +388,8 @@ rm -f "${DEB_DIR}"/*.deb
            • Could not find some .jar of a library that exists → a download failed earlier
                and Gradle remembers it as missing:
                $0 --variant ${VARIANT} --refresh-deps
+           • "Timeout waiting to lock" → another Gradle (an IDE or a daemon) holds ~/.gradle:
+               wait for it to finish, or stop idle daemons with ./gradlew --stop
            • Dependency resolution failed → check network/proxy:
                ./gradlew $GRADLE_TASK --info
            • Out of memory → increase heap in gradle.properties:
