@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "media-viewer"
 include(":app")
+include(":core")

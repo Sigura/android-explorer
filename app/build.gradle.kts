@@ -62,7 +62,12 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
 dependencies {
+    implementation(project(":core"))
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(libs.androidx.core.ktx)
