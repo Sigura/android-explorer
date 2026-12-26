@@ -444,7 +444,7 @@ if $CHECK_FAILED; then
     exit 1
 fi
 if [[ "$PKG_MAINTAINER" == Unknown* || "$PKG_MAINTAINER" == *example.com* ]]; then
-    warn "Maintainer is a placeholder (${PKG_MAINTAINER}): set linux { debMaintainer } before publishing."
+    warn "Maintainer is a placeholder (${PKG_MAINTAINER}): set vendor (the name) and linux { debMaintainer } (the email) in nativeDistributions before publishing."
 fi
 
 RELEASE_DIR="./release"
