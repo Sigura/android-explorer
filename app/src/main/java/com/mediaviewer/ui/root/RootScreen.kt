@@ -62,9 +62,10 @@ import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.history.FolderHistory
 import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.mtp.MtpPaths
+import androidx.compose.ui.graphics.ImageBitmap
 import com.mediaviewer.data.thumbs.Still
 import com.mediaviewer.data.thumbs.Thumb
-import com.mediaviewer.data.thumbs.Thumbnails
+import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.model.FileEntry
@@ -303,13 +304,13 @@ private fun BigFolderTile(path: String, name: String, subtitle: String, onClick:
     // The same cheap-first collage as folder tiles (README §4.1, §7.2).
     val thumbs = LocalThumbnails.current
     val sizePx = with(LocalDensity.current) { IntSize(152.dp.roundToPx(), 96.dp.roundToPx()) }
-    var stills by remember(path) { mutableStateOf<List<Still>>(emptyList()) }
+    var stills by remember(path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
     LaunchedEffect(path) {
         try {
             thumbs.load(FileEntry(path, name, MediaType.FOLDER, 0, 0), sizePx.width, sizePx.height).collect { t ->
                 if (t is Thumb.Folder) stills = t.groups[0] ?: thumbs.loadFolderGroup(t, 0, sizePx.width, sizePx.height)
             }
-        } catch (e: Thumbnails.DecodeFailed) {
+        } catch (e: ThumbnailSource.DecodeFailed) {
             // Unreadable folder: plain icon.
         }
     }
