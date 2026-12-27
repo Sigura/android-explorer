@@ -38,6 +38,9 @@ import com.mediaviewer.domain.Highlight
 import com.mediaviewer.domain.Language
 import com.mediaviewer.domain.Role
 
+/** Editor text sizes in sp (todo §6.6), for the slider, pinch, `Ctrl` + wheel and `Ctrl` + `+` / `-`. */
+val EDITOR_TEXT_STEPS = intArrayOf(10, 12, 14, 16, 18, 20, 22, 24, 26, 28)
+
 /** An [EditorTheme] as Compose colours and span styles (todo §10.8). */
 @Immutable
 class EditorColours(val theme: EditorTheme, val background: Color, val text: Color, val cursor: Color, val selection: TextSelectionColors?) {

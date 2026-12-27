@@ -14,6 +14,7 @@ export TYPECHECK_WORK="${TYPECHECK_WORK:-${TMPDIR:-/tmp}/android-explorer-typech
 W="$TYPECHECK_WORK"
 SRC="${SRC:-$REPO/app/src/main/java}"
 CORE="${CORE:-$REPO/core/src/main/kotlin}"
+UI="${UI:-$REPO/ui/src/main/kotlin}"
 mkdir -p "$W"
 
 KOTLINC="${KOTLINC:-$W/kotlinc}"
@@ -39,10 +40,10 @@ JAVA_OPTS="-Xmx6g -Xss8m" "$KOTLINC/bin/kotlinc" \
   -Xskip-prerelease-check -Xsuppress-version-warnings \
   -cp "$CP" -d "$OUT" \
   -Xjava-source-roots="$T/stubs/java" \
-  "$SRC" "$CORE" "$T/stubs" > "$LOG" 2>&1
+  "$SRC" "$CORE" "$UI" "$T/stubs" > "$LOG" 2>&1
 RC=$?
 
-sed -e "s#$SRC/com/mediaviewer/##" -e "s#$CORE/com/mediaviewer/##" -e "s#$T/##" "$LOG" > "$LOG.rel"
+sed -e "s#$SRC/com/mediaviewer/##" -e "s#$CORE/com/mediaviewer/##" -e "s#$UI/com/mediaviewer/##" -e "s#$T/##" "$LOG" > "$LOG.rel"
 if [[ "${1:-}" == "--all" ]]; then
   cat "$LOG.rel"
 else

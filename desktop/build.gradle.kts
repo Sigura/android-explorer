@@ -8,12 +8,15 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
+    // Screens shared with the Android app (docs/LINUX_DESKTOP_SPEC.md §3.3, layout A).
+    sourceSets["main"].kotlin.srcDir("../ui/src/main/kotlin")
 }
 
 dependencies {
     implementation(project(":core"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutines.core)
 }
 

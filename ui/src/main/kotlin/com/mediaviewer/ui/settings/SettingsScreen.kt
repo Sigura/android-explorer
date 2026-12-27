@@ -56,9 +56,9 @@ import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.SortBy
-import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.LocalCodeFont
 import com.mediaviewer.ui.Overlay
-import com.mediaviewer.ui.common.CodeFonts
+import com.mediaviewer.ui.SettingsHost
 import com.mediaviewer.ui.editor.EDITOR_TEXT_STEPS
 import com.mediaviewer.ui.editor.EditorThemeDialog
 import com.mediaviewer.ui.editor.editorThemeName
@@ -67,7 +67,7 @@ import java.util.Date
 
 /** README §9. Every change is stored at once; there is no Save button. */
 @Composable
-fun SettingsScreen(vm: AppViewModel) {
+fun SettingsScreen(vm: SettingsHost) {
     val s by vm.settings.collectAsState()
     fun up(t: (AppSettings) -> AppSettings) = vm.settingsStore.update(t)
     val pad = WindowInsets.safeDrawing.asPaddingValues()
@@ -77,7 +77,7 @@ fun SettingsScreen(vm: AppViewModel) {
         RecentSourcesDialog(s.recentRules, onSave = { text -> up { it.copy(recentRules = text) } }, onDismiss = { sourcesDialog = false })
     }
     if (themeDialog) {
-        EditorThemeDialog(s.editorTheme, CodeFonts.family(s.codeFontBundled), onSelect = { id -> up { it.copy(editorTheme = id) } }, onDismiss = { themeDialog = false })
+        EditorThemeDialog(s.editorTheme, LocalCodeFont.current(s.codeFontBundled), onSelect = { id -> up { it.copy(editorTheme = id) } }, onDismiss = { themeDialog = false })
     }
 
     // Focus on this screen, so keys don't reach the folder grid under it.
@@ -309,7 +309,7 @@ private fun ActionRow(title: String, subtitle: String, onClick: () -> Unit) {
 
 /** README §2.1: path, reason and time of the last 200 ignored errors. */
 @Composable
-fun ErrorLogScreen(vm: AppViewModel) {
+fun ErrorLogScreen(vm: SettingsHost) {
     val log by vm.errors.log.collectAsState()
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)

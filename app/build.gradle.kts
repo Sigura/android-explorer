@@ -58,6 +58,9 @@ android {
         }
     }
 
+    // Screens shared with the desktop app (docs/LINUX_DESKTOP_SPEC.md §3.3, layout A).
+    sourceSets["main"].java.srcDir("../ui/src/main/kotlin")
+
     buildFeatures {
         compose = true
         buildConfig = true

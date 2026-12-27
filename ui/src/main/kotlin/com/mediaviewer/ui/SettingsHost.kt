@@ -1,0 +1,24 @@
+package com.mediaviewer.ui
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.font.FontFamily
+import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.settings.AppSettings
+import com.mediaviewer.data.settings.SettingsStorage
+import com.mediaviewer.data.thumbs.ThumbnailSource
+import kotlinx.coroutines.flow.StateFlow
+
+enum class Overlay { SETTINGS, ERROR_LOG, PLAYER, SEARCH }
+
+/** What the settings and error log screens use of the app; `AppViewModel` on Android. */
+interface SettingsHost {
+    val settings: StateFlow<AppSettings>
+    val settingsStore: SettingsStorage
+    val errors: ErrorReporter
+    val thumbnails: ThumbnailSource<*, *>
+    fun showOverlay(o: Overlay?)
+    fun toggleFavourite(path: String)
+}
+
+/** The editor's font for code: JetBrains Mono when `bundled`, else the system monospace. */
+val LocalCodeFont = staticCompositionLocalOf<(bundled: Boolean) -> FontFamily> { error("no code font") }

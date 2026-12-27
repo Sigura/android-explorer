@@ -143,6 +143,8 @@ Kotlin Multiplatform compiles a source set shared by an Android target and a JVM
 
 Recommendation: try A first, because milestones 0 and 1 already put every platform difference behind an interface, which is all A needs. Choose B if the IDE handles A badly.
 
+**Result of the trial (2026-12-27): A.** `SettingsScreen.kt` (with its error log screen) and `EditorColours.kt` moved to `ui/src/main/kotlin`, unchanged except for two things. They take a `SettingsHost` interface (settings, the settings store, the error log, the thumbnail cache, overlays, favourites), which `AppViewModel` implements. The code font comes from `LocalCodeFont`, because `CodeFonts` reads Android resources. The folder is a source directory of `:app` (`android.sourceSets["main"].java.srcDir`) and of `:desktop` (`kotlin.sourceSets["main"].kotlin.srcDir`, plus `compose.materialIconsExtended`). `./gradlew :app:compileDebugKotlin :desktop:compileKotlin` builds both, and the Android tests, `tools/pure-tests.sh` and `tools/typecheck/run.sh` (which now reads `ui/` too) pass. Not checked: how Android Studio shows a folder shared by two modules (**verify**).
+
 ### 3.4 Threads
 
 Unchanged from Android: Compose runs on the main thread, everything else on coroutine dispatchers. On the desktop the main thread is the AWT event thread, and `Dispatchers.Main` needs `kotlinx-coroutines-swing` (**verify**: Compose Multiplatform's desktop artifact brings it in). `Blocking.kt` (calls on a hung drive that can be abandoned) is already platform-free.

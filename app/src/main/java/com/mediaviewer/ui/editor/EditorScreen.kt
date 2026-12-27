@@ -141,9 +141,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.withContext
 
-/** Editor text sizes in sp (todo §6.6), for the slider, pinch, `Ctrl` + wheel and `Ctrl` + `+` / `-`. */
-val EDITOR_TEXT_STEPS = intArrayOf(10, 12, 14, 16, 18, 20, 22, 24, 26, 28)
-
 /** Text editor (todo §6): edit a text file, with syntax colours from its name. */
 @OptIn(FlowPreview::class)
 @Composable

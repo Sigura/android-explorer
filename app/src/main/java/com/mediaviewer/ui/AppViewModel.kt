@@ -92,8 +92,6 @@ sealed interface Screen {
 data class FindAt(val query: String, val line: Int, val column: Int)
 
 /** Screens over the current one: Back closes them and returns where it was. PLAYER = the player screen (todo §4.1). */
-enum class Overlay { SETTINGS, ERROR_LOG, PLAYER, SEARCH }
-
 /** Play was pressed on the finished book in [folder] (todo §3.4). */
 data class StartOver(val folder: String, val showPlayer: Boolean)
 
@@ -111,12 +109,12 @@ data class Busy(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AppViewModel(app: Application, private val savedState: SavedStateHandle) : AndroidViewModel(app) {
+class AppViewModel(app: Application, private val savedState: SavedStateHandle) : AndroidViewModel(app), SettingsHost {
     private val mv = app as MediaViewerApp
-    val settingsStore = mv.settings
-    val settings = mv.settings.settings
-    val errors = mv.errors
-    val thumbnails = mv.thumbnails
+    override val settingsStore = mv.settings
+    override val settings = mv.settings.settings
+    override val errors = mv.errors
+    override val thumbnails = mv.thumbnails
     val pdfRendering = mv.pdfRendering
     val bookPlayer = mv.bookPlayer
     val drafts = Drafts(File(app.filesDir, "drafts"))
@@ -689,7 +687,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         _focusTarget.value = key
     }
 
-    fun showOverlay(o: Overlay?) {
+    override fun showOverlay(o: Overlay?) {
         _overlay.value = o
     }
 
@@ -978,7 +976,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         settingsStore.updateRecent { list -> list.filter { it.path != path } }
     }
 
-    fun toggleFavourite(path: String) {
+    override fun toggleFavourite(path: String) {
         settingsStore.update { s ->
             s.copy(favourites = if (path in s.favourites) s.favourites - path else s.favourites + path)
         }
