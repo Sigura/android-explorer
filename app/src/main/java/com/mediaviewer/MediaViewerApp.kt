@@ -4,6 +4,10 @@ import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.pdf.PdfGuard
 import com.mediaviewer.data.pdf.PdfRendering
 import android.app.Application
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.ImageBitmap
@@ -49,12 +53,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
 /** Manual dependency container; the app is small enough not to need Hilt. */
 class MediaViewerApp : Application(), SingletonImageLoader.Factory {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val errors by lazy { ErrorReporter(filesDir, appScope) }
-    val settings: SettingsStorage by lazy { SettingsStore(this, appScope) }
+    val settings: SettingsStorage by lazy { SettingsStore(dataStore, appScope) }
     val meta: MetaStorage by lazy { MetaStore(this) }
     val thumbnails: ThumbnailSource<ImageBitmap, Typeface> by lazy {
         Thumbnails(meta, errors).also {
