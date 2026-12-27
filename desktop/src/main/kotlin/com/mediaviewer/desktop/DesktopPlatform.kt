@@ -18,6 +18,7 @@ import androidx.compose.ui.draganddrop.DragData
 import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.ui.input.key.KeyEvent
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.settings.MouseMode
 import com.mediaviewer.data.thumbs.ThumbnailSource
@@ -26,7 +27,9 @@ import com.mediaviewer.platform.Log
 import com.mediaviewer.platform.OtherApps
 import com.mediaviewer.ui.DroppedFiles
 import com.mediaviewer.ui.UiPlatform
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
@@ -39,6 +42,8 @@ import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTargetDropEvent
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
 import java.io.IOException
 import java.net.URI
 
@@ -166,9 +171,51 @@ private class FileSelection(private val files: List<File>) : Transferable {
     }
 }
 
-/** Other apps through `xdg-open` (the desktop's default app) and `lp` (CUPS). */
+/** *Open with*: the apps offered for [entry]; [pick] gets the chosen one, or null when cancelled. */
+class AppChoice(val entry: FileEntry, val mime: String, val apps: DesktopApps.Offer, val pick: (DesktopApp?) -> Unit)
+
+/** Other apps through `xdg-open` (the desktop's default app), the apps' own command lines (*Open with*), and `lp` (CUPS). */
 class DesktopOtherApps(private val errors: ErrorReporter) : OtherApps {
-    override suspend fun open(e: FileEntry, chooser: Boolean, positionMs: Long): Boolean = run("xdg-open", e.path)
+    /** The *Open with* list on screen, shown by the window. */
+    val choice = MutableStateFlow<AppChoice?>(null)
+
+    override suspend fun open(e: FileEntry, chooser: Boolean, positionMs: Long): Boolean {
+        if (!chooser) return run("xdg-open", e.path)
+        val mime = withContext(Dispatchers.IO) { mimeOf(e) }
+        val apps = withContext(Dispatchers.IO) { DesktopApps.forType(mime) }
+        if (apps.matching.isEmpty() && apps.others.isEmpty()) return false
+        val picked = CompletableDeferred<DesktopApp?>()
+        choice.value = AppChoice(e, mime, apps) { picked.complete(it) }
+        val app = try {
+            picked.await()
+        } finally {
+            choice.value = null
+        }
+        return app == null || launch(DesktopApps.command(app, e.path))
+    }
+
+    /** The app's own type, else the system's (`/etc/mime.types`, `~/.mime.types`). */
+    private fun mimeOf(e: FileEntry): String {
+        val m = FileTypes.mimeType(e.name, e.type)
+        if (m != "*/*") return m
+        return try {
+            Files.probeContentType(Path.of(e.path))
+        } catch (ex: IOException) {
+            Log.w(TAG, "No type for ${e.path}", ex)
+            null
+        } ?: "application/octet-stream"
+    }
+
+    /** Started and left running: an app's lifetime isn't this call's. */
+    private suspend fun launch(cmd: List<String>): Boolean = withContext(Dispatchers.IO) {
+        try {
+            ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            true
+        } catch (ex: IOException) {
+            Log.w(TAG, "Can't start ${cmd.firstOrNull()}", ex)
+            false
+        }
+    }
 
     override suspend fun openAll(entries: List<FileEntry>): Boolean = entries.all { run("xdg-open", it.path) }
 

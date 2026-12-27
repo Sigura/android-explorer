@@ -119,6 +119,7 @@ fun main(args: Array<String>) {
                     LocalUiPlatform provides platform,
                 ) {
                     DesktopRoot(vm, platform)
+                    apps.choice.collectAsState().value?.let { AppChooser(it) }
                 }
             }
         }
