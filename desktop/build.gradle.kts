@@ -18,6 +18,8 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutines.core)
+    // Dispatchers.Main on the AWT event thread, which the view model runs on.
+    implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.androidx.datastore.preferences.core)
     implementation(libs.jetbrains.lifecycle.viewmodel)
     // Android has org.json built in; SettingsStore keeps lists in it.
@@ -31,6 +33,8 @@ compose.desktop {
         mainClass = "com.mediaviewer.desktop.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
+            // From suggestRuntimeModules: DataStore's protobuf uses sun.misc.Unsafe.
+            modules("java.instrument", "jdk.unsupported")
             packageName = "media-viewer"
             packageVersion = "0.1.0"
             description = "Media Viewer"

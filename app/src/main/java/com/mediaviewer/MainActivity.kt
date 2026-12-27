@@ -23,6 +23,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.mediaviewer.ui.SavedValues
+import com.mediaviewer.ui.ShowMessages
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -242,35 +243,7 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
         }
     }
 
-    // README §2.1: auto-dismissing, grouped, never steals focus. One at a time: the newest replaces the one showing
-    // instead of waiting behind it, except that only another important one replaces an important one (the rest are dropped).
-    LaunchedEffect(Unit) {
-        var showing: UiMessage? = null
-        var job: Job? = null
-        vm.errors.messages.collect { m ->
-            if (job?.isActive == true) {
-                if (showing?.important == true && !m.important) return@collect m.onDismiss?.invoke() ?: Unit
-                job?.cancelAndJoin()
-            }
-            showing = m
-            job = launch {
-                var result: SnackbarResult? = null
-                try {
-                    result = withTimeoutOrNull(m.durationMs) {
-                        snackbar.showSnackbar(m.text, actionLabel = m.actionLabel, duration = SnackbarDuration.Indefinite)
-                    }
-                    if (result == null) snackbar.currentSnackbarData?.dismiss()
-                } finally {
-                    // Also when replaced: a delete is only made final here, so its trash entry must not be left behind.
-                    when {
-                        result == SnackbarResult.ActionPerformed && m.opensErrorLog -> vm.showOverlay(Overlay.ERROR_LOG)
-                        result == SnackbarResult.ActionPerformed -> m.onAction?.invoke()
-                        else -> m.onDismiss?.invoke()
-                    }
-                }
-            }
-        }
-    }
+    ShowMessages(vm, snackbar)
 
     Box(
         Modifier
