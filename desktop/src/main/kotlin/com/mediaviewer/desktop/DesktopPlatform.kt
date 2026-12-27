@@ -1,0 +1,188 @@
+package com.mediaviewer.desktop
+
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragData
+import androidx.compose.ui.draganddrop.dragData
+import androidx.compose.ui.input.key.KeyEvent
+import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.fs.TAG
+import com.mediaviewer.data.settings.MouseMode
+import com.mediaviewer.data.thumbs.ThumbnailSource
+import com.mediaviewer.domain.model.FileEntry
+import com.mediaviewer.platform.Log
+import com.mediaviewer.platform.OtherApps
+import com.mediaviewer.ui.DroppedFiles
+import com.mediaviewer.ui.UiPlatform
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Typeface
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
+import java.awt.dnd.DnDConstants
+import java.awt.dnd.DropTargetDropEvent
+import java.io.File
+import java.io.IOException
+import java.net.URI
+
+/** [UiPlatform] of the Linux window: always mouse and keyboard, never a TV. */
+class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>) : UiPlatform {
+    private class BackEntry(var enabled: Boolean, val onBack: () -> Unit)
+
+    private val backStack = ArrayList<BackEntry>()
+
+    override val isTelevision: Boolean = false
+
+    @Composable
+    override fun desktopClicks(mode: MouseMode): Boolean = mode != MouseMode.GALLERY
+
+    @Composable
+    override fun BackHandler(enabled: Boolean, onBack: () -> Unit) {
+        val current by rememberUpdatedState(onBack)
+        val entry = remember { BackEntry(enabled) { current() } }
+        entry.enabled = enabled
+        DisposableEffect(entry) {
+            backStack.add(entry)
+            onDispose { backStack.remove(entry) }
+        }
+    }
+
+    /** Back (Escape, Alt + ←): the newest enabled [BackHandler] takes it; false when none does. */
+    fun back(): Boolean {
+        val entry = backStack.lastOrNull { it.enabled } ?: return false
+        entry.onBack()
+        return true
+    }
+
+    override fun setThumbnailFont(bundled: Boolean) {
+        // The bundled code font is an Android resource; the desktop uses the system's monospace either way.
+        thumbnails.monoTypeface = MONO
+    }
+
+    override fun copyPath(path: String) {
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(path), null)
+    }
+
+    override fun copyFiles(entries: List<FileEntry>) {
+        val files = entries.filter { !it.isFolder }.map { File(it.path) }
+        if (files.isEmpty()) return
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(FileSelection(files), null)
+    }
+
+    // A drag out of the window needs AWT's drag source under Compose's pointer input: a later step.
+    override fun startFileDrag(entries: List<FileEntry>) = Unit
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    override fun fileDrop(onHover: (Boolean) -> Unit, onDrop: (files: DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit): DragAndDropTarget =
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) = onHover(true)
+
+            override fun onExited(event: DragAndDropEvent) = onHover(false)
+
+            override fun onEnded(event: DragAndDropEvent) = onHover(false)
+
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                onHover(false)
+                val files = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty()
+                    .mapNotNull(::pathOf)
+                if (files.isEmpty()) return false
+                // GNOME and KDE turn a Shift drag into a move.
+                val move = (event.nativeEvent as? DropTargetDropEvent)?.dropAction == DnDConstants.ACTION_MOVE
+                onDrop(LocalFiles(files), move) {}
+                return true
+            }
+        }
+
+    /** A `file:` URI's path; null for other schemes, which have no local file to copy. */
+    private fun pathOf(uri: String): String? = try {
+        File(URI(uri)).path
+    } catch (e: IllegalArgumentException) {
+        Log.w(TAG, "Dropped item isn't a local file: $uri", e)
+        null
+    } catch (e: java.net.URISyntaxException) {
+        Log.w(TAG, "Dropped item isn't a URI: $uri", e)
+        null
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    override fun acceptsDrop(event: DragAndDropEvent): Boolean = event.dragData() is DragData.FilesList
+
+    // AWT reports no repeat count; a held Enter just repeats.
+    override fun repeatCount(event: KeyEvent): Int = 0
+
+    override fun announce(text: String) = Unit
+
+    override fun Modifier.noBackSwipe(): Modifier = this
+
+    @Composable
+    override fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) = Unit
+
+    companion object {
+        val MONO: Typeface = FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL)
+            ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)!!
+    }
+}
+
+/** Files on the clipboard as a file list and as `text/uri-list`, which file managers paste. */
+private class FileSelection(private val files: List<File>) : Transferable {
+    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(DataFlavor.javaFileListFlavor, URI_LIST)
+
+    override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor in transferDataFlavors
+
+    override fun getTransferData(flavor: DataFlavor): Any = when (flavor) {
+        DataFlavor.javaFileListFlavor -> files
+        URI_LIST -> files.joinToString("\r\n") { it.toURI().toString() }
+        else -> throw UnsupportedFlavorException(flavor)
+    }
+
+    companion object {
+        val URI_LIST = DataFlavor("text/uri-list;class=java.lang.String")
+    }
+}
+
+/** Other apps through `xdg-open` (the desktop's default app) and `lp` (CUPS). */
+class DesktopOtherApps(private val errors: ErrorReporter) : OtherApps {
+    override suspend fun open(e: FileEntry, chooser: Boolean, positionMs: Long): Boolean = run("xdg-open", e.path)
+
+    override suspend fun openAll(entries: List<FileEntry>): Boolean = entries.all { run("xdg-open", it.path) }
+
+    override fun share(entries: List<FileEntry>) {
+        errors.notify("Sharing isn't available on Linux yet", log = false)
+    }
+
+    override fun print(e: FileEntry, text: () -> String?) {
+        Thread {
+            val file = text()?.let { t -> File.createTempFile("print", ".txt").apply { writeText(t); deleteOnExit() } } ?: File(e.path)
+            try {
+                val code = ProcessBuilder("lp", file.path).redirectErrorStream(true).start().waitFor()
+                if (code != 0) errors.notify("Printing ${e.name} failed (lp exited with $code)", e.path)
+            } catch (ex: IOException) {
+                Log.w(TAG, "No lp", ex)
+                errors.notify("Printing needs CUPS (the lp command)", log = false)
+            }
+        }.start()
+    }
+
+    /** Started detached: `xdg-open` returns once the app is launched. */
+    private suspend fun run(vararg cmd: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            ProcessBuilder(*cmd).redirectErrorStream(true).start().waitFor() == 0
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't run ${cmd[0]}", e)
+            false
+        }
+    }
+}
