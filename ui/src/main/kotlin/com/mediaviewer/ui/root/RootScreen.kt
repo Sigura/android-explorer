@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Search
@@ -95,6 +96,7 @@ import com.mediaviewer.ui.browser.Collage
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.Overlay
+import com.mediaviewer.ui.common.TipIconButton
 import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.middleEllipsis
 import com.mediaviewer.ui.common.volumeIcon
@@ -244,7 +246,18 @@ fun RootScreen(vm: AppViewModel) {
             if (arranging == STORAGE) {
                 ArrangeRow(volumeIcon(v), v.label, i, storage.size) { to -> move(STORAGE, storage.map { it.path }, i, to) }
             } else {
-                RootRow(volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path)) { SpaceBar(v) }
+                if (!v.mounted) {
+                    RootRow(volumeIcon(v), v.label, "Not mounted · ${formatSize(v.totalBytes)}", onClick = { vm.mountAndOpen(v) })
+                } else {
+                    RootRow(
+                        volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path),
+                        action = if (vm.canUnmount(v)) ({
+                            TipIconButton(if (v.ejectable) "Eject ${v.label}" else "Unmount ${v.label}", onClick = { vm.unmount(v) }) {
+                                Icon(Icons.Rounded.Eject, contentDescription = null)
+                            }
+                        }) else null,
+                    ) { SpaceBar(v) }
+                }
             }
         }
     }
@@ -385,6 +398,8 @@ private fun RootRow(
     onDrop: DropTarget? = null,
     /** On a device that isn't connected (todo §11.4). */
     dimmed: Boolean = false,
+    /** A button at the end of the row (⏏ on drives). */
+    action: (@Composable () -> Unit)? = null,
     extra: @Composable () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -407,6 +422,7 @@ private fun RootRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             extra()
         }
+        action?.invoke()
     }
 }
 

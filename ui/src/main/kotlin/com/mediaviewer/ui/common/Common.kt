@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.SdCard
@@ -221,7 +223,12 @@ fun stepIn(steps: IntArray, current: Int, dir: Int): Int {
 fun volumeIcon(v: Volume?): ImageVector = when {
     v == null -> Icons.Rounded.Storage
     v.device -> Icons.Rounded.PhotoCamera
+    // Linux: the home folder and the file system; other fixed disks.
+    !v.removable && v.path == System.getProperty("user.home") -> Icons.Rounded.Home
+    !v.removable && v.path == "/" -> Icons.Rounded.Computer
+    !v.removable && v.blockDevice != null -> Icons.Rounded.Storage
     !v.removable -> Icons.Rounded.PhoneAndroid
+    v.blockDevice != null && !v.label.contains("SD", ignoreCase = true) -> Icons.Rounded.Usb
     v.label.contains("USB", ignoreCase = true) -> Icons.Rounded.Usb
     else -> Icons.Rounded.SdCard
 }
