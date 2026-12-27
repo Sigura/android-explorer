@@ -176,14 +176,14 @@ Each row is an interface in `core` (milestone 1), with the Android implementatio
 | Volumes and free space | `StorageManager`, `StatFs`, `Environment` | `/proc/self/mountinfo` for the list, `java.nio.file.FileStore` for sizes; removable drives appear under `/media/$USER` and `/run/media/$USER` (**verify**) |
 | Trash and Undo | Own scheme: rename into `.mediaviewer-trash/`, purge when the snackbar closes (README §3.6) | The same code first. The system trash (`gio trash`, or the freedesktop trash specification written by hand) is a later addition (§5.2) |
 | Copy and move | `FileOps` | The same code (**verify** it has no Android calls left after milestone 1) |
-| Open, *Open with* | `Intent` + `FileProvider` (`ExternalApps`) | `xdg-open` for the default app; `gio open` / `gtk-launch` for a chosen app (**verify**). `xdg-utils` is already a dependency of the package (§7.2) |
+| Open, *Open with* | `Intent` + `FileProvider` (`ExternalApps`) | `xdg-open` for the default app. *Open with* (milestone 3): `DesktopApps` reads the `.desktop` files and `mimeapps.list` files of the XDG data and config folders, as GLib does. The default app comes first, then added associations, then the apps that list the type, minus removed ones. The chosen app starts from its `Exec` line, so neither `gio` nor `gtk-launch` is needed. Terminal apps are left out |
 | Media library refresh | `MediaScannerConnection`, `MediaStore` | Not needed |
 | Clipboard, drag and drop | `ClipboardManager`, `ClipData`, Compose drag and drop | Compose Multiplatform's clipboard and drag-and-drop APIs, which hand over AWT `Transferable` objects on the desktop (**verify** file lists to and from Files) |
 | Folder picker | Own screen (`FolderPicker`) | The same screen |
 | Printing | `PrintManager` (`Printing.kt`) | Left out at first; later `java.awt.print` or a generated PDF opened in the system viewer |
 | Keep the screen on during a slideshow | Window flag | `org.freedesktop.ScreenSaver.Inhibit` over D-Bus, or a `systemd-inhibit` child process (**verify**) |
 | Logging, clock | `android.util.Log`, `SystemClock` | `java.util.logging` to stderr and the error log; `System.nanoTime()`. `tools/pure-tests.sh` already stubs both |
-| Crash screen | A separate activity in its own process | A crash report written by an uncaught-exception handler and a dialog on the next start |
+| Crash screen | A separate activity in its own process | `DesktopCrash` (milestone 3): an uncaught exception writes `$XDG_STATE_HOME/media-viewer/crash_pending.txt` and stops the process. The next start shows the shared `CrashScreen` in its own window before anything else starts |
 | Permissions, DeX detection, sensors | Android APIs | None: the desktop mode is always on |
 
 ### 4.2 Media
@@ -197,7 +197,7 @@ Each row is an interface in `core` (milestone 1), with the Android implementatio
 | Video in tiles and the slideshow | Media3 ExoPlayer on a `TextureView` (`SlideVideoView`, `TilePlayback`) | **Not chosen.** Media3 has no desktop build. Candidates: libVLC through vlcj, GStreamer through `gst1-java-core`, libmpv. All need the native library installed (a package dependency) and are LGPL or GPL, which must be checked against this project's licence (**verify**) |
 | Listening (books, lectures) | `PlaybackService` + `BookPlayer` on Media3, media session, notification | The same player library, audio only. Media keys and the GNOME media widget need MPRIS over D-Bus (later, §5.2) |
 | PDF pages | Android's PDF renderer (`PdfFile`, `PdfGuard`) | Apache PDFBox (Apache 2.0) or PDFium bindings, in a child process if it can hang (**verify**) |
-| Databases | `SQLiteOpenHelper` (`MetaStore`, `HistoryStore`) | The same schemas on a JVM SQLite driver: `androidx.sqlite` with its bundled driver, or `sqlite-jdbc` (**verify** which; `sqlite-jdbc` needs the `java.sql` module in the runtime, §6.2) |
+| Databases | `SQLiteOpenHelper` (`MetaStore`, `HistoryStore`) | **Chosen: `org.xerial:sqlite-jdbc`** (Apache 2.0, SQLite and its native libraries in one jar, no required dependencies). The package runtime adds `java.sql`. `meta.db` (milestone 3) uses `MetaSchema` from `core`, which Android's `MetaStore` uses too, and keeps the schema version in `user_version` as `SQLiteOpenHelper` does. `history.db` follows in milestone 4 |
 | Settings | DataStore on a `Context` path | DataStore on the path in §3.5 |
 | MTP devices (phones, cameras) | `android.mtp` + USB host API behind `MtpDriver` | First: GNOME mounts MTP devices itself, and they are plain folders under `/run/user/$UID/gvfs/` (**verify** speed and the watchdog). Later, if needed: a `MtpDriver` on libmtp |
 
@@ -424,6 +424,8 @@ Work on one milestone at a time. Each ends with its gate passed, and with the An
 | **4** | The video measurement (§4.2), then video tiles, the slideshow with video, listening with `history.db` and resume | a player library | The Android slideshow and listening rules hold on Linux; a book survives quit and restart at the right position |
 | **5** | PDF, MTP through mounted folders, icon, file associations, release package with ProGuard rules | a PDF renderer | `./build-deb.sh --variant release --smoke-test --install` on a clean Ubuntu 24.04; the package checklist of §7.3 |
 | **6+** | Desktop additions (§5.2), one at a time | a D-Bus library for MPRIS | per task |
+
+**Milestone 3 status (2026-12-27).** Copy, move, trash with Undo, drops, live updates and drives already ran through the shared view model from milestone 2. Milestone 3 added the editor and search (moved to `ui/`, with draft saving through `UiPlatform.OnBackground`: Android's stop, the window losing focus on Linux, and quitting), *Open with*, the crash report and `meta.db` (rows above). Checked by `./gradlew :desktop:test` (`DesktopAppsTest`, `SqliteMetaStoreTest`), and the release package was run under Xvfb on a folder of GIFs, which wrote their rows to `meta.db`. Still to check on a real desktop: everyday file work, editing and Find, *Open with* in a GNOME session. The error log and the pending trash list are still under `$XDG_DATA_HOME`, not `$XDG_STATE_HOME` (§3.5).
 
 ### 8.2 Tests
 
