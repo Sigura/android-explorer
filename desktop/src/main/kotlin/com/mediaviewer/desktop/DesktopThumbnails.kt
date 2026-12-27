@@ -42,7 +42,6 @@ import org.jetbrains.skia.svg.SVGDOM
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -310,17 +309,5 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         const val LINE_HEIGHT = 1.2f
         const val PAPER = 0xFFF6F2E9.toInt()
         const val INK = 0xFF2B2B2B.toInt()
-    }
-}
-
-/** `meta.db` (GIF and video durations) comes with the SQLite driver of milestone 3; until then, per session. */
-class SessionMeta : MetaStorage {
-    private val map = ConcurrentHashMap<String, Triple<Long, Long, MediaMeta>>()
-
-    override fun get(path: String, size: Long, mtime: Long): MediaMeta? =
-        map[path]?.takeIf { it.first == size && it.second == mtime }?.third
-
-    override fun put(path: String, size: Long, mtime: Long, meta: MediaMeta) {
-        map[path] = Triple(size, mtime, meta)
     }
 }

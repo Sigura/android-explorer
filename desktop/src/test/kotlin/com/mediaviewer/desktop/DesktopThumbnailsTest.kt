@@ -22,7 +22,7 @@ import java.io.File
 class DesktopThumbnailsTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    private fun thumbs() = DesktopThumbnails(SessionMeta(), ErrorReporter(tmp.newFolder("state"), CoroutineScope(Dispatchers.IO)))
+    private fun thumbs() = DesktopThumbnails(SqliteMetaStore(File(tmp.newFolder("cache"), "meta.db")), ErrorReporter(tmp.newFolder("state"), CoroutineScope(Dispatchers.IO)))
 
     private fun png(file: File, w: Int, h: Int): File {
         Surface.makeRasterN32Premul(w, h).use { s ->

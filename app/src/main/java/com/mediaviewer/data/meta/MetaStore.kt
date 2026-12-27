@@ -10,26 +10,22 @@ import java.util.concurrent.ConcurrentHashMap
  * Small SQLite cache of GIF block scans and video metadata (README §4.3 and §7.4),
  * keyed by path + size + mtime. A few dozen bytes per file; entries unused for 90 days are pruned.
  */
-class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, 1), MetaStorage {
+class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, MetaSchema.VERSION), MetaStorage {
     private val memory = ConcurrentHashMap<String, MediaMeta>()
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            "CREATE TABLE meta (path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, " +
-                "w INTEGER, h INTEGER, frames INTEGER, duration INTEGER, used INTEGER)",
-        )
+        db.execSQL(MetaSchema.CREATE)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS meta")
+        db.execSQL(MetaSchema.DROP)
         onCreate(db)
     }
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         if (!db.isReadOnly) {
-            val cutoff = System.currentTimeMillis() - 90L * 24 * 3600 * 1000
-            db.delete("meta", "used < ?", arrayOf(cutoff.toString()))
+            db.execSQL(MetaSchema.PRUNE, arrayOf<Any>(MetaSchema.pruneBefore(System.currentTimeMillis())))
         }
     }
 
@@ -39,7 +35,7 @@ class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, 1
         memory[memKey(path, size, mtime)]?.let { return it }
         return try {
             readableDatabase.rawQuery(
-                "SELECT w, h, frames, duration FROM meta WHERE path = ? AND size = ? AND mtime = ?",
+                MetaSchema.SELECT,
                 arrayOf(path, size.toString(), mtime.toString()),
             ).use { c ->
                 if (!c.moveToFirst()) return null
@@ -78,7 +74,7 @@ class MetaStore(context: Context) : SQLiteOpenHelper(context, "meta.db", null, 1
 
     private fun touch(path: String) {
         try {
-            writableDatabase.execSQL("UPDATE meta SET used = ? WHERE path = ?", arrayOf<Any>(System.currentTimeMillis(), path))
+            writableDatabase.execSQL(MetaSchema.TOUCH, arrayOf<Any>(System.currentTimeMillis(), path))
         } catch (e: Exception) {
         }
     }

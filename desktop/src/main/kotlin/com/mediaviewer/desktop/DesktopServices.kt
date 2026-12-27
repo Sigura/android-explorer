@@ -72,7 +72,7 @@ class DesktopServices : AppServices {
         },
         scope,
     )
-    override val thumbnails: DesktopThumbnails = DesktopThumbnails(SessionMeta(), errors)
+    override val thumbnails: DesktopThumbnails = DesktopThumbnails(SqliteMetaStore(File(DesktopPaths.cache, "meta.db")), errors)
     override val mtp: MtpDeviceAccess = NoDevices(File(DesktopPaths.cache, "mtp"))
     override val recentFiles: RecentFilesSource = NoRecentFiles
     override val history: HistoryStorage = NoHistory

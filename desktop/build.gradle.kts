@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.jetbrains.lifecycle.viewmodel)
     // Android has org.json built in; SettingsStore keeps lists in it.
     implementation(libs.json)
+    implementation(libs.sqlite.jdbc)
 
     testImplementation(libs.junit)
 }
@@ -36,8 +37,8 @@ compose.desktop {
         }
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
-            // From suggestRuntimeModules: DataStore's protobuf uses sun.misc.Unsafe.
-            modules("java.instrument", "jdk.unsupported")
+            // From suggestRuntimeModules: DataStore's protobuf uses sun.misc.Unsafe; sqlite-jdbc is a java.sql driver.
+            modules("java.instrument", "java.sql", "jdk.unsupported")
             packageName = "media-viewer"
             packageVersion = "0.1.0"
             description = "Media Viewer"
