@@ -1,0 +1,40 @@
+Media Viewer
+Copyright Artur Dudnik. The app's own licence is not chosen yet (docs/LINUX_DESKTOP_SPEC.md §10).
+
+The package bundles these libraries, each under its own licence:
+
+Kotlin standard library, kotlinx.coroutines, kotlinx-datetime, atomicfu
+  Copyright JetBrains s.r.o. and contributors. Apache License 2.0.
+Compose Multiplatform, Skiko, JetBrains AndroidX Lifecycle
+  Copyright JetBrains s.r.o. and the Android Open Source Project. Apache License 2.0.
+  Skia: Copyright Google Inc. BSD 3-Clause License.
+AndroidX DataStore, Lifecycle, Collection, Annotation, Arch Core
+  Copyright The Android Open Source Project. Apache License 2.0.
+  Protocol Buffers, inside DataStore: Copyright Google Inc. BSD 3-Clause License.
+Okio
+  Copyright Square, Inc. Apache License 2.0.
+JSON in Java (org.json)
+  Public domain.
+SQLite JDBC driver (org.xerial:sqlite-jdbc)
+  Copyright Taro L. Saito and contributors. Apache License 2.0.
+  SQLite: public domain.
+Apache PDFBox, FontBox, PDFBox IO
+  Copyright The Apache Software Foundation. Apache License 2.0.
+  This product includes software developed at The Apache Software Foundation
+  (https://www.apache.org/).
+Apache Commons Logging
+  Copyright The Apache Software Foundation. Apache License 2.0.
+  This product includes software developed at The Apache Software Foundation
+  (https://www.apache.org/).
+gst1-java-core (GStreamer bindings for Java)
+  Copyright Neil C Smith and contributors. GNU Lesser General Public License 3.0.
+  Shipped unchanged as lib/app/gst1-java-core-*.jar, so it can be replaced with another build.
+  Source: https://github.com/gstreamer-java/gst1-java-core
+JNA (Java Native Access)
+  Copyright Timothy Wall and contributors. Apache License 2.0 or GNU LGPL 2.1, at your choice.
+The Java runtime in lib/runtime
+  OpenJDK. GNU General Public License 2.0 with the Classpath Exception; the notices of each
+  module are in lib/runtime/legal.
+
+On Debian and Ubuntu the licence texts are in /usr/share/common-licenses
+(Apache-2.0, LGPL-2.1, LGPL-3, GPL-2, BSD).

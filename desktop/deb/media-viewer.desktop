@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Media Viewer
+GenericName=File manager and media viewer
+Comment=APPLICATION_DESCRIPTION
+Exec=APPLICATION_LAUNCHER %F
+Icon=APPLICATION_ICON
+Terminal=false
+Type=Application
+Categories=DEPLOY_BUNDLE_CATEGORY
+StartupWMClass=com-mediaviewer-desktop-MainKt
+MimeType=inode/directory;image/jpeg;image/png;image/gif;image/webp;image/apng;image/bmp;image/heif;image/avif;image/svg+xml;video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/3gpp;video/mp2t;audio/mpeg;audio/mp4;audio/x-m4b;audio/flac;audio/ogg;audio/opus;audio/x-wav;application/pdf;

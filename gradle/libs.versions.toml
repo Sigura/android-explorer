@@ -25,6 +25,8 @@ sqlite-jdbc = "3.55.0.0"
 gst1-java-core = "1.4.0"
 # gst1-java-core asks for [5.2.0,6.0); pinned so builds repeat.
 jna = "5.19.1"
+# PDF pages, text and links on the Linux desktop (docs/LINUX_DESKTOP_SPEC.md §4.2): Apache 2.0, pure Java.
+pdfbox = "3.0.8"
 # SVG tiles (todo §10.10).
 androidsvg = "1.4"
 # JVM screenshot tests of the app's screens for the README.
@@ -72,6 +74,7 @@ json = { module = "org.json:json", version.ref = "json" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 gst1-java-core = { module = "org.freedesktop.gstreamer:gst1-java-core", version.ref = "gst1-java-core" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }

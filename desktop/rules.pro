@@ -17,3 +17,11 @@
 -keep class com.sun.jna.** { *; }
 -dontwarn org.freedesktop.gstreamer.**
 -dontwarn com.sun.jna.**
+# PDFBox (PDF pages): it finds fonts, filters and its resources (glyph lists, CMaps, AFM metrics) by
+# name, and commons-logging finds its logger by reflection.
+-keep class org.apache.pdfbox.** { *; }
+-keep class org.apache.fontbox.** { *; }
+-keep class org.apache.commons.logging.** { *; }
+-dontwarn org.apache.pdfbox.**
+-dontwarn org.apache.fontbox.**
+-dontwarn org.apache.commons.logging.**

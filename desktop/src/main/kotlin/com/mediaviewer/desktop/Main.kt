@@ -77,9 +77,19 @@ import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
 import com.mediaviewer.ui.root.RootScreen
 import com.mediaviewer.ui.root.TrashScreen
+import com.mediaviewer.ui.pdf.LocalPdfPlatform
+import com.mediaviewer.ui.pdf.PdfScreen
 import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.theme.MediaViewerTheme
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import com.mediaviewer.domain.model.MediaType
+import com.mediaviewer.domain.model.OtherKind
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import org.jetbrains.skia.Image
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
@@ -123,6 +133,8 @@ private class AppWindow(services: DesktopServices, val start: File?, onNewWindow
 
 fun main(args: Array<String>) {
     Log.sink = StderrLog
+    // PDFBox's list of system fonts, built on first use; it would go to ~/.pdfbox.cache.
+    System.setProperty("pdfbox.fontcache", DesktopPaths.cache.apply { mkdirs() }.path)
     DesktopCrash.install()
     DesktopCrash.takePending()?.let(::crashWindow)
     val services = DesktopServices()
@@ -130,7 +142,8 @@ fun main(args: Array<String>) {
     fun open(start: File?) {
         windows += AppWindow(services, start) { path -> open(File(path)) }
     }
-    open(args.firstOrNull()?.let { File(it).absoluteFile })
+    // Several files from the file manager: a window each.
+    if (args.isEmpty()) open(null) else args.forEach { open(File(it).absoluteFile) }
     application {
         for (w in windows) {
             key(w) {
@@ -156,6 +169,17 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
         val f = w.start ?: return@LaunchedEffect
         vm.ready.first { it }
         vm.openFolder(if (f.isDirectory) f.path else f.parent, focus = f.path.takeIf { f.isFile })
+        if (!f.isFile) return@LaunchedEffect
+        // Opened from the file manager (the package's file associations): a picture or video plays, a PDF opens.
+        val e = withTimeoutOrNull(START_FILE_MS) {
+            val l = vm.listing.filterNotNull().first { it.path == f.parent }
+            l.entries.first { list -> list.any { it.path == f.path } }.first { it.path == f.path }
+        } ?: return@LaunchedEffect
+        when {
+            e.isMedia -> vm.openSlideshow(e)
+            e.type == MediaType.OTHER && e.other == OtherKind.PDF -> vm.openPdf(e)
+            e.type == MediaType.OTHER && e.other == OtherKind.AUDIO -> vm.playAudio(e, orElse = {})
+        }
     }
     val listing by vm.listing.collectAsState()
     val title = listing?.path?.let { File(it).name.ifEmpty { it } }
@@ -165,6 +189,7 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
         onCloseRequest = onClose,
         title = if (title != null) "$title — Media Viewer" else "Media Viewer",
         state = windowState,
+        icon = appIcon,
     ) {
         val settings by vm.settings.collectAsState()
         MediaViewerTheme(settings.theme) {
@@ -174,6 +199,7 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
                 LocalCodeFont provides { _: Boolean -> FontFamily.Monospace },
                 LocalUiPlatform provides w.platform,
                 LocalSlideshowPlatform provides slideshow,
+                LocalPdfPlatform provides DesktopPdfPlatform,
             ) {
                 DesktopRoot(vm, w.platform)
                 w.apps.choice.collectAsState().value?.let { AppChooser(it) }
@@ -222,7 +248,7 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                     is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
                     is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
                     is Screen.Slideshow -> listing?.let { l -> key(s.folder, s.start) { SlideshowScreen(vm, l, s.start, s.resume) } }
-                    else -> NotYet(s, vm)
+                    is Screen.Pdf -> key(s.entry.path) { PdfScreen(vm, s) }
                 }
             }
         }
@@ -289,17 +315,9 @@ private fun keepDraft(vm: AppViewModel) {
     }
 }
 
-/** The PDF viewer comes to Linux in milestone 5. */
-@Composable
-private fun NotYet(screen: Screen?, vm: AppViewModel) {
-    val what = when (screen) {
-        is Screen.Pdf -> "The PDF viewer"
-        else -> "This screen"
-    }
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$what isn't on Linux yet.")
-            TextButton(onClick = { vm.back() }) { Text("Back") }
-        }
-    }
+/** How long a file given at start may take to show up in its folder's listing. */
+private const val START_FILE_MS = 10_000L
+
+private val appIcon: Painter? by lazy {
+    AppWindow::class.java.getResourceAsStream("/media-viewer.png")?.use { BitmapPainter(Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) }
 }

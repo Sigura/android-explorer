@@ -58,7 +58,7 @@ object DesktopPaths {
     val state: File get() = xdg("XDG_STATE_HOME", ".local/state")
 }
 
-/** [AppServices] on Linux. MTP devices come with milestone 5. */
+/** [AppServices] on Linux. Phones and cameras are the folders gvfs mounts ([LinuxVolumes]), not MTP devices of the app's own. */
 class DesktopServices : AppServices {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -340,7 +340,7 @@ object NioFolderWatcher : FolderWatcher {
     }
 }
 
-/** No phones or cameras until the MTP milestone: GNOME mounts them as folders meanwhile (spec §4). */
+/** No MTP devices of the app's own: GNOME mounts phones and cameras as folders, which [LinuxVolumes] lists (spec §4.2). */
 private class NoDevices(mirrorRoot: File) : MtpDeviceAccess {
     override val devices: StateFlow<List<MtpDeviceAccess.Device>> = MutableStateFlow(emptyList())
     override var foreground: Boolean = false

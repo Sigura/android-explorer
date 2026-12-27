@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Android launcher icon (app/src/main/res/drawable/ic_launcher_*.xml) on a rounded square; icon.png is rendered from it by tools/desktop-icon.sh. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+  <rect x="6" y="6" width="96" height="96" rx="20" fill="#1D2733"/>
+  <path transform="rotate(-10 54 54)" fill="#7FA7D9" d="M32,36h44a4,4 0,0 1,4 4v30a4,4 0,0 1,-4 4h-44a4,4 0,0 1,-4 -4v-30a4,4 0,0 1,4 -4z"/>
+  <path fill="#FFFFFF" d="M30,38h48a4,4 0,0 1,4 4v28a4,4 0,0 1,-4 4h-48a4,4 0,0 1,-4 -4v-28a4,4 0,0 1,4 -4z"/>
+  <path fill="#2E7D5B" d="M30,70l14,-16l10,11l8,-7l16,12z"/>
+  <path fill="#F2B33D" d="M61,50a5,5 0,1 1,10 0a5,5 0,1 1,-10 0z"/>
+</svg>
