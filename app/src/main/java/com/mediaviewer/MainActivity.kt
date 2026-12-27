@@ -50,6 +50,7 @@ import com.mediaviewer.data.CrashHandler
 import com.mediaviewer.data.UiMessage
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.CrashActivity
+import com.mediaviewer.ui.LocalCodeFont
 import com.mediaviewer.ui.MouseBack
 import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.PermissionScreen
@@ -58,6 +59,7 @@ import com.mediaviewer.ui.browser.FileDrop
 import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.common.AndroidOtherApps
+import com.mediaviewer.ui.common.CodeFonts
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.WaitIndicator
 import com.mediaviewer.ui.search.SearchScreen
@@ -103,7 +105,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by vm.settings.collectAsState()
             MediaViewerTheme(settings.theme) {
-                CompositionLocalProvider(LocalThumbnails provides vm.thumbnails, LocalOtherApps provides otherApps) {
+                CompositionLocalProvider(LocalThumbnails provides vm.thumbnails, LocalOtherApps provides otherApps, LocalCodeFont provides CodeFonts::family) {
                     AppRoot(vm, onExit = ::finish)
                 }
             }
