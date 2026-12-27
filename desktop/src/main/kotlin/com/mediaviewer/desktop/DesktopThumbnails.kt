@@ -1,0 +1,326 @@
+package com.mediaviewer.desktop
+
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.meta.MediaMeta
+import com.mediaviewer.data.meta.MetaStorage
+import com.mediaviewer.data.tags.FileSource
+import com.mediaviewer.data.thumbs.ApngAnim
+import com.mediaviewer.data.thumbs.ApngFrame
+import com.mediaviewer.data.thumbs.FrameOps
+import com.mediaviewer.data.thumbs.GifCodec
+import com.mediaviewer.data.thumbs.GifFormatException
+import com.mediaviewer.data.thumbs.Still
+import com.mediaviewer.data.thumbs.TextDecode
+import com.mediaviewer.data.thumbs.Thumb
+import com.mediaviewer.data.thumbs.ThumbnailEngine
+import com.mediaviewer.data.thumbs.WebpAnim
+import com.mediaviewer.data.thumbs.WebpFrame
+import com.mediaviewer.domain.model.FileEntry
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.BlendMode
+import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Color
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorFilter
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.Typeface
+import org.jetbrains.skia.paragraph.FontCollection
+import org.jetbrains.skia.paragraph.ParagraphBuilder
+import org.jetbrains.skia.paragraph.ParagraphStyle
+import org.jetbrains.skia.paragraph.TextStyle
+import org.jetbrains.skia.svg.SVGDOM
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Thumbnails on Linux: [ThumbnailEngine] with Skia, which Compose Desktop draws with. Stills, GIF,
+ * animated WebP and APNG strips, SVG, text previews, covers inside documents and folder collages.
+ * Videos, PDFs and pictures inside audio files keep their icons until their libraries come
+ * (docs/LINUX_DESKTOP_SPEC.md milestones 4 and 5).
+ */
+class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
+    ThumbnailEngine<Typeface>(meta, errors, FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)!!) {
+
+    private val fonts = FontCollection().apply { setDefaultFontManager(FontMgr.default) }
+
+    override fun decodeStill(path: String, w: Int, h: Int): Still<ImageBitmap> =
+        decodeBytes(File(path).readBytes(), w, h) ?: throw IllegalStateException("unsupported image")
+
+    override fun decodeRemote(bytes: ByteArray, w: Int, h: Int): Still<ImageBitmap> =
+        decodeBytes(bytes, w, h) ?: throw IllegalStateException("unsupported thumbnail")
+
+    override fun decodeBytes(bytes: ByteArray, w: Int, h: Int): Still<ImageBitmap>? {
+        val image = try {
+            Image.makeFromEncoded(bytes)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        return image.use { Still(scaled(it, w, h), it.width, it.height) }
+    }
+
+    /** [image] scaled to cover the tile ([coverScale]). */
+    private fun scaled(image: Image, w: Int, h: Int): ImageBitmap {
+        val s = coverScale(image.width, image.height, w, h)
+        val dw = max(1, (image.width * s).roundToInt())
+        val dh = max(1, (image.height * s).roundToInt())
+        return Surface.makeRasterN32Premul(dw, dh).use { surface ->
+            surface.canvas.drawImageRect(image, Rect.makeWH(dw.toFloat(), dh.toFloat()))
+            surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        }
+    }
+
+    override fun gifFrames(file: File, targets: IntArray, w: Int, h: Int): List<Triple<ImageBitmap, Int, Int>> {
+        val out = ArrayList<Triple<ImageBitmap, Int, Int>>()
+        GifCodec.decodeFrames(file, targets, { Thread.currentThread().isInterrupted }) { _, canvas, cw, ch ->
+            argbImage(canvas, cw, ch).use { out.add(Triple(scaled(it, w, h), cw, ch)) }
+        }
+        if (out.isEmpty()) throw GifFormatException("no frames decoded")
+        return out
+    }
+
+    /** An image of `0xAARRGGBB` pixels, unpremultiplied (GifCodec's canvas). */
+    private fun argbImage(pixels: IntArray, width: Int, height: Int): Image {
+        val bytes = ByteArray(pixels.size * 4)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            bytes[i * 4] = (p and 0xFF).toByte()
+            bytes[i * 4 + 1] = (p shr 8 and 0xFF).toByte()
+            bytes[i * 4 + 2] = (p shr 16 and 0xFF).toByte()
+            bytes[i * 4 + 3] = (p ushr 24).toByte()
+        }
+        return Image.makeRaster(ImageInfo.makeN32(width, height, ColorAlphaType.UNPREMUL), bytes, width * 4)
+    }
+
+    /** One full-size canvas that animation frames are composited on. */
+    private class FrameCanvas(val width: Int, val height: Int) : AutoCloseable {
+        val bitmap = Bitmap().apply { allocN32Pixels(width, height) }
+        val canvas = Canvas(bitmap)
+        private val replace = Paint().apply { blendMode = BlendMode.SRC }
+        private val erase = Paint().apply { blendMode = BlendMode.CLEAR }
+        private var backup: Image? = null
+
+        fun reset() {
+            canvas.clear(Color.TRANSPARENT)
+        }
+
+        fun clear(x: Int, y: Int, w: Int, h: Int) {
+            canvas.drawRect(Rect.makeXYWH(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat()), erase)
+        }
+
+        fun draw(encoded: ByteArray, x: Int, y: Int, replacePixels: Boolean, what: String) {
+            val frame = try {
+                Image.makeFromEncoded(encoded)
+            } catch (e: IllegalArgumentException) {
+                throw IOException("$what can't be decoded")
+            }
+            frame.use { canvas.drawImage(it, x.toFloat(), y.toFloat(), if (replacePixels) replace else null) }
+        }
+
+        fun save() {
+            backup?.close()
+            backup = Image.makeFromBitmap(bitmap.makeClone())
+        }
+
+        fun restore() {
+            backup?.let { canvas.drawImage(it, 0f, 0f, replace) }
+        }
+
+        fun snapshot(): Image = Image.makeFromBitmap(bitmap)
+
+        override fun close() {
+            backup?.close()
+            canvas.close()
+            bitmap.close()
+        }
+    }
+
+    override fun webpFrames(file: File, targets: IntArray, w: Int, h: Int): List<ImageBitmap> = RandomAccessFile(file, "r").use { raf ->
+        val info = WebpAnim.scan(raf) ?: throw IOException("not an animated WebP")
+        val out = ArrayList<ImageBitmap>()
+        FrameCanvas(info.width, info.height).use { fc ->
+            var shown: WebpFrame? = null
+            for (step in WebpAnim.plan(WebpAnim.keyFrames(info), targets)) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                val fr = info.frames[step.index]
+                val prev = shown
+                if (step.reset) fc.reset() else if (prev != null && prev.disposeToBackground) fc.clear(prev.x, prev.y, prev.width, prev.height)
+                fc.draw(WebpAnim.standalone(raf, fr), fr.x, fr.y, replacePixels = !fr.blend, what = "frame ${step.index}")
+                shown = fr
+                if (step.emit) fc.snapshot().use { out.add(scaled(it, w, h)) }
+            }
+        }
+        if (out.isEmpty()) throw IOException("no frames decoded")
+        out
+    }
+
+    override fun apngFrames(file: File, targets: IntArray, w: Int, h: Int): List<ImageBitmap> = FileSource(file).use { src ->
+        val info = ApngAnim.scan(src) ?: throw IOException("not an APNG")
+        val out = ArrayList<ImageBitmap>()
+        FrameCanvas(info.width, info.height).use { fc ->
+            ApngAnim.render(info, targets, object : FrameOps {
+                override fun reset() = fc.reset()
+
+                override fun clear(x: Int, y: Int, w: Int, h: Int) = fc.clear(x, y, w, h)
+
+                override fun save() = fc.save()
+
+                override fun restore() = fc.restore()
+
+                override fun draw(index: Int, frame: ApngFrame, replace: Boolean) {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                    fc.draw(ApngAnim.standalone(src, info, frame), frame.x, frame.y, replace, "frame $index")
+                }
+
+                override fun emit(index: Int) {
+                    fc.snapshot().use { out.add(scaled(it, w, h)) }
+                }
+            })
+        }
+        if (out.isEmpty()) throw IOException("no frames decoded")
+        out
+    }
+
+    // Videos: no decoder on Linux yet (milestone 4). The tile keeps its icon; nothing is cached.
+
+    override suspend fun videoMeta(entry: FileEntry): MediaMeta = MediaMeta(0, 0, 0, 0)
+
+    override suspend fun video(entry: FileEntry, w: Int, h: Int, firstOnly: Boolean, emit: suspend (Thumb<ImageBitmap>) -> Unit) = Unit
+
+    override fun videoStill(path: String, w: Int, h: Int): Still<ImageBitmap> = throw IllegalStateException("no video decoder")
+
+    override fun renderText(text: String, truncated: Boolean, width: Int, height: Int, textPx: Float, padPx: Int, mono: Typeface?, markdown: Boolean): ImageBitmap? {
+        val lineH = textPx * LINE_HEIGHT
+        val innerW = width - 2 * padPx
+        val innerH = height - 2 * padPx
+        val maxLines = floor(innerH / lineH).toInt()
+        if (maxLines < MIN_LINES || innerW <= textPx * 4) return null
+        val lines = TextDecode.lines(text, maxLines, truncated)
+        if (lines.isEmpty()) return null
+        return Surface.makeRasterN32Premul(width, height).use { surface ->
+            val canvas = surface.canvas
+            canvas.clipRect(Rect.makeLTRB(padPx.toFloat(), padPx.toFloat(), (width - padPx).toFloat(), (height - padPx).toFloat()))
+            if (mono != null) {
+                // Code and logs: one line per line, the end cut off at the edge, never wrapped.
+                val font = org.jetbrains.skia.Font(mono, textPx)
+                val paint = Paint().apply { color = Color.BLACK }
+                val m = font.metrics
+                val baseline = (lineH - (m.descent - m.ascent)) / 2 - m.ascent
+                lines.forEachIndexed { i, line -> canvas.drawString(line, padPx.toFloat(), padPx + i * lineH + baseline, font, paint) }
+            } else {
+                // Prose: soft-wrapped; only lines that fit completely are drawn.
+                val style = ParagraphStyle().apply { maxLinesCount = maxLines }
+                val plain = TextStyle().apply {
+                    fontSize = textPx
+                    this.height = LINE_HEIGHT
+                    color = Color.BLACK
+                }
+                val bold = TextStyle().apply {
+                    fontSize = textPx
+                    this.height = LINE_HEIGHT
+                    color = Color.BLACK
+                    fontStyle = FontStyle.BOLD
+                }
+                val p = ParagraphBuilder(style, fonts).use { b ->
+                    lines.forEachIndexed { i, line ->
+                        val heading = markdown && line.startsWith("#")
+                        b.pushStyle(if (heading) bold else plain)
+                        b.addText((if (i > 0) "\n" else "") + if (heading) line.trimStart('#').trimStart() else line)
+                        b.popStyle()
+                    }
+                    b.build()
+                }
+                p.use {
+                    it.layout(innerW.toFloat())
+                    val bottoms = it.lineMetrics.map { lm -> (lm.baseline + lm.descent).toFloat() }
+                    val shown = bottoms.indexOfLast { b -> ceil(b) <= innerH } + 1
+                    if (shown == 0) return null
+                    canvas.save()
+                    canvas.translate(padPx.toFloat(), padPx.toFloat())
+                    canvas.clipRect(Rect.makeWH(innerW.toFloat(), bottoms[shown - 1]))
+                    it.paint(canvas, 0f, 0f)
+                    canvas.restore()
+                }
+            }
+            surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        }
+    }
+
+    // PDF pages, pictures inside audio files and APK icons: no library for them on Linux yet.
+
+    override fun pdf(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? = null
+
+    override fun audioArt(path: String): Pair<ByteArray?, Long> = null to 0L
+
+    override fun apk(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? = null
+
+    override fun svg(file: File, gzip: Boolean, w: Int, h: Int): Thumb.Cover<ImageBitmap>? {
+        val bytes = file.inputStream().buffered().use { raw -> (if (gzip) GZIPInputStream(raw) else raw).readBytes() }
+        val dom = SVGDOM(Data.makeFromBytes(bytes))
+        return dom.use {
+            val root = it.root ?: return null
+            // The size it asks for, else its view box; without either, a square.
+            val box = root.viewBox
+            val sw = root.width.value.takeIf { v -> v > 0 } ?: box?.width ?: 512f
+            val sh = root.height.value.takeIf { v -> v > 0 } ?: box?.height ?: 512f
+            val scale = min(w / sw, h / sh)
+            val bw = max(1, (sw * scale).roundToInt())
+            val bh = max(1, (sh * scale).roundToInt())
+            it.setContainerSize(bw.toFloat(), bh.toFloat())
+            val image = Surface.makeRasterN32Premul(bw, bh).use { surface ->
+                if (box == null) surface.canvas.scale(scale, scale)
+                it.render(surface.canvas)
+                surface.makeImageSnapshot().use { snap -> snap.toComposeImageBitmap() }
+            }
+            Thumb.Cover(Still(image, sw.roundToInt(), sh.roundToInt()), "SVG", fit = true)
+        }
+    }
+
+    override fun onPaper(mask: ImageBitmap): Still<ImageBitmap> {
+        val alpha = mask.asSkiaBitmap()
+        val image = Surface.makeRasterN32Premul(alpha.width, alpha.height).use { surface ->
+            surface.canvas.clear(PAPER)
+            Image.makeFromBitmap(alpha).use { a ->
+                surface.canvas.drawImage(a, 0f, 0f, Paint().apply { colorFilter = ColorFilter.makeBlend(INK, BlendMode.SRC_IN) })
+            }
+            surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        }
+        return Still(image, alpha.width, alpha.height)
+    }
+
+    private companion object {
+        const val MIN_LINES = 3
+        const val LINE_HEIGHT = 1.2f
+        const val PAPER = 0xFFF6F2E9.toInt()
+        const val INK = 0xFF2B2B2B.toInt()
+    }
+}
+
+/** `meta.db` (GIF and video durations) comes with the SQLite driver of milestone 3; until then, per session. */
+class SessionMeta : MetaStorage {
+    private val map = ConcurrentHashMap<String, Triple<Long, Long, MediaMeta>>()
+
+    override fun get(path: String, size: Long, mtime: Long): MediaMeta? =
+        map[path]?.takeIf { it.first == size && it.second == mtime }?.third
+
+    override fun put(path: String, size: Long, mtime: Long, meta: MediaMeta) {
+        map[path] = Triple(size, mtime, meta)
+    }
+}
