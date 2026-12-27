@@ -53,7 +53,7 @@ class BrowserState(
     var gridOrigin: Offset = Offset.Zero
 
     /** The tile with keyboard focus, for Delete, `Ctrl` + C and Page Up / Down (README §2, "Desktops"). */
-    var focused: FileEntry? = null
+    var focused: FileEntry? by mutableStateOf(null)
 
     var pendingTransfer by mutableStateOf<Transfer?>(null)
 

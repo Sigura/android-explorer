@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -412,12 +414,16 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         vm.setFocusTarget(if (target == 0) BACK_KEY else entries[target - 1].path)
     }
 
+    // The information panel needs the room of a desktop window (Material's "expanded" width).
+    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
     val statusTop = topInset()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    Row(Modifier.fillMaxSize()) {
     BoxWithConstraints(
         Modifier
-            .fillMaxSize()
+            .weight(1f)
+            .fillMaxHeight()
             .background(MaterialTheme.colorScheme.background)
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -453,6 +459,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     }
                     ev.key == Key.F5 -> vm.reload().let { true }
                     ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
+                    ev.key == Key.F11 -> vm.settingsStore.update { it.copy(infoPanel = !it.infoPanel) }.let { true }
+                    alt && (ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> vm.settingsStore.update { it.copy(infoPanel = true) }.let { true }
                     ctrl && ev.key == Key.H -> vm.toggleHidden().let { true }
                     shift && ev.key == Key.F4 && makeIn != null && !remote -> {
                         if (!platform.openTerminal(makeIn)) vm.errors.notify("No terminal app found", log = false)
@@ -574,7 +582,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             Modifier.align(Alignment.CenterEnd).padding(top = statusTop + TOP_BAR_HEIGHT, bottom = navBottom + miniHeight),
         )
 
-        AnimatedVisibility(
+        // Qualified: inside the Row, the RowScope overload would be chosen.
+        androidx.compose.animation.AnimatedVisibility(
             visible = barVisible || browser.selectionMode,
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
@@ -653,6 +662,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 }
             }
         }
+    }
+    // Dolphin's information panel (F11), in windows wide enough for it beside the grid.
+    if (settings.infoPanel && wide) {
+        VerticalDivider()
+        InfoPanel(
+            browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
+            listing.path, entries, gate, Modifier.width(INFO_PANEL_WIDTH).fillMaxHeight(),
+        )
+    }
     }
 }
 

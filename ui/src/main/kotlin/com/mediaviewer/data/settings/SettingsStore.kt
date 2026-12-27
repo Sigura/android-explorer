@@ -82,6 +82,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         val foldersFirst = booleanPreferencesKey("folders_first")
         val showHidden = booleanPreferencesKey("show_hidden")
         val homePanel = booleanPreferencesKey("home_panel")
+        val infoPanel = booleanPreferencesKey("info_panel")
         val theme = stringPreferencesKey("theme")
         val favourites = stringSetPreferencesKey("favourites")
         val favouriteFiles = stringSetPreferencesKey("favourite_files")
@@ -291,6 +292,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
             ),
             showHidden = p[K.showHidden] ?: d.showHidden,
             homePanel = p[K.homePanel] ?: d.homePanel,
+            infoPanel = p[K.infoPanel] ?: d.infoPanel,
             theme = enumOr(p[K.theme], d.theme),
             favourites = p[K.favourites] ?: emptySet(),
             favouriteFiles = p[K.favouriteFiles] ?: emptySet(),
@@ -339,6 +341,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         p[K.foldersFirst] = s.sort.foldersFirst
         p[K.showHidden] = s.showHidden
         p[K.homePanel] = s.homePanel
+        p[K.infoPanel] = s.infoPanel
         p[K.theme] = s.theme.name
         p[K.favourites] = s.favourites
         p[K.favouriteFiles] = s.favouriteFiles
