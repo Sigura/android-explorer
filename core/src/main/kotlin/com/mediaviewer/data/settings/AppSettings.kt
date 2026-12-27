@@ -34,6 +34,8 @@ data class AppSettings(
     val homePanel: Boolean = true,
     /** The information panel at the right of the folder in wide windows (F11). */
     val infoPanel: Boolean = false,
+    /** The details view (a table) instead of tiles, in wide windows (Ctrl + 2; Ctrl + 1 back to tiles). */
+    val detailsView: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val favourites: Set<String> = emptySet(),
     /** Files kept at the top of their folder, after its folders, and first in its slideshow (README §2, "Folder view"). */

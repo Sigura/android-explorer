@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
@@ -461,6 +462,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     (ctrl && ev.key == Key.L || ev.key == Key.F6 || alt && ev.key == Key.D) && !remote && !inRecent -> { locating = true; true }
                     ev.key == Key.F5 -> vm.reload().let { true }
                     ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
+                    ctrl && (ev.key == Key.One || ev.key == Key.Two) -> vm.settingsStore.update { it.copy(detailsView = ev.key == Key.Two) }.let { true }
                     ev.key == Key.F11 -> vm.settingsStore.update { it.copy(infoPanel = !it.infoPanel) }.let { true }
                     alt && (ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> vm.settingsStore.update { it.copy(infoPanel = true) }.let { true }
                     ctrl && ev.key == Key.H -> vm.toggleHidden().let { true }
@@ -509,11 +511,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             .focusable(),
     ) {
         val tileDp = if (settings.tileAuto) autoTileDp(maxWidth, isTv) else settings.tileDp
-        val columns = max(1, (maxWidth / tileDp.dp).toInt())
+        val details = settings.detailsView && wide
+        val columns = if (details) 1 else max(1, (maxWidth / tileDp.dp).toInt())
+        val headerH = if (details) DETAILS_HEADER_HEIGHT else 0.dp
         layout[0] = tileDp
         layout[1] = columns
         val cellW = maxWidth / columns
-        val sizePx = with(density) { IntSize(cellW.roundToPx(), (cellW * 0.75f).roundToPx()) }
+        // Rows of the details view show a small thumbnail: decoded small, many to a screen.
+        val thumbW = if (details) 64.dp else cellW
+        val sizePx = with(density) { IntSize(thumbW.roundToPx(), (thumbW * 0.75f).roundToPx()) }
         // Text previews (README §3.10): 10 sp, growing with the system font size up to 13 sp; 12 sp on TV.
         val textPx = (if (isTv) 12f else 10f) * density.fontScale.coerceAtMost(1.3f) * density.density
         val textPadPx = with(density) { 6.dp.roundToPx() }
@@ -527,8 +533,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             firstFrameOnly = status == FolderListing.Status.LOADING,
             favourites = settings.favouriteFiles,
         )
-        LaunchedEffect(columns, maxHeight) {
-            val rows = (maxHeight / (cellW * 0.75f)).toInt() + 3
+        LaunchedEffect(columns, maxHeight, details) {
+            val rows = (maxHeight / (if (details) DETAILS_ROW_HEIGHT else cellW * 0.75f)).toInt() + 3
             vm.thumbnails.ensureCapacity(rows * columns)
         }
         // Drop files from other apps into this folder (todo §10.5); MTP folders are read-only.
@@ -540,9 +546,9 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = grid,
-                contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = statusTop + TOP_BAR_HEIGHT, bottom = navBottom + 8.dp + miniHeight),
+                contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + 8.dp + miniHeight),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(if (details) 1.dp else 3.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .onGloballyPositioned { browser.gridOrigin = it.positionInRoot() }
@@ -553,9 +559,14 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
                 item(key = BACK_KEY, contentType = "back") {
-                    BackTile(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.aspectRatio(4f / 3f))
+                    if (details) DetailsBackRow(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
+                    else BackTile(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.aspectRatio(4f / 3f))
                 }
-                items(entries, key = { it.path }, contentType = { it.type }) { e ->
+                items(entries, key = { it.path }, contentType = { if (details) "row" else it.type }) { e ->
+                    if (details) {
+                        DetailsRow(e, browser, gate, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
+                        return@items
+                    }
                     EntryTile(
                         e, browser, gate, requestFocus = e.path == focusTarget, playing = e.path == playingPath,
                         listen = if (e.type == MediaType.FOLDER) listenStatus(e.path, nowPlaying, books) else null,
@@ -579,9 +590,16 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             }
         }
 
+        if (details) {
+            DetailsHeader(
+                sort, onSort = vm::setFolderSort,
+                Modifier.align(Alignment.TopCenter).padding(top = statusTop + TOP_BAR_HEIGHT),
+            )
+        }
+
         FastScroller(
             grid, entries, sort.by, gate,
-            Modifier.align(Alignment.CenterEnd).padding(top = statusTop + TOP_BAR_HEIGHT, bottom = navBottom + miniHeight),
+            Modifier.align(Alignment.CenterEnd).padding(top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + miniHeight),
         )
 
         // Qualified: inside the Row, the RowScope overload would be chosen.
@@ -604,6 +622,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     playLabel = if (bookKind != null) "Listen" else "Slideshow",
                     lecture = lectureChoice,
                     onNew = { newItem = it },
+                    details = if (wide) details else null,
                     sort = SortChoice(
                         sort, own = listing.path in folderSorts, open = sortMenu,
                         onOpen = { sortMenu = it },
@@ -786,6 +805,8 @@ private fun TopBar(
     lecture: LectureChoice?,
     onNew: (NewItem) -> Unit,
     sort: SortChoice,
+    /** Whether the details view shows, in windows wide enough to offer it; null otherwise. */
+    details: Boolean? = null,
 ) {
     val statusTop = topInset()
     // Breadcrumbs below the volume root (or the file-system root); the root itself is an icon, since
@@ -851,18 +872,30 @@ private fun TopBar(
                     }
                 }
             } else {
-                TileSizeSlider(tileDp, onChange = setTile)
+                // Wide windows: tiles or the details view (Ctrl + 1 / Ctrl + 2).
+                if (details != null) {
+                    if (details) {
+                        TipIconButton("Icons view (Ctrl+1)", onClick = { vm.settingsStore.update { it.copy(detailsView = false) } }) {
+                            Icon(Icons.Rounded.GridView, contentDescription = "Icons view")
+                        }
+                    } else {
+                        TipIconButton("Details view (Ctrl+2)", onClick = { vm.settingsStore.update { it.copy(detailsView = true) } }) {
+                            Icon(Icons.AutoMirrored.Rounded.ViewList, contentDescription = "Details view")
+                        }
+                    }
+                }
+                if (details != true) TileSizeSlider(tileDp, onChange = setTile)
                 Box {
-                    TipIconButton("Sort (S)", onClick = { sort.onOpen(true) }) { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort") }
+                    TipIconButton("Sort", onClick = { sort.onOpen(true) }) { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort") }
                     SortMenu(sort)
                 }
             }
             if (play != null && playAndShow != null) {
-                TipIconButton("$playLabel (P) · hold for the player", onClick = play, onLongClick = playAndShow, longClickLabel = "Listen and open the player") {
+                TipIconButton("$playLabel (Ctrl+Shift+P) · hold for the player", onClick = play, onLongClick = playAndShow, longClickLabel = "Listen and open the player") {
                     Icon(Icons.Rounded.Headphones, contentDescription = playLabel)
                 }
             } else if (play != null) {
-                TipIconButton("$playLabel (P)", onClick = play) {
+                TipIconButton("$playLabel (Ctrl+Shift+P)", onClick = play) {
                     Icon(if (playLabel == "Listen") Icons.Rounded.Headphones else Icons.Rounded.PlayArrow, contentDescription = playLabel)
                 }
             }
@@ -907,16 +940,16 @@ private fun TopBar(
                     SortMenu(sort)
                 }
             } else if (recent && realFolder == null) {
-                TipIconButton("Settings ( , )", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
+                TipIconButton("Settings (Ctrl+Shift+,)", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else if (!remote) {
                 if (realFolder != null) {
                     TipIconButton("Open folder", onClick = { vm.openFolder(realFolder) }) { Icon(Icons.Rounded.FolderOpen, contentDescription = "Open folder") }
                 }
                 Box {
-                    TipIconButton("New (N)", onClick = { menu = true }) { Icon(Icons.Rounded.Add, contentDescription = "New") }
+                    TipIconButton("New", onClick = { menu = true }) { Icon(Icons.Rounded.Add, contentDescription = "New") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        Item("New text file (N)", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
-                        Item("New folder (Shift+N)", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
+                        Item("New text file (Ctrl+Alt+N)", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
+                        Item("New folder (F10)", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                     }
                 }
                 TipIconButton(favLabel, onClick = { vm.toggleFavourite(favPath) }) { Icon(favIcon, contentDescription = favLabel) }
@@ -927,14 +960,14 @@ private fun TopBar(
                         DropdownMenu(expanded = lectureMenu, onDismissRequest = { lectureMenu = false }) { LectureItems(lecture) { lectureMenu = false } }
                     }
                 }
-                TipIconButton("Settings ( , )", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
+                TipIconButton("Settings (Ctrl+Shift+,)", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else {
                 // Device folders (todo §9.8 item 2): only folders can be made there.
-                TipIconButton("New folder (Shift+N)", onClick = { onNew(NewItem.FOLDER) }) {
+                TipIconButton("New folder (F10)", onClick = { onNew(NewItem.FOLDER) }) {
                     Icon(Icons.Rounded.CreateNewFolder, contentDescription = "New folder")
                 }
                 if (canFav) TipIconButton(favLabel, onClick = { vm.toggleFavourite(path) }) { Icon(favIcon, contentDescription = favLabel) }
-                TipIconButton("Settings ( , )", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
+                TipIconButton("Settings (Ctrl+Shift+,)", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             }
         }
     }
@@ -1069,7 +1102,7 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                 }
             }
             if (browser.openWithTargets().isNotEmpty()) {
-                TipIconButton("Open with… (O)", onClick = browser::openWithTargetFiles) {
+                TipIconButton("Open with… (Ctrl+O)", onClick = browser::openWithTargetFiles) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open with…")
                 }
             }

@@ -224,11 +224,13 @@ The earlier plan designed a full desktop interface (its §4, in the history). Th
 
 1. System trash, so deleted files show in Files, with Undo. **Done** (§4.1).
 2. A sidebar with favourites, recent folders and drives in wide windows, replacing the root screen there. The owner asked for it (2026-12-27) on every wide screen, Android TV, tablets, DeX and Chromebooks included, so it is decided by the window width in the shared screens, and it comes right after the folder grid is shared (milestone 2), before parity. With it, the owner asked (2026-12-27) for the home screen's items to be reordered within their section: by mouse drag, by keyboard, and by long-press and drag on touch and TV.
-3. A path bar that turns into a location entry (`Ctrl` + L) with suggestions.
+3. A path bar that turns into a location entry (`Ctrl` + L) with suggestions. **Done** as a bar over the breadcrumbs (`Ctrl` + L, F6, `Alt` + D).
 4. Always-on multi-selection: `Ctrl` / `Shift` + click, `Ctrl` + A, rubber band.
 5. MPRIS, so media keys and the GNOME media widget control listening.
 6. Copy and paste of files to and from Files; drag out of the app.
-7. Archives, batch rename, tabs and list view.
+7. Archives, batch rename, tabs and list view. List view **done** as the details view (`Ctrl` + 2) in wide windows.
+
+**Done at the owner's request (2026-12-27), after a review of Dolphin, Nautilus and Nemo:** Dolphin's keys in the folder view (USAGE.md lists them), with type-to-filter replacing the single-letter keys; new windows (`Ctrl` + N) and a terminal in the folder (`Shift` + F4) on Linux; drives as Dolphin's *Devices* (§4.1), with ⏏; the home panel shown or hidden with F9; the information panel (F11); `Shift` + Delete. Still open from that review: a *Trash* place with its own restore screen, tabs, split view (F3), the terminal panel (F4), rubber-band selection and dragging out of the window.
 
 ---
 
