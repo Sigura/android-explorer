@@ -196,6 +196,8 @@ fun TileFrame(
     modifier: Modifier = Modifier,
     /** A horizontal swipe scrubs; off for folders, which cycle their previews on their own. */
     swipeScrub: Boolean = scrubbable,
+    /** How much a focused tile grows; rows of the details view don't. */
+    focusScale: Float = 1.05f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val selected = entry != null && entry.path in browser.selection
@@ -249,7 +251,7 @@ fun TileFrame(
         modifier
             .onGloballyPositioned { coords = it }
             .graphicsLayer {
-                val s = if (input.focused) 1.05f else 1f
+                val s = if (input.focused) focusScale else 1f
                 scaleX = s
                 scaleY = s
             }
