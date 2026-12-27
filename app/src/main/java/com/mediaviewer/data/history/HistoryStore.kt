@@ -12,52 +12,17 @@ import com.mediaviewer.domain.PdfAnchor
  * disposable cache, this is user data: never pruned, and schema changes migrate instead of dropping.
  * Every call blocks on disk: call from `Dispatchers.IO`, never the main thread.
  */
-class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", null, VERSION), HistoryStorage {
+class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", null, HistorySchema.VERSION), HistoryStorage {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            "CREATE TABLE audio_folder (path TEXT PRIMARY KEY, current TEXT, position INTEGER NOT NULL DEFAULT 0, " +
-                "speed REAL NOT NULL DEFAULT 1, shuffle INTEGER NOT NULL DEFAULT 0, seed INTEGER NOT NULL DEFAULT 0, " +
-                "finished INTEGER NOT NULL DEFAULT 0, played INTEGER NOT NULL DEFAULT 0, " +
-                "idx INTEGER NOT NULL DEFAULT -1, total INTEGER NOT NULL DEFAULT 0, duration INTEGER NOT NULL DEFAULT 0, first TEXT, " +
-                "repeat INTEGER NOT NULL DEFAULT 0, lecture INTEGER NOT NULL DEFAULT 0, cc INTEGER NOT NULL DEFAULT 1)",
-        )
-        db.execSQL(
-            "CREATE TABLE audio_file (path TEXT PRIMARY KEY, size INTEGER NOT NULL DEFAULT 0, " +
-                "position INTEGER NOT NULL DEFAULT 0, finished INTEGER NOT NULL DEFAULT 0, played INTEGER NOT NULL DEFAULT 0)",
-        )
-        db.execSQL("CREATE INDEX audio_folder_played ON audio_folder (played)")
-        createDocFile(db)
-    }
-
-    /** Where each PDF was left (README §3.11): the page, the place in it, and the zoom. */
-    private fun createDocFile(db: SQLiteDatabase) {
-        db.execSQL(
-            "CREATE TABLE doc_file (path TEXT PRIMARY KEY, page INTEGER NOT NULL DEFAULT 0, offset REAL NOT NULL DEFAULT 0, " +
-                "x REAL NOT NULL DEFAULT 0.5, zoom REAL NOT NULL DEFAULT 1, read INTEGER NOT NULL DEFAULT 0)",
-        )
+        HistorySchema.CREATE.forEach(db::execSQL)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Migrations go here, one `if (oldVersion < n)` step per version. Never drop the tables.
-        if (oldVersion < 2) {
-            // Where we are in the book, for the folder tiles (todo §10.1).
-            db.execSQL("ALTER TABLE audio_folder ADD COLUMN idx INTEGER NOT NULL DEFAULT -1")
-            db.execSQL("ALTER TABLE audio_folder ADD COLUMN total INTEGER NOT NULL DEFAULT 0")
-            db.execSQL("ALTER TABLE audio_folder ADD COLUMN duration INTEGER NOT NULL DEFAULT 0")
-        }
-        if (oldVersion < 3) {
-            // The pinned first file of a shuffled cycle (todo §10.4), music mode's repeat and the CC
-            // switch (§4.6), the lecture override (§3.6); `shuffle` and `seed` existed from v1.
-            db.execSQL("ALTER TABLE audio_folder ADD COLUMN first TEXT")
-            db.execSQL("ALTER TABLE audio_folder ADD COLUMN repeat INTEGER NOT NULL DEFAULT 0")
-            db.execSQL("ALTER TABLE audio_folder ADD COLUMN lecture INTEGER NOT NULL DEFAULT 0")
-            db.execSQL("ALTER TABLE audio_folder ADD COLUMN cc INTEGER NOT NULL DEFAULT 1")
-        }
-        if (oldVersion < 4) createDocFile(db)
+        HistorySchema.upgrade(oldVersion).forEach(db::execSQL)
     }
 
     override fun docPosition(path: String): PdfAnchor? = query {
-        readableDatabase.rawQuery("SELECT page, offset, x, zoom FROM doc_file WHERE path = ?", arrayOf(path)).use { c ->
+        readableDatabase.rawQuery(HistorySchema.SELECT_DOC, arrayOf(path)).use { c ->
             if (c.moveToFirst()) PdfAnchor(c.getInt(0), c.getFloat(1), c.getFloat(2), c.getFloat(3)) else null
         }
     }
@@ -79,33 +44,24 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
     }
 
     override fun folder(path: String): FolderHistory? = query {
-        readableDatabase.rawQuery(
-            "SELECT $FOLDER_COLUMNS FROM audio_folder WHERE path = ?",
-            arrayOf(path),
-        ).use { c -> if (c.moveToFirst()) readFolder(c) else null }
+        readableDatabase.rawQuery(HistorySchema.SELECT_FOLDER, arrayOf(path)).use { c -> if (c.moveToFirst()) readFolder(c) else null }
     }
 
     /** The most recently played books, newest first (the root screen's "Continue listening"). */
     override fun recentFolders(limit: Int): List<FolderHistory> = query {
-        readableDatabase.rawQuery(
-            "SELECT $FOLDER_COLUMNS FROM audio_folder WHERE played > 0 ORDER BY played DESC LIMIT ?",
-            arrayOf(limit.toString()),
-        ).use { c ->
+        readableDatabase.rawQuery(HistorySchema.RECENT_FOLDERS, arrayOf(limit.toString())).use { c ->
             buildList { while (c.moveToNext()) add(readFolder(c)) }
         }
     } ?: emptyList()
 
     /** The books directly inside [parent], by path (one query for a folder view's tiles, todo §10.1). */
     override fun foldersIn(parent: String): Map<String, FolderHistory> = query {
-        val prefix = parent.trimEnd('/') + "/"
-        readableDatabase.rawQuery(
-            "SELECT $FOLDER_COLUMNS FROM audio_folder WHERE path >= ? AND path < ?",
-            arrayOf(prefix, prefix.dropLast(1) + "0"), // '0' sorts right after '/'
-        ).use { c ->
+        val (prefix, end) = HistorySchema.under(parent)
+        readableDatabase.rawQuery(HistorySchema.FOLDERS_UNDER, arrayOf(prefix, end)).use { c ->
             buildMap {
                 while (c.moveToNext()) {
                     val h = readFolder(c)
-                    if (h.folder.indexOf('/', prefix.length) < 0) put(h.folder, h)
+                    if (HistorySchema.isDirectChild(h.folder, prefix)) put(h.folder, h)
                 }
             }
         }
@@ -113,15 +69,12 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
 
     /** Saved positions of the files in [folder] (one query for the whole queue). */
     override fun files(folder: String): Map<String, FileHistory> = query {
-        val prefix = folder.trimEnd('/') + "/"
-        readableDatabase.rawQuery(
-            "SELECT path, position, finished FROM audio_file WHERE path >= ? AND path < ?",
-            arrayOf(prefix, prefix.dropLast(1) + "0"), // '0' sorts right after '/'
-        ).use { c ->
+        val (prefix, end) = HistorySchema.under(folder)
+        readableDatabase.rawQuery(HistorySchema.FILES_UNDER, arrayOf(prefix, end)).use { c ->
             buildMap {
                 while (c.moveToNext()) {
                     val p = c.getString(0)
-                    if (p.indexOf('/', prefix.length) < 0) put(p, FileHistory(p, c.getLong(1), c.getInt(2) != 0))
+                    if (HistorySchema.isDirectChild(p, prefix)) put(p, FileHistory(p, c.getLong(1), c.getInt(2) != 0))
                 }
             }
         }
@@ -201,7 +154,7 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
 
     /** One file's saved position, or null (the slideshow and the external player start there, todo §3.6). */
     override fun file(path: String): FileHistory? = query {
-        readableDatabase.rawQuery("SELECT path, position, finished FROM audio_file WHERE path = ?", arrayOf(path)).use { c ->
+        readableDatabase.rawQuery(HistorySchema.SELECT_FILE, arrayOf(path)).use { c ->
             if (c.moveToFirst()) FileHistory(c.getString(0), c.getLong(1), c.getInt(2) != 0) else null
         }
     }
@@ -223,19 +176,16 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
 
     /** Books whose folder is gone, with the files their history recorded: candidates for a moved book (todo §3.4). */
     override fun orphans(exists: (String) -> Boolean): List<Pair<FolderHistory, List<FileRecord>>> = query {
-        val gone = readableDatabase.rawQuery("SELECT $FOLDER_COLUMNS FROM audio_folder WHERE current IS NOT NULL", null).use { c ->
+        val gone = readableDatabase.rawQuery(HistorySchema.STARTED_FOLDERS, null).use { c ->
             buildList { while (c.moveToNext()) add(readFolder(c)) }
         }.filterNot { exists(it.folder) }
         gone.map { h ->
-            val prefix = h.folder.trimEnd('/') + "/"
-            val files = readableDatabase.rawQuery(
-                "SELECT path, size FROM audio_file WHERE path >= ? AND path < ?",
-                arrayOf(prefix, prefix.dropLast(1) + "0"),
-            ).use { c ->
+            val (prefix, end) = HistorySchema.under(h.folder)
+            val files = readableDatabase.rawQuery(HistorySchema.SIZES_UNDER, arrayOf(prefix, end)).use { c ->
                 buildList {
                     while (c.moveToNext()) {
                         val p = c.getString(0)
-                        if (p.indexOf('/', prefix.length) < 0) add(FileRecord(p.substring(prefix.length), c.getLong(1)))
+                        if (HistorySchema.isDirectChild(p, prefix)) add(FileRecord(p.substring(prefix.length), c.getLong(1)))
                     }
                 }
             }
@@ -245,19 +195,11 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
 
     /** A book's history moves from [from] to [to] (renamed or moved folder), files and all, in one transaction. */
     override fun moveBook(from: String, to: String) = write { db ->
-        val old = from.trimEnd('/') + "/"
-        val new = to.trimEnd('/') + "/"
-        // A row with only settings (CC, lecture override) may exist for the new path: the moved history wins.
-        db.delete("audio_folder", "path = ? AND current IS NULL", arrayOf(to))
-        db.execSQL(
-            "UPDATE audio_file SET path = ? || substr(path, ?) WHERE path >= ? AND path < ?",
-            arrayOf<Any>(new, old.length + 1, old, old.dropLast(1) + "0"),
-        )
-        db.execSQL(
-            "UPDATE audio_folder SET path = ?, current = CASE WHEN current IS NULL THEN NULL ELSE ? || substr(current, ?) END, " +
-                "first = CASE WHEN first IS NULL THEN NULL ELSE ? || substr(first, ?) END WHERE path = ?",
-            arrayOf<Any>(to, new, old.length + 1, new, old.length + 1, from),
-        )
+        val (old, oldEnd) = HistorySchema.under(from)
+        val new = HistorySchema.under(to).first
+        db.execSQL(HistorySchema.DELETE_EMPTY_FOLDER, arrayOf<Any>(to))
+        db.execSQL(HistorySchema.MOVE_FILES, arrayOf<Any>(new, old.length + 1, old, oldEnd))
+        db.execSQL(HistorySchema.MOVE_FOLDER, arrayOf<Any>(to, new, old.length + 1, new, old.length + 1, from))
     }
 
     /** Music mode's repeat for [folder] (`Player.REPEAT_MODE_*`). */
@@ -272,8 +214,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
 
     /** Start over: forget the book's position and every file's. Music mode and its order stay. */
     override fun reset(folder: String) = write { db ->
-        val prefix = folder.trimEnd('/') + "/"
-        db.delete("audio_file", "path >= ? AND path < ?", arrayOf(prefix, prefix.dropLast(1) + "0"))
+        val (prefix, end) = HistorySchema.under(folder)
+        db.execSQL(HistorySchema.DELETE_FILES_UNDER, arrayOf<Any>(prefix, end))
         db.update(
             "audio_folder",
             ContentValues().apply {
@@ -336,8 +278,6 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
     }
 
     private companion object {
-        const val VERSION = 4
-        const val FOLDER_COLUMNS = "path, current, position, speed, finished, played, idx, total, duration, shuffle, seed, first, repeat, lecture, cc"
         const val TAG = "MediaViewer"
     }
 }
