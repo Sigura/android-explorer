@@ -3,6 +3,28 @@ package com.mediaviewer.ui.root
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.mediaviewer.domain.HomeOrder
+import kotlin.math.max
+import kotlin.math.roundToInt
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,6 +108,13 @@ fun RootScreen(vm: AppViewModel) {
     val recent by vm.settingsStore.recent.collectAsState()
     val settings by vm.settings.collectAsState()
     val devices by vm.devices.collectAsState()
+    val homeOrders by vm.settingsStore.homeOrders.collectAsState()
+    // The section being put in order (spec §5.2): FAVOURITES or STORAGE, or none.
+    var arranging by remember { mutableStateOf<String?>(null) }
+    fun move(section: String, order: List<String>, from: Int, to: Int) {
+        if (to !in order.indices || from == to) return
+        vm.settingsStore.setHomeOrder(section, order.toMutableList().apply { add(to, removeAt(from)) })
+    }
     val now by vm.bookPlayer.state.collectAsState()
     // Read again when a book starts, stops or changes file, so the row follows what was heard.
     val books by produceState(emptyList<FolderHistory>(), now?.folder, now?.index, now?.playing) { value = vm.continueListening() }
@@ -195,17 +224,28 @@ fun RootScreen(vm: AppViewModel) {
             }
         }
         if (settings.favourites.isNotEmpty()) {
-            item { SectionTitle("Favourites") }
-            items(settings.favourites.sorted(), key = { "f:$it" }) { p ->
-                RootRow(
-                    Icons.Rounded.Star, p.substringAfterLast('/'), where(p, p),
-                    onClick = { vm.openRemembered(p) }, onLongClick = { vm.toggleFavourite(p) }, onDrop = dropInto(vm, p), dimmed = absent(p),
-                )
+            val order = HomeOrder.apply(homeOrders[FAVOURITES], settings.favourites.sorted())
+            item { SectionTitle("Favourites", arranging, FAVOURITES, order.size) { arranging = it } }
+            itemsIndexed(order, key = { _, p -> "f:$p" }) { i, p ->
+                if (arranging == FAVOURITES) {
+                    ArrangeRow(Icons.Rounded.Star, p.substringAfterLast('/'), i, order.size) { to -> move(FAVOURITES, order, i, to) }
+                } else {
+                    RootRow(
+                        Icons.Rounded.Star, p.substringAfterLast('/'), where(p, p),
+                        onClick = { vm.openRemembered(p) }, onLongClick = { vm.toggleFavourite(p) }, onDrop = dropInto(vm, p), dimmed = absent(p),
+                    )
+                }
             }
         }
-        item { SectionTitle("Storage") }
-        items(volumes, key = { "v:" + it.path }) { v ->
-            RootRow(volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path)) { SpaceBar(v) }
+        val byPath = volumes.associateBy { it.path }
+        val storage = HomeOrder.apply(homeOrders[STORAGE], volumes.map { it.path }).mapNotNull(byPath::get)
+        item { SectionTitle("Storage", arranging, STORAGE, storage.size) { arranging = it } }
+        itemsIndexed(storage, key = { _, v -> "v:" + v.path }) { i, v ->
+            if (arranging == STORAGE) {
+                ArrangeRow(volumeIcon(v), v.label, i, storage.size) { to -> move(STORAGE, storage.map { it.path }, i, to) }
+            } else {
+                RootRow(volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path)) { SpaceBar(v) }
+            }
         }
     }
 }
@@ -258,6 +298,81 @@ private fun SectionTitle(text: String) {
         modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
     )
 }
+
+/** A section that can be put in order: *Arrange* switches its rows to [ArrangeRow]s, *Done* back. */
+@Composable
+private fun SectionTitle(text: String, arranging: String?, section: String, count: Int, onArrange: (String?) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SectionTitle(text) }
+        when {
+            arranging == section -> TextButton(onClick = { onArrange(null) }) { Text("Done") }
+            count > 1 -> TextButton(onClick = { onArrange(section) }) { Text("Arrange") }
+        }
+    }
+}
+
+/**
+ * A row being put in order: dragged by its handle (mouse or touch), or moved with its buttons
+ * (D-pad, Tab) or `Alt` + ↑ / ↓ while it has focus. Each move is saved at once.
+ */
+@Composable
+private fun ArrangeRow(icon: ImageVector, title: String, index: Int, count: Int, moveTo: (Int) -> Unit) {
+    var height by remember { mutableStateOf(1) }
+    var drag by remember { mutableStateOf(0f) }
+    val current by rememberUpdatedState(index)
+    val moveNow by rememberUpdatedState(moveTo)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .onSizeChanged { height = max(1, it.height) }
+            .graphicsLayer { translationY = drag }
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .onKeyEvent { ev ->
+                val dir = when {
+                    ev.type != KeyEventType.KeyDown || !ev.isAltPressed -> 0
+                    ev.key == Key.DirectionUp -> -1
+                    ev.key == Key.DirectionDown -> 1
+                    else -> 0
+                }
+                if (dir != 0) moveNow(current + dir)
+                dir != 0
+            }
+            .semantics { stateDescription = "${index + 1} of $count" }
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Rounded.DragIndicator,
+            contentDescription = "Drag to move",
+            modifier = Modifier
+                .size(48.dp)
+                .padding(12.dp)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .pointerInput(Unit) {
+                    detectDragGestures(onDragEnd = { drag = 0f }, onDragCancel = { drag = 0f }) { change, amount ->
+                        change.consume()
+                        drag += amount.y
+                        // Past half a row the row swaps with its neighbour; the offset is kept relative to its new place.
+                        val steps = (drag / height).roundToInt()
+                        val to = (current + steps).coerceIn(0, count - 1)
+                        if (to != current) {
+                            drag -= (to - current) * height
+                            moveNow(to)
+                        }
+                    }
+                },
+        )
+        Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.secondary)
+        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp).weight(1f))
+        IconButton(onClick = { moveTo(index - 1) }, enabled = index > 0) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up") }
+        IconButton(onClick = { moveTo(index + 1) }, enabled = index < count - 1) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down") }
+    }
+}
+
+private const val FAVOURITES = "favourites"
+private const val STORAGE = "storage"
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

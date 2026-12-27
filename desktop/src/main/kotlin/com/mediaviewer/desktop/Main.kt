@@ -53,6 +53,8 @@ import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
+import com.mediaviewer.ui.root.RootScreen
+import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.theme.MediaViewerTheme
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -143,11 +145,13 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                 back
             },
     ) {
-        when (val s = screen) {
-            Screen.Loading, Screen.Permission -> Unit
-            Screen.Root -> Home(vm)
-            is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
-            else -> NotYet(s, vm)
+        WithHomePanel(vm, screen) {
+            when (val s = screen) {
+                Screen.Loading, Screen.Permission -> Unit
+                Screen.Root -> RootScreen(vm)
+                is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
+                else -> NotYet(s, vm)
+            }
         }
         when (overlay) {
             Overlay.SETTINGS -> SettingsScreen(vm)
@@ -156,26 +160,6 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
             null -> Unit
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-    }
-}
-
-/** The home screen until the shared side panel (spec §5.2): drives, and Settings. */
-@Composable
-private fun Home(vm: AppViewModel) {
-    val volumes by vm.volumes.collectAsState()
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        IconButton(onClick = { vm.showOverlay(Overlay.SETTINGS) }, modifier = Modifier.align(Alignment.End)) {
-            Icon(Icons.Rounded.Settings, contentDescription = "Settings")
-        }
-        Text("Storage", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-        LazyColumn {
-            items(volumes, key = { it.path }) { v ->
-                Column(Modifier.fillMaxWidth().clickable { vm.openFolder(v.path) }.padding(vertical = 10.dp)) {
-                    Text(v.label, style = MaterialTheme.typography.bodyLarge)
-                    Text("${v.path} · ${formatSize(v.freeBytes)} free of ${formatSize(v.totalBytes)}", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
     }
 }
 

@@ -84,6 +84,7 @@ import com.mediaviewer.ui.playback.MINI_PLAYER_HEIGHT
 import com.mediaviewer.ui.playback.MiniPlayer
 import com.mediaviewer.ui.playback.PlayerScreen
 import com.mediaviewer.ui.root.RootScreen
+import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
 import com.mediaviewer.ui.slideshow.SlideshowScreen
@@ -264,16 +265,18 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
         val playerCompact = vm.settings.collectAsState().value.playerCompact
         val playerHeight = if (playerCompact) MINI_PLAYER_HEIGHT else FULL_PLAYER_HEIGHT
         CompositionLocalProvider(LocalMiniPlayerHeight provides if (showMini) playerHeight else 0.dp) {
-            when (val s = screen) {
-                Screen.Loading -> Unit
-                Screen.Permission -> PermissionScreen(vm)
-                Screen.Root -> RootScreen(vm)
-                is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
-                is Screen.Slideshow -> listing?.let { l ->
-                    key(s.folder, s.start) { SlideshowScreen(vm, l, s.start, s.resume) }
+            WithHomePanel(vm, screen) {
+                when (val s = screen) {
+                    Screen.Loading -> Unit
+                    Screen.Permission -> PermissionScreen(vm)
+                    Screen.Root -> RootScreen(vm)
+                    is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
+                    is Screen.Slideshow -> listing?.let { l ->
+                        key(s.folder, s.start) { SlideshowScreen(vm, l, s.start, s.resume) }
+                    }
+                    is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
+                    is Screen.Pdf -> key(s.entry.path) { PdfScreen(vm, s) }
                 }
-                is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
-                is Screen.Pdf -> key(s.entry.path) { PdfScreen(vm, s) }
             }
         }
         val np = nowPlaying
