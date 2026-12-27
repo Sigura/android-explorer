@@ -102,6 +102,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -186,7 +187,10 @@ fun autoTileDp(width: Dp, tv: Boolean): Int {
 @Composable
 fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val settings by vm.settings.collectAsState()
-    val entries by listing.entries.collectAsState()
+    val listed by listing.entries.collectAsState()
+    // Type to filter (as in Dolphin): typed text keeps the names that contain it; Esc clears it.
+    var filter by remember(listing.path) { mutableStateOf("") }
+    val entries = remember(listed, filter) { if (filter.isEmpty()) listed else listed.filter { it.name.contains(filter, ignoreCase = true) } }
     val status by listing.status.collectAsState()
     val focusTarget by vm.focusTarget.collectAsState()
     val volumes by vm.volumes.collectAsState()
@@ -246,6 +250,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 
     // New text file or folder (todo §6.1).
     var newItem by remember { mutableStateOf<NewItem?>(null) }
+    var renaming by remember { mutableStateOf<FileEntry?>(null) }
+    renaming?.let { e ->
+        NewItemDialog(
+            if (e.isFolder) NewItem.FOLDER else NewItem.FILE, entries,
+            onCreate = { name, onError -> vm.rename(e, name, onDone = { renaming = null }, onError = onError) },
+            onDismiss = { renaming = null },
+            renaming = e,
+        )
+    }
     newItem?.let { kind ->
         NewItemDialog(
             kind, entries,
@@ -258,6 +271,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     LaunchedEffect(status) { if (status == FolderListing.Status.DONE) browser.restoreSelection() }
     // Back leaves selection mode first, instead of going up and losing the selection.
     platform.BackHandler(enabled = browser.selectionMode) { browser.clearSelection() }
+    platform.BackHandler(enabled = filter.isNotEmpty()) { filter = "" }
     // … and *Place before…* before that.
     platform.BackHandler(enabled = browser.placing) { browser.placing = false }
     // A favourite placed from the menu: the grid follows it once the listing has its new order.
@@ -388,35 +402,62 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             .background(MaterialTheme.colorScheme.background)
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val ctrl = ev.isCtrlPressed
+                val shift = ev.isShiftPressed
+                val alt = ev.isAltPressed
+                val typed = ev.utf16CodePoint.takeIf { !ctrl && !alt && it >= 0x20 && it != 0x7f }?.let { String(Character.toChars(it)) }
+                val canMake = makeIn != null && !browser.selectionMode
+                // Keys as in Dolphin (README §2, "Desktops"); letters and digits without Ctrl or Alt filter the folder.
                 when {
-                    ev.key == Key.Plus || ev.key == Key.Equals || ev.key == Key.NumPadAdd -> zoom(1).let { true }
-                    ev.key == Key.Minus || ev.key == Key.NumPadSubtract -> zoom(-1).let { true }
-                    ev.key == Key.Backspace || (ev.isAltPressed && ev.key == Key.DirectionLeft) -> vm.goUp().let { true }
-                    ev.key == Key.Comma -> vm.showOverlay(Overlay.SETTINGS).let { true }
-                    ev.isCtrlPressed && ev.key == Key.F -> vm.showOverlay(Overlay.SEARCH).let { true }
-                    ev.key == Key.N && !ev.isCtrlPressed && !browser.selectionMode && makeIn != null && (!remote || ev.isShiftPressed) -> {
-                        newItem = if (ev.isShiftPressed) NewItem.FOLDER else NewItem.FILE
+                    typed != null && (typed != " " || filter.isNotEmpty()) && !browser.placing && !browser.arranging -> {
+                        filter += typed
                         true
                     }
-                    ev.key == Key.S && !ev.isCtrlPressed && !browser.selectionMode -> {
-                        barVisible = true
-                        sortMenu = true
+                    ev.key == Key.Escape && filter.isNotEmpty() && !browser.placing && !browser.selectionMode -> { filter = ""; true }
+                    ev.key == Key.Backspace && filter.isNotEmpty() -> { filter = filter.dropLast(1); true }
+                    ctrl && (ev.key == Key.Plus || ev.key == Key.Equals || ev.key == Key.NumPadAdd) -> zoom(1).let { true }
+                    ctrl && (ev.key == Key.Minus || ev.key == Key.NumPadSubtract) -> zoom(-1).let { true }
+                    ctrl && (ev.key == Key.Zero || ev.key == Key.NumPad0) -> vm.settingsStore.update { it.copy(tileAuto = true) }.let { true }
+                    ev.key == Key.Backspace || (alt && (ev.key == Key.DirectionLeft || ev.key == Key.DirectionUp)) -> vm.goUp().let { true }
+                    alt && ev.key == Key.MoveHome -> volumes.firstOrNull()?.let { vm.openFolder(it.path) }.let { true }
+                    ctrl && shift && ev.key == Key.Comma -> vm.showOverlay(Overlay.SETTINGS).let { true }
+                    ctrl && ev.key == Key.F -> vm.showOverlay(Overlay.SEARCH).let { true }
+                    (ev.key == Key.F10 || ctrl && shift && ev.key == Key.N) && canMake -> { newItem = NewItem.FOLDER; true }
+                    ctrl && alt && ev.key == Key.N && canMake && !remote -> { newItem = NewItem.FILE; true }
+                    ctrl && ev.key == Key.N -> {
+                        if (!platform.newWindow(listing.path) && canMake && !remote) newItem = NewItem.FILE
                         true
                     }
-                    ev.key == Key.P && !ev.isCtrlPressed && canPlay && !browser.selectionMode ->
-                        vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = ev.isShiftPressed).let { true }
+                    ev.key == Key.F2 && !remote && !inRecent -> {
+                        browser.keyTargets().singleOrNull()?.let { renaming = it }
+                        true
+                    }
+                    ev.key == Key.F5 -> vm.reload().let { true }
+                    ctrl && ev.key == Key.H -> vm.toggleHidden().let { true }
+                    shift && ev.key == Key.F4 && makeIn != null && !remote -> {
+                        if (!platform.openTerminal(makeIn)) vm.errors.notify("No terminal app found", log = false)
+                        true
+                    }
+                    ctrl && shift && ev.key == Key.P && canPlay && !browser.selectionMode ->
+                        vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = alt).let { true }
                     ev.key == Key.Escape && browser.placing -> { browser.placing = false; true }
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
-                    ev.key == Key.O && !ev.isCtrlPressed && browser.openWithTargets().isNotEmpty() -> browser.openWithTargetFiles().let { true }
-                    ev.isCtrlPressed && ev.key == Key.P && browser.openWithTargets().singleOrNull()?.let(::canPrint) == true -> {
+                    ctrl && ev.key == Key.O && browser.openWithTargets().isNotEmpty() -> browser.openWithTargetFiles().let { true }
+                    ctrl && ev.key == Key.P && browser.openWithTargets().singleOrNull()?.let(::canPrint) == true -> {
                         val e = browser.openWithTargets().single()
                         browser.clearSelection()
                         browser.print(e)
                         true
                     }
-                    ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
-                    ev.isCtrlPressed && ev.key == Key.C && !remote -> platform.copyFiles(browser.keyTargets()).let { true }
-                    ev.isCtrlPressed && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
+                    ctrl && ev.key == Key.A -> browser.selectAll().let { true }
+                    ctrl && ev.key == Key.C && !remote -> {
+                        vm.clearCut()
+                        platform.copyFiles(browser.keyTargets())
+                        true
+                    }
+                    ctrl && ev.key == Key.X && !remote && !inRecent -> vm.cut(browser.keyTargets()).let { true }
+                    ctrl && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
+                    ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
                     ev.key == Key.PageUp -> focusBy(-1).let { true }
@@ -554,7 +595,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             }
         }
         if (entries.isEmpty() && status == FolderListing.Status.DONE) {
-            Text("Empty folder", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (filter.isEmpty()) "Empty folder" else "No names contain \u201c$filter\u201d", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (filter.isNotEmpty()) {
+            FilterChip(filter, entries.size, listed.size, onClear = { filter = "" }, Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + miniHeight + 12.dp))
         }
         if (entries.isEmpty() && status == FolderListing.Status.FAILED) {
             Text(
@@ -589,6 +633,17 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 }
 
 internal val TOP_BAR_HEIGHT = 44.dp
+
+/** The type-to-filter text, how many names it keeps, and a way to clear it with the mouse. */
+@Composable
+private fun FilterChip(text: String, shown: Int, total: Int, onClear: () -> Unit, modifier: Modifier) {
+    Surface(shape = RoundedCornerShape(50), tonalElevation = 6.dp, shadowElevation = 2.dp, modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
+            Text("Filter: $text  \u00b7  $shown of $total", style = MaterialTheme.typography.bodyMedium)
+            TipIconButton("Clear the filter (Esc)", onClick = onClear) { Icon(Icons.Rounded.Close, contentDescription = "Clear the filter") }
+        }
+    }
+}
 
 /**
  * Grid-level touch (README §2, "Folder view"): pinch and `Ctrl` + wheel change the thumbnail size, and a

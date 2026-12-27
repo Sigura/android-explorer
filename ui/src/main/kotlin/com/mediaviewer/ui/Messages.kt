@@ -19,6 +19,12 @@ fun ShowMessages(vm: AppViewModel, snackbar: SnackbarHostState) {
     LaunchedEffect(vm) {
         var showing: UiMessage? = null
         var job: Job? = null
+        launch {
+            vm.undoRequests.collect {
+                val shown = snackbar.currentSnackbarData ?: return@collect
+                if (shown.visuals.actionLabel == "Undo") shown.performAction()
+            }
+        }
         vm.errors.messages.collect { m ->
             if (job?.isActive == true) {
                 if (showing?.important == true && !m.important) return@collect m.onDismiss?.invoke() ?: Unit

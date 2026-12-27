@@ -42,7 +42,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -1153,12 +1156,79 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      * `file://` URIs, our own `Ctrl` + C included — are copied into [destDir] like a drop.
      */
     fun pasteInto(destDir: String) {
+        val cut = _cut.value
+        if (cut.isNotEmpty()) {
+            _cut.value = emptyList()
+            transfer(cut.filter { File(it.path).parent != destDir }, destDir, move = true)
+            return
+        }
         val files = mv.clipboardFiles()
         if (files == null || files.count == 0) {
             errors.notify("Nothing to paste: copy files first", log = false)
             return
         }
         importDropped(files, destDir, shift = false) {}
+    }
+
+    private val _cut = MutableStateFlow<List<FileEntry>>(emptyList())
+
+    /** Files cut with `Ctrl` + X: the next paste moves them instead of copying the clipboard. */
+    val cut: StateFlow<List<FileEntry>> = _cut.asStateFlow()
+
+    fun cut(entries: List<FileEntry>) {
+        _cut.value = entries.filter { !MtpPaths.isMtp(it.path) && !RecentPaths.isRecent(it.path) }
+        if (_cut.value.isNotEmpty()) errors.notify("Cut ${_cut.value.size}: paste with Ctrl+V to move", log = false)
+    }
+
+    fun clearCut() {
+        _cut.value = emptyList()
+    }
+
+    private val _undoRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** `Ctrl` + Z: the Undo of the message on screen, if it has one ([ShowMessages]). */
+    val undoRequests: SharedFlow<Unit> = _undoRequests.asSharedFlow()
+
+    fun requestUndo() {
+        _undoRequests.tryEmit(Unit)
+    }
+
+    /** F5: the open folder listed again from disk. */
+    fun reload() {
+        val l = _listing.value ?: return
+        val focus = _focusTarget.value
+        reopen(l.path)
+        _focusTarget.value = focus
+    }
+
+    /** F2 in the folder view: renames [e] in place, with Undo; its tile keeps the focus. */
+    fun rename(e: FileEntry, name: String, onDone: () -> Unit, onError: (String) -> Unit) {
+        val from = File(e.path)
+        viewModelScope.launch {
+            when (val r = abandonable(TEXT_IO_TIMEOUT_MS) { TextFile.rename(from, name) ?: "" }) {
+                null -> onError("The storage didn't answer")
+                "" -> {
+                    onDone()
+                    val to = File(from.parentFile, name)
+                    _focusTarget.value = to.path
+                    errors.message(
+                        UiMessage("Renamed to $name", actionLabel = "Undo", durationMs = 5000, important = true, onAction = {
+                            viewModelScope.launch {
+                                val back = abandonable(TEXT_IO_TIMEOUT_MS) { TextFile.rename(to, from.name) ?: "" }
+                                if (back != "") errors.notify("Couldn't rename ${to.name} back: ${back ?: "the storage didn't answer"}", to.path)
+                                else _focusTarget.value = from.path
+                            }
+                        }),
+                    )
+                }
+                else -> onError(r)
+            }
+        }
+    }
+
+    /** Ctrl + H: hidden files shown or not, as the setting in Settings. */
+    fun toggleHidden() {
+        settingsStore.update { it.copy(showHidden = !it.showHidden) }
     }
 
     /**

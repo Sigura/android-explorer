@@ -149,7 +149,7 @@ Real folders are messy. The scanner and decoders must handle all of these, which
 
 A full-screen grid with minimal UI. The default is edge-to-edge with transparent system bars. A thin top bar shows the current path as clickable breadcrumbs, and it hides on scroll.
 
-The top bar also has a small **thumbnail-size slider**. It steps through the same sizes as pinch, `Ctrl` + wheel and `+` / `-` (from about 72 dp to 480 dp per tile), and all of them change the same "Grid density" setting (§9). The size is saved at once and kept between runs (§7.1), so the folder view always reopens at the last chosen size.
+The top bar also has a small **thumbnail-size slider**. It steps through the same sizes as pinch, `Ctrl` + wheel and `Ctrl` + `+` / `-` (from about 72 dp to 480 dp per tile), and all of them change the same "Grid density" setting (§9). The size is saved at once and kept between runs (§7.1), so the folder view always reopens at the last chosen size.
 
 ### Item order
 
@@ -238,7 +238,7 @@ Each file shows an icon for its type (see §3) with its name and size below.
 | Enter selection mode, selecting this item | Long press | Double-click or right-click | `Space` | Long-press OK |
 | Toggle selection (in selection mode) | Tap, double tap or long press | Click or double-click | `Space` / Enter | OK |
 | Scroll | One- or two-finger drag up/down | Mouse wheel | Arrow keys, PgUp/PgDn, Home/End | D-pad |
-| Change grid density (thumbnail size) | **Pinch**, or the size slider in the top bar | `Ctrl` + wheel, or the size slider | `+` / `-` | Size slider |
+| Change grid density (thumbnail size) | **Pinch**, or the size slider in the top bar | `Ctrl` + wheel, or the size slider | `Ctrl` + `+` / `-` | Size slider |
 | Scrub video/GIF preview | Horizontal swipe inside tile | Hover | `Shift` + ←/→ | Long-press ←/→ |
 | Move through folder previews | — (cycles on its own) | Hover | `Shift` + ←/→ | Long-press ←/→ |
 | Go up a folder | Back tile, system Back gesture | Back tile, mouse back button | Backspace / `Alt` + ← | Back |
@@ -429,7 +429,7 @@ What this folder tests:
 
 ## 9. Settings
 
-A settings screen (gear icon in the top bar, or `,` on the keyboard):
+A settings screen (gear icon in the top bar, or `Ctrl` + `Shift` + `,` on the keyboard):
 
 - Slideshow interval R (1–40 s, default 14)
 - Slideshow transition (none / fade / slide)
@@ -438,7 +438,7 @@ A settings screen (gear icon in the top bar, or `,` on the keyboard):
 - Restore last session on launch: off / folder only / folder and slideshow (default)
 - Large-GIF threshold for deferred frame strips (default 40 MB)
 - Video muted by default
-- Grid density (also changed by pinch, `Ctrl` + wheel, `+` / `-` and the size slider in the folder view's top bar)
+- Grid density (also changed by pinch, `Ctrl` + wheel, `Ctrl` + `+` / `-` and the size slider in the folder view's top bar)
 - Image tile mode: **Smart** (default: crop if ≤ 10 % is lost, otherwise fit centered) / always Crop / always Fit; Smart threshold 0–30 % (default 10 %)
 - Sort: name / date / size / type, ascending or descending; folders first (on/off)
 - Show hidden files (`.`-prefixed) and `.nomedia` folders

@@ -161,7 +161,7 @@ Tiles of text files show their first lines instead of an icon.
 - **Videos** always play in the slideshow. One longer than the setting (default 3 min; 0 = off; the duration the player reports) gets a row in the listening history when the slideshow leaves it (`HistoryStore.updateFilePosition` adds it), so it starts there next time; near its end it counts as finished and starts from the beginning. Shorter videos start from the beginning unless they already have a listening position (lectures).
 - Android 11+ needs the `<queries>` entry in the manifest for `resolveActivity`.
 - **Resume position:** VLC reads the extra `"position"` as a `Long` (ms), MX Player as an `Int` — the same key with different types. The app resolves the default handler first and sets the type per package; the chooser uses `EXTRA_REPLACEMENT_EXTRAS` for MX Player. `"title"` is passed as well.
-- **Where:** other apps are opened only from the folder view — never from the slideshow. With one file selected, the selection bar shows ↗ *Open with…* (touch has no context menu); `O` does the same for that file or the focused tile. Both end the selection.
+- **Where:** other apps are opened only from the folder view — never from the slideshow. With one file selected, the selection bar shows ↗ *Open with…* (touch has no context menu); `Ctrl` + O does the same for that file or the focused tile. Both end the selection.
 
 ### PDF viewer
 

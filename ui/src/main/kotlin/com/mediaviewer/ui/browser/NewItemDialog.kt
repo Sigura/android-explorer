@@ -19,7 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.domain.Highlight
@@ -29,8 +31,8 @@ import com.mediaviewer.domain.model.FileEntry
 enum class NewItem { FILE, FOLDER }
 
 /**
- * Name of a new text file or folder (todo §6.1). The name is used as typed: no extension is added.
- * A line under the field says what the name means, or why it can't be used.
+ * Name of a new text file or folder (todo §6.1), or the new name of [renaming] (F2). The name is used
+ * as typed: no extension is added. A line under the field says what the name means, or why it can't be used.
  */
 @Composable
 fun NewItemDialog(
@@ -38,15 +40,24 @@ fun NewItemDialog(
     entries: List<FileEntry>,
     onCreate: (name: String, onError: (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
+    renaming: FileEntry? = null,
 ) {
-    var raw by remember { mutableStateOf("") }
+    // Renaming starts with the name, its base selected (as in Dolphin), so typing replaces it and keeps the extension.
+    var field by remember {
+        val n = renaming?.name.orEmpty()
+        val dot = n.lastIndexOf('.').takeIf { it > 0 && renaming?.isFolder == false } ?: n.length
+        mutableStateOf(TextFieldValue(n, TextRange(0, dot)))
+    }
+    val raw = field.text
     var error by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val name = TextFile.cleanName(raw)
     // Exact match only: on FAT volumes a name differing in case is refused when it is created.
-    val problem = TextFile.nameProblem(name) ?: if (entries.any { it.name == name }) "$name already exists" else null
-    val shownProblem = error ?: problem?.takeIf { raw.isNotEmpty() }
+    val problem = TextFile.nameProblem(name)
+        ?: if (entries.any { it.name == name && it.path != renaming?.path }) "$name already exists" else null
+        ?: if (renaming != null && name == renaming.name) "" else null
+    val shownProblem = error ?: problem?.takeIf { raw.isNotEmpty() && it.isNotEmpty() }
 
     fun submit() {
         if (problem != null || creating) return
@@ -65,13 +76,13 @@ fun NewItemDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (kind == NewItem.FILE) "New text file" else "New folder") },
+        title = { Text(if (renaming != null) "Rename ${renaming.name}" else if (kind == NewItem.FILE) "New text file" else "New folder") },
         text = {
             Column {
                 OutlinedTextField(
-                    value = raw,
+                    value = field,
                     onValueChange = {
-                        raw = it
+                        field = it
                         error = null
                     },
                     singleLine = true,
@@ -82,14 +93,14 @@ fun NewItemDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
                 Text(
-                    shownProblem ?: if (kind == NewItem.FILE) describe(name) else hiddenNote(name),
+                    shownProblem ?: if (kind == NewItem.FILE && renaming == null) describe(name) else hiddenNote(name),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (shownProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
         },
-        confirmButton = { TextButton(onClick = ::submit, enabled = problem == null && !creating) { Text("Create") } },
+        confirmButton = { TextButton(onClick = ::submit, enabled = problem == null && !creating) { Text(if (renaming != null) "Rename" else "Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

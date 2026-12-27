@@ -27,6 +27,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,43 +99,68 @@ private class MemoryValues : SavedValues {
     }
 }
 
+/** One window: its own view model, Back stack and *Open with* list; the services are the app's. */
+private class AppWindow(services: DesktopServices, val start: File?, onNewWindow: (String) -> Unit) {
+    private val store = ViewModelStore()
+    val vm: AppViewModel = ViewModelProvider.create(store, viewModelFactory { initializer { AppViewModel(services, MemoryValues()) } })[AppViewModel::class]
+    val platform = DesktopUiPlatform(services.thumbnails, onNewWindow)
+    val apps = DesktopOtherApps(services.errors)
+
+    fun close() {
+        keepDraft(vm)
+        store.clear()
+    }
+}
+
 fun main(args: Array<String>) {
     Log.sink = StderrLog
     DesktopCrash.install()
     DesktopCrash.takePending()?.let(::crashWindow)
     val services = DesktopServices()
-    val vm = AppViewModel(services, MemoryValues())
-    val start = args.firstOrNull()?.let { File(it).absoluteFile }
-    val platform = DesktopUiPlatform(services.thumbnails)
-    val apps = DesktopOtherApps(services.errors)
+    val windows = mutableStateListOf<AppWindow>()
+    fun open(start: File?) {
+        windows += AppWindow(services, start) { path -> open(File(path)) }
+    }
+    open(args.firstOrNull()?.let { File(it).absoluteFile })
     application {
-        // `media-viewer PATH` (spec §5.1): a folder, or a file's folder with the file selected, once the start screen is chosen.
-        LaunchedEffect(Unit) {
-            val f = start ?: return@LaunchedEffect
-            vm.ready.first { it }
-            vm.openFolder(if (f.isDirectory) f.path else f.parent, focus = f.path.takeIf { f.isFile })
-        }
-        val listing by vm.listing.collectAsState()
-        val title = listing?.path?.let { File(it).name.ifEmpty { it } }
-        Window(
-            onCloseRequest = {
-                keepDraft(vm)
-                exitApplication()
-            },
-            title = if (title != null) "$title — Media Viewer" else "Media Viewer",
-            state = rememberWindowState(width = 1200.dp, height = 800.dp),
-        ) {
-            val settings by vm.settings.collectAsState()
-            MediaViewerTheme(settings.theme) {
-                CompositionLocalProvider(
-                    LocalThumbnails provides vm.thumbnails,
-                    LocalOtherApps provides apps,
-                    LocalCodeFont provides { _: Boolean -> FontFamily.Monospace },
-                    LocalUiPlatform provides platform,
-                ) {
-                    DesktopRoot(vm, platform)
-                    apps.choice.collectAsState().value?.let { AppChooser(it) }
+        for (w in windows) {
+            key(w) {
+                AppWindowContent(w) {
+                    w.close()
+                    windows -= w
+                    if (windows.isEmpty()) exitApplication()
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
+    val vm = w.vm
+    // `media-viewer PATH` (spec §5.1): a folder, or a file's folder with the file selected, once the start screen is chosen.
+    LaunchedEffect(Unit) {
+        val f = w.start ?: return@LaunchedEffect
+        vm.ready.first { it }
+        vm.openFolder(if (f.isDirectory) f.path else f.parent, focus = f.path.takeIf { f.isFile })
+    }
+    val listing by vm.listing.collectAsState()
+    val title = listing?.path?.let { File(it).name.ifEmpty { it } }
+    Window(
+        onCloseRequest = onClose,
+        title = if (title != null) "$title — Media Viewer" else "Media Viewer",
+        state = rememberWindowState(width = 1200.dp, height = 800.dp),
+    ) {
+        val settings by vm.settings.collectAsState()
+        MediaViewerTheme(settings.theme) {
+            CompositionLocalProvider(
+                LocalThumbnails provides vm.thumbnails,
+                LocalOtherApps provides w.apps,
+                LocalCodeFont provides { _: Boolean -> FontFamily.Monospace },
+                LocalUiPlatform provides w.platform,
+            ) {
+                DesktopRoot(vm, w.platform)
+                w.apps.choice.collectAsState().value?.let { AppChooser(it) }
             }
         }
     }

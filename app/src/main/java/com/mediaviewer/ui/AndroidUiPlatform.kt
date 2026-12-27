@@ -68,6 +68,10 @@ class AndroidUiPlatform(private val activity: Activity, private val view: View, 
 
     override fun repeatCount(event: KeyEvent): Int = event.nativeKeyEvent.repeatCount
 
+    override fun newWindow(path: String): Boolean = false
+
+    override fun openTerminal(dir: String): Boolean = false
+
     override fun announce(text: String) = view.announceForAccessibility(text)
 
     override fun Modifier.noBackSwipe(): Modifier = systemGestureExclusion()
