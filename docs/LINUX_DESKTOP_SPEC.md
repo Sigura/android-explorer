@@ -439,6 +439,15 @@ Work on one milestone at a time. Each ends with its gate passed, and with the An
 - Cold start to the first frame under 1.5 s; memory under 600 MB with the reference folder open. Both are measured at milestone 2 and corrected here.
 - No disk I/O on the main thread.
 
+**Measured at milestone 2** (2026-12-27, container under Xvfb with software rendering, release package, first bright frame polled about every 100 ms, memory as resident size 15 s after start). The reference folder wasn't available there; the stand-in had 30,000 files, 95 % GIF:
+
+| Folder | First frame | Memory |
+| --- | --- | --- |
+| 12 items | 1.68–1.70 s | 325–370 MB |
+| 30,000 files | 1.70–2.53 s | 341–348 MB |
+
+Memory is within the target. Start-up is about 0.2 s over it: thread dumps show the UI thread composing the first screens (class loading, first-time formatting), not reading disk. To check on a real desktop with GPU rendering and the reference folder before acting on it; class data sharing (AppCDS) is the first thing to try.
+
 **Reference folder:** the real media folder of README §5 (about 29,150 files, 338 GB, 95 % GIF).
 
 ---
