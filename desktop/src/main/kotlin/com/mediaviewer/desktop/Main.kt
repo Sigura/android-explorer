@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.platform.Log
 import com.mediaviewer.platform.LogSink
 import com.mediaviewer.ui.AppViewModel
@@ -48,6 +49,8 @@ import com.mediaviewer.ui.SavedValues
 import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.ShowMessages
 import com.mediaviewer.ui.browser.FolderScreen
+import com.mediaviewer.ui.editor.EditorScreen
+import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.formatSize
@@ -58,6 +61,7 @@ import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.theme.MediaViewerTheme
 import kotlinx.coroutines.flow.first
 import java.io.File
+import java.io.IOException
 
 private object StderrLog : LogSink {
     override fun d(tag: String, msg: String, t: Throwable?) = Unit
@@ -99,7 +103,10 @@ fun main(args: Array<String>) {
         val listing by vm.listing.collectAsState()
         val title = listing?.path?.let { File(it).name.ifEmpty { it } }
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = {
+                keepDraft(vm)
+                exitApplication()
+            },
             title = if (title != null) "$title — Media Viewer" else "Media Viewer",
             state = rememberWindowState(width = 1200.dp, height = 800.dp),
         ) {
@@ -150,25 +157,39 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                 Screen.Loading, Screen.Permission -> Unit
                 Screen.Root -> RootScreen(vm)
                 is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
+                is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
                 else -> NotYet(s, vm)
             }
         }
         when (overlay) {
             Overlay.SETTINGS -> SettingsScreen(vm)
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
-            Overlay.PLAYER, Overlay.SEARCH -> NotYet(null, vm)
+            Overlay.SEARCH -> SearchScreen(vm)
+            Overlay.PLAYER -> NotYet(null, vm)
             null -> Unit
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
-/** The slideshow, editor, PDF viewer, player and search come to Linux in milestones 3 to 5. */
+/**
+ * Unsaved editor text on quit, written before the process ends: the editor's own save on stop runs
+ * on a background thread that quitting would cut short.
+ */
+private fun keepDraft(vm: AppViewModel) {
+    val state = vm.editorState?.takeIf { it.dirty } ?: return
+    try {
+        vm.drafts.put(state.doc.path, state.value.text)
+    } catch (e: IOException) {
+        Log.w(TAG, "Draft not kept: ${state.doc.path}", e)
+    }
+}
+
+/** The slideshow, PDF viewer and player come to Linux in milestones 4 and 5. */
 @Composable
 private fun NotYet(screen: Screen?, vm: AppViewModel) {
     val what = when (screen) {
         is Screen.Slideshow -> "The slideshow"
-        is Screen.Editor -> "The text editor"
         is Screen.Pdf -> "The PDF viewer"
         else -> "This screen"
     }

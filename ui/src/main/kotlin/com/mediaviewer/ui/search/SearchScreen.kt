@@ -84,7 +84,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -113,7 +112,7 @@ import com.mediaviewer.ui.browser.LocalTileConfig
 import com.mediaviewer.ui.browser.ScrollGate
 import com.mediaviewer.ui.browser.StillTileContent
 import com.mediaviewer.ui.browser.TileConfig
-import com.mediaviewer.ui.common.copyPath
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.common.formatSize
 import java.io.File
 import java.text.DateFormat
@@ -582,7 +581,7 @@ private fun HitTile(vm: AppViewModel, hit: FileFinder.Hit, gate: ScrollGate, mod
 /** Open folder (scrolled to the result, with it selected), Share, Open with…, Copy path. */
 @Composable
 private fun HitMenu(vm: AppViewModel, e: FileEntry, expanded: Boolean, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
+    val platform = LocalUiPlatform.current
     val apps = LocalOtherApps.current
     val scope = rememberCoroutineScope()
     // A device file isn't on this phone: no share, other apps or path.
@@ -597,7 +596,7 @@ private fun HitMenu(vm: AppViewModel, e: FileEntry, expanded: Boolean, onDismiss
                 scope.launch { if (!apps.open(e, chooser = true)) vm.errors.notify("No app can open ${e.name}", e.path, log = false) }
             }
         }
-        if (local) Item("Copy path") { copyPath(ctx, e.path) }
+        if (local) Item("Copy path") { platform.copyPath(e.path) }
     }
 }
 

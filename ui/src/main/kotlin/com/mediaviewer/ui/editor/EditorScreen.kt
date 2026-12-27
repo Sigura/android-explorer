@@ -4,7 +4,6 @@ import androidx.compose.material.icons.rounded.Print
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Spacer
@@ -77,7 +76,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -116,9 +114,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.domain.Highlight
@@ -128,7 +123,8 @@ import com.mediaviewer.domain.TextSearch
 import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.Screen
-import com.mediaviewer.ui.common.CodeFonts
+import com.mediaviewer.ui.LocalCodeFont
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.common.StepSlider
 import com.mediaviewer.ui.common.TipIconButton
 import com.mediaviewer.ui.common.formatSize
@@ -162,7 +158,7 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
         } catch (e: IllegalStateException) {
         }
     }
-    BackHandler { if (busy != null) vm.stopBusy() else state.close() }
+    LocalUiPlatform.current.BackHandler(true) { if (busy != null) vm.stopBusy() else state.close() }
 
     // Colours: lexed off the main thread once typing pauses; edits in between move the old ones.
     LaunchedEffect(Unit) {
@@ -189,12 +185,7 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
     }
 
     // Unsaved text survives the app being killed in the background (todo §6.3).
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) state.keepDraft() }
-        lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs) }
-    }
+    LocalUiPlatform.current.OnBackground { state.keepDraft() }
 
     fun zoom(dir: Int) = vm.settingsStore.update { it.copy(editorTextSp = stepIn(EDITOR_TEXT_STEPS, it.editorTextSp, dir)) }
     val apps = LocalOtherApps.current
@@ -279,7 +270,7 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
                     .background(colours.background)
                     .textSizeGestures(::zoom),
             ) {
-                val code = CodeFonts.family(settings.codeFontBundled)
+                val code = LocalCodeFont.current(settings.codeFontBundled)
                 val view = EditorView(colours, settings.editorLineNumbers, settings.editorWhitespace)
                 // A chosen theme's selection colours; *Default* keeps the app's.
                 CompositionLocalProvider(LocalTextSelectionColors provides (colours.selection ?: LocalTextSelectionColors.current)) {
@@ -292,7 +283,7 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
         if (themeDialog) {
             EditorThemeDialog(
                 settings.editorTheme,
-                CodeFonts.family(settings.codeFontBundled),
+                LocalCodeFont.current(settings.codeFontBundled),
                 onSelect = { id -> vm.settingsStore.update { it.copy(editorTheme = id) } },
                 onDismiss = { themeDialog = false },
             )
