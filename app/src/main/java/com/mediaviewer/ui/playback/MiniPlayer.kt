@@ -93,9 +93,6 @@ import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.abs
 
-/** Space the player takes at the bottom: grids and lists pad by it, so their last row stays visible. */
-val LocalMiniPlayerHeight = staticCompositionLocalOf { 0.dp }
-
 /** The collapsed player: one row. */
 val MINI_PLAYER_HEIGHT: Dp = 64.dp
 

@@ -1,11 +1,9 @@
 package com.mediaviewer.ui.browser
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -74,7 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
+import com.mediaviewer.ui.LocalUiPlatform
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -105,7 +103,7 @@ import kotlin.math.abs
 @Composable
 fun ArrangeFavourites(favourites: List<FileEntry>, columns: Int, bottomPadding: Dp, onDone: (List<String>) -> Unit, onCancel: () -> Unit) {
     val items = remember { favourites.toMutableStateList() }
-    val view = LocalView.current
+    val platform = LocalUiPlatform.current
     var confirmDiscard by remember { mutableStateOf(false) }
     fun cancel() {
         if (items.map { it.path } == favourites.map { it.path }) onCancel() else confirmDiscard = true
@@ -136,7 +134,7 @@ fun ArrangeFavourites(favourites: List<FileEntry>, columns: Int, bottomPadding: 
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     val done by rememberUpdatedState { onDone(items.map { it.path }) }
-    BackHandler(onBack = ::cancel)
+    platform.BackHandler(enabled = true, onBack = ::cancel)
     LaunchedEffect(drag.key != null) {
         if (drag.key == null) return@LaunchedEffect
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -200,7 +198,7 @@ fun ArrangeFavourites(favourites: List<FileEntry>, columns: Int, bottomPadding: 
                     val t = to.coerceIn(0, items.lastIndex)
                     if (t != i) items.add(t, items.removeAt(i))
                     @Suppress("DEPRECATION")
-                    view.announceForAccessibility("${e.name}: ${t + 1} of ${items.size}")
+                    platform.announce("${e.name}: ${t + 1} of ${items.size}")
                     return true
                 }
                 Box(
@@ -244,7 +242,7 @@ fun ArrangeFavourites(favourites: List<FileEntry>, columns: Int, bottomPadding: 
                         Modifier
                             .align(Alignment.TopEnd)
                             .size(48.dp)
-                            .systemGestureExclusion()
+                            .let { with(platform) { it.noBackSwipe() } }
                             .pointerHoverIcon(PointerIcon.Hand)
                             .pointerInput(e.path) { pickUp(drag, e.path, immediate = true) },
                         contentAlignment = Alignment.Center,

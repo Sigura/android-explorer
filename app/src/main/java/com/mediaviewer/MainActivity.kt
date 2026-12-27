@@ -35,7 +35,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import com.mediaviewer.ui.AndroidUiPlatform
+import com.mediaviewer.ui.LocalUiPlatform
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -111,8 +118,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings by vm.settings.collectAsState()
-            MediaViewerTheme(settings.theme) {
-                CompositionLocalProvider(LocalThumbnails provides vm.thumbnails, LocalOtherApps provides otherApps, LocalCodeFont provides CodeFonts::family) {
+            val view = LocalView.current
+            val platform = remember(view) { AndroidUiPlatform(this, view, vm.app.thumbnails) }
+            MediaViewerTheme(settings.theme, system = { systemColours(it) }) {
+                CompositionLocalProvider(
+                    LocalThumbnails provides vm.thumbnails,
+                    LocalOtherApps provides otherApps,
+                    LocalCodeFont provides CodeFonts::family,
+                    LocalUiPlatform provides platform,
+                ) {
                     AppRoot(vm, onExit = ::finish)
                 }
             }
@@ -328,4 +342,12 @@ private class HandleValues(private val handle: SavedStateHandle) : SavedValues {
     override fun set(key: String, value: Any?) {
         handle[key] = value
     }
+}
+
+/** Material You colours from the wallpaper, Android 12 and later. */
+@Composable
+private fun systemColours(dark: Boolean): ColorScheme? {
+    if (Build.VERSION.SDK_INT < 31) return null
+    val ctx = LocalContext.current
+    return if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
 }

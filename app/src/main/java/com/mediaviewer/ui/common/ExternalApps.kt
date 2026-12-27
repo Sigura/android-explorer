@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.TransactionTooLargeException
 import com.mediaviewer.platform.Log
 import android.webkit.MimeTypeMap
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.FileProvider
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.domain.OpenWith
@@ -139,5 +138,3 @@ class AndroidOtherApps(private val context: Context) : OtherApps {
     override fun share(entries: List<FileEntry>) = shareFiles(context, entries)
     override fun print(e: FileEntry, text: () -> String?) = Printing.print(context, e, text)
 }
-
-val LocalOtherApps = staticCompositionLocalOf<OtherApps> { error("no OtherApps") }
