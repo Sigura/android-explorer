@@ -87,6 +87,8 @@ import com.mediaviewer.ui.root.RootScreen
 import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
+import com.mediaviewer.ui.slideshow.AndroidSlideshowPlatform
+import com.mediaviewer.ui.slideshow.LocalSlideshowPlatform
 import com.mediaviewer.ui.slideshow.SlideshowScreen
 import com.mediaviewer.ui.theme.MediaViewerTheme
 import kotlinx.coroutines.Job
@@ -122,12 +124,14 @@ class MainActivity : ComponentActivity() {
             val settings by vm.settings.collectAsState()
             val view = LocalView.current
             val platform = remember(view) { AndroidUiPlatform(this, view, vm.app.thumbnails) }
+            val slideshow = remember { AndroidSlideshowPlatform(this, vm) }
             MediaViewerTheme(settings.theme, system = { systemColours(it) }) {
                 CompositionLocalProvider(
                     LocalThumbnails provides vm.thumbnails,
                     LocalOtherApps provides otherApps,
                     LocalCodeFont provides CodeFonts::family,
                     LocalUiPlatform provides platform,
+                    LocalSlideshowPlatform provides slideshow,
                 ) {
                     AppRoot(vm, onExit = ::finish)
                 }

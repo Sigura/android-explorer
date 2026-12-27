@@ -1,10 +1,5 @@
 package com.mediaviewer.ui.slideshow
 
-import android.app.Activity
-import android.net.Uri
-import android.os.Build
-import android.view.WindowManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -66,30 +61,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ExoPlayer
-import coil3.SingletonImageLoader
-import coil3.compose.AsyncImage
-import coil3.request.ErrorResult
-import coil3.request.ImageRequest
-import coil3.size.Scale
 import com.mediaviewer.data.fs.FolderListing
-import com.mediaviewer.data.mtp.MediaSources
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.settings.SlideshowSession
 import com.mediaviewer.data.settings.Transition
@@ -97,6 +71,7 @@ import com.mediaviewer.domain.SlideTiming
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.MouseBack
 import kotlinx.coroutines.delay
 import java.io.File
@@ -106,43 +81,27 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
     val scope = rememberCoroutineScope()
     val c = remember { SlideshowController(vm, listing, start, resume, scope) }
     val settings by vm.settings.collectAsState()
-    val ctx = LocalContext.current
-    val view = LocalView.current
+    val platform = LocalSlideshowPlatform.current
+    val ui = LocalUiPlatform.current
     val zoom = remember { ZoomState() }
     val focus = remember { FocusRequester() }
     var slideSize by remember { mutableStateOf(IntSize.Zero) }
     /** GIFs on screen (two during a transition), so the one being left can say where it was. */
     val gifs = remember { HashMap<String, SlideGif>() }
-    val gifsAhead = remember { PreparedGifs(scope) }
-    val players = remember {
-        SlidePlayers {
-            // Platform decoders first; the bundled FFmpeg extension when the device has none.
-            val renderers = DefaultRenderersFactory(ctx)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                .setEnableDecoderFallback(true)
-            // Silent until the mute setting is applied, so a video never blips sound on start.
-            ExoPlayer.Builder(ctx, renderers)
-                // Videos on a camera or phone over USB stream from it (todo §11.4).
-                .setMediaSourceFactory(MediaSources.factory(ctx, vm.mtp::connection))
-                .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(SLIDE_BUFFER_BYTES).build())
-                .build().apply { volume = 0f }
-        }
-    }
+    val gifsAhead = remember { PreparedGifs(scope, platform::gifFrames) }
+    // Silent until the mute setting is applied, so a video never blips sound on start.
+    val players = remember { SlidePlayers(platform::newVideo) }
 
     // README §5.3: the screen stays on; immersive, black.
+    platform.Immersive()
     DisposableEffect(Unit) {
-        val window = (view.context as Activity).window
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val ctl = WindowCompat.getInsetsController(window, view)
-        ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        ctl.hide(WindowInsetsCompat.Type.systemBars())
         MouseBack.handler = {
             c.previous()
             true
         }
         c.positionOf = { e ->
             when (e.type) {
-                MediaType.VIDEO -> players.playerFor(e.path)?.currentPosition ?: 0L
+                MediaType.VIDEO -> players.playerFor(e.path)?.positionMs ?: 0L
                 MediaType.ANIMATED -> gifs[e.path]?.positionMs ?: 0L
                 else -> 0L
             }
@@ -155,7 +114,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
                     val file = c.localFile(e)
                     val size = slideSize
                     if (size == IntSize.Zero) null
-                    else (SingletonImageLoader.get(ctx).execute(slideRequest(ctx, file, size)) as? ErrorResult)?.let { it.throwable.message ?: "can't decode" }
+                    else platform.preloadImage(file, size)
                 }
                 // The block scan reads the whole file; then the GIF is decoded up to the frame it
                 // starts on, so its slide doesn't move in empty. A file that isn't a GIF inside
@@ -171,45 +130,35 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
                     if (e.size <= vm.thumbnails.largeGifBytes) gifsAhead.prepare(e.path, file, positionMs)
                     null
                 }
-                MediaType.VIDEO -> players.prepare(c.videoUri(e), e.path, positionMs)
+                MediaType.VIDEO -> players.prepare(c.videoSource(e), e.path, positionMs)
                 else -> null
             }
         }
         onDispose {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            ctl.show(WindowInsetsCompat.Type.systemBars())
             MouseBack.handler = null
-            c.videoPositionMs = players.current.currentPosition
+            c.videoPositionMs = players.current.positionMs
             c.onLeave()
             players.release()
         }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, ev ->
-            when (ev) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    c.videoPositionMs = players.current.currentPosition
-                    c.saveSession(force = true)
-                }
-                // Stop, not pause: in DeX and split screen (Android 9) a visible window is paused
-                // as soon as another window gets focus, and the video should keep playing (README §3.9).
-                Lifecycle.Event.ON_STOP -> {
-                    players.all.forEach { it.pause() }
-                    c.onVisible(false)
-                }
-                Lifecycle.Event.ON_START -> {
-                    c.onVisible(true)
-                    if (c.current?.type == MediaType.VIDEO) players.current.play()
-                }
-                else -> Unit
+    platform.OnLifecycle(
+        onPause = {
+            c.videoPositionMs = players.current.positionMs
+            c.saveSession(force = true)
+        },
+        // Hidden, not unfocused: in DeX and split screen a visible window without focus keeps its video playing (README §3.9).
+        onVisible = { visible ->
+            if (visible) {
+                c.onVisible(true)
+                if (c.current?.type == MediaType.VIDEO) players.current.play()
+            } else {
+                players.all.forEach { it.pause() }
+                c.onVisible(false)
             }
-        }
-        lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs) }
-    }
+        },
+    )
 
-    BackHandler(enabled = c.menuOpen) { c.closeMenu() }
+    ui.BackHandler(enabled = c.menuOpen) { c.closeMenu() }
 
     val current = c.current
     LaunchedEffect(c.generation) { zoom.reset() }
@@ -230,68 +179,57 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
             return@LaunchedEffect
         }
         // A device video streams, or plays from its mirror copy (todo §11.4).
-        val uri = try {
-            c.videoUri(e)
+        val source = try {
+            c.videoSource(e)
         } catch (ex: java.io.IOException) {
             c.onFailed(e, ex.message ?: "read error")
             return@LaunchedEffect
         }
-        val prepared = players.show(uri, e.path, c.resumePositionMs)
+        val prepared = players.show(source, e.path, c.resumePositionMs)
         // A prepared player is READY already: no state change will report it.
         val p = players.current
-        if (prepared && p.playbackState == Player.STATE_READY) {
-            val size = p.shownVideoSize()
-            c.onReady(e, p.duration.takeIf { it > 0 }, size.width, size.height)
+        if (prepared && p.state == SlideVideo.State.READY) {
+            val size = p.videoSize
+            c.onReady(e, p.durationMs.takeIf { it > 0 }, size.width, size.height)
         }
         while (true) {
             delay(1000)
-            c.videoPositionMs = players.current.currentPosition
+            c.videoPositionMs = players.current.positionMs
             c.saveSession()
         }
     }
     LaunchedEffect(settings.intervalSec) { c.onIntervalChanged() }
-    LaunchedEffect(settings.muted) {
-        players.all.forEach { player ->
-            player.volume = if (settings.muted) 0f else 1f
-            // With sound on, the video takes audio focus, so a playing book pauses (todo §3.3).
-            player.setAudioAttributes(
-                androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA)
-                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-                !settings.muted,
-            )
-        }
-    }
+    LaunchedEffect(settings.muted) { players.all.forEach { it.setSound(!settings.muted) } }
     // Pause and the open menu only stop the timer: a video that plays once loops meanwhile, and goes on
     // when it next ends after the show runs again.
     LaunchedEffect(c.timing, c.single, c.generation, c.menuOpen, c.paused) {
         if (c.current?.type == MediaType.VIDEO) {
-            players.current.repeatMode = if (c.timing?.loop == true || c.single || c.menuOpen || c.paused) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            players.current.loop = c.timing?.loop == true || c.single || c.menuOpen || c.paused
         }
     }
     DisposableEffect(players) {
         // Both players report, but only the slide's own player speaks for the item on screen.
-        val listeners = players.all.map { player ->
-            object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    val e = c.current ?: return
-                    if (e.type != MediaType.VIDEO || player !== players.current) return
+        val removers = players.all.map { player ->
+            player.listen(
+                onState = state@{ state ->
+                    val e = c.current ?: return@state
+                    if (e.type != MediaType.VIDEO || player !== players.current) return@state
                     when (state) {
-                        Player.STATE_READY -> {
-                            val size = player.shownVideoSize()
-                            c.onReady(e, player.duration.takeIf { it > 0 }, size.width, size.height)
+                        SlideVideo.State.READY -> {
+                            val size = player.videoSize
+                            c.onReady(e, player.durationMs.takeIf { it > 0 }, size.width, size.height)
                         }
-                        Player.STATE_ENDED -> c.onPlaybackEnded(e)
+                        SlideVideo.State.ENDED -> c.onPlaybackEnded(e)
                         else -> Unit
                     }
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    if (player !== players.current) return
-                    c.current?.let { c.onFailed(it, error.errorCodeName) }
-                }
-            }.also(player::addListener)
+                },
+                onError = error@{ code ->
+                    if (player !== players.current) return@error
+                    c.current?.let { c.onFailed(it, code) }
+                },
+            )
         }
-        onDispose { players.all.zip(listeners).forEach { (p, l) -> p.removeListener(l) } }
+        onDispose { removers.forEach { it() } }
     }
 
     Box(
@@ -371,7 +309,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
         }
         if (!settings.zonesHintShown) {
             ZonesHint { vm.settingsStore.update { it.copy(zonesHintShown = true) } }
-        } else if (!settings.windowHintShown && isWindowed()) {
+        } else if (!settings.windowHintShown && platform.isWindowed()) {
             WindowHint { vm.settingsStore.update { it.copy(windowHintShown = true) } }
         }
         if (c.menuOpen) {
@@ -405,21 +343,6 @@ private fun androidx.compose.foundation.layout.BoxScope.PositionFlash(c: Slidesh
                 .background(Color.Black.copy(alpha = 0.5f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         )
-    }
-}
-
-/** True when the app runs in a window smaller than the screen (DeX, Chromebooks, split screen). */
-@Composable
-private fun isWindowed(): Boolean {
-    val activity = LocalView.current.context as? Activity ?: return false
-    val cfg = LocalConfiguration.current
-    return remember(cfg) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val wm = activity.windowManager
-            wm.currentWindowMetrics.bounds != wm.maximumWindowMetrics.bounds
-        } else {
-            activity.isInMultiWindowMode
-        }
     }
 }
 
@@ -508,12 +431,6 @@ private fun handleKey(c: SlideshowController, key: Key, type: KeyEventType, inve
 /** Transitions take up to 300 ms; a video slide going out keeps its player until then. */
 private const val TRANSITION_END_MS = 400L
 
-/**
- * Read-ahead of each slideshow player. The default for a video is up to 144 MB in the Java heap,
- * so the two players of a high-bitrate video ran out of the 256 MB heap.
- */
-private const val SLIDE_BUFFER_BYTES = 32 * 1024 * 1024
-
 private fun transitionFor(t: Transition, dir: Int): ContentTransform = when (t) {
     Transition.NONE -> EnterTransition.None togetherWith ExitTransition.None
     Transition.FADE -> fadeIn(tween(250)) togetherWith fadeOut(tween(250))
@@ -532,7 +449,7 @@ private fun Slide(
     largeGifBytes: Long,
     size: IntSize,
 ) {
-    val ctx = LocalContext.current
+    val platform = LocalSlideshowPlatform.current
     val zoomMod = Modifier
         .fillMaxSize()
         .graphicsLayer {
@@ -545,12 +462,7 @@ private fun Slide(
         MediaType.VIDEO -> {
             // The player that holds this video: it may change hands while the slide is on screen.
             val player = players.playerFor(e.path)
-            AndroidView(
-                factory = { context -> SlideVideoView(context).also { it.player = player } },
-                update = { it.player = player },
-                onRelease = { it.player = null },
-                modifier = zoomMod,
-            )
+            platform.VideoSurface(player, zoomMod)
         }
         MediaType.IMAGE, MediaType.ANIMATED -> {
             // A device file's mirror copy (todo §11.4): normally there already, prepared before the step.
@@ -571,7 +483,7 @@ private fun Slide(
             // A GIF got ready for the step is already on its first frame.
             val gif = remember(e.path, f) {
                 if (e.type == MediaType.ANIMATED && e.size <= largeGifBytes) {
-                    gifsAhead.take(e.path, f, c.resumePositionMs) ?: SlideGif(f, c.resumePositionMs)
+                    gifsAhead.take(e.path, f, c.resumePositionMs) ?: SlideGif(f, c.resumePositionMs, platform.gifFrames())
                 } else {
                     null
                 }
@@ -579,30 +491,15 @@ private fun Slide(
             if (gif != null && gif.state != SlideGif.State.UNSUPPORTED) {
                 PlayedGif(e, gif, c, gifs, zoomMod)
             } else {
-                val request = remember(e.path, f) { slideRequest(ctx, f, size) }
                 var loaded by remember(e.path, f) { mutableStateOf<IntSize?>(null) }
                 // A slide brought back while it was still moving out doesn't load again: it reports what it has.
                 LaunchedEffect(loaded, c.generation) { loaded?.let { c.onReady(e, null, it.width, it.height) } }
-                AsyncImage(
-                    model = request,
-                    contentDescription = e.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = zoomMod,
-                    onSuccess = { s -> loaded = IntSize(s.result.image.width, s.result.image.height) },
-                    onError = { s -> c.onFailed(e, s.result.throwable.message ?: "can't decode") },
-                )
+                platform.SlideImage(f, size, e.name, zoomMod, onLoaded = { loaded = it }, onError = { c.onFailed(e, it) })
             }
         }
         else -> Unit
     }
 }
-
-/**
- * The slide's image request. The preload (README §5.3) builds the same one, so the slide finds the
- * decoded bitmap in Coil's memory cache; an animation isn't preloaded, it would be decoded twice.
- */
-private fun slideRequest(ctx: android.content.Context, file: File, size: IntSize): ImageRequest =
-    ImageRequest.Builder(ctx).data(file).size(size.width, size.height).scale(Scale.FIT).build()
 
 @Composable
 private fun PlayedGif(e: FileEntry, gif: SlideGif, c: SlideshowController, gifs: MutableMap<String, SlideGif>, modifier: Modifier) {
@@ -640,7 +537,7 @@ private fun androidx.compose.foundation.layout.BoxScope.ItemTimer(c: SlideshowCo
         while (true) {
             val player = players.current
             progress = if (e.type == MediaType.VIDEO && !t.loop) {
-                player.currentPosition.toFloat() / player.duration.coerceAtLeast(1)
+                player.positionMs.toFloat() / player.durationMs.coerceAtLeast(1)
             } else {
                 c.shownMs().toFloat() / t.showMs.coerceAtLeast(1)
             }.coerceIn(0f, 1f)
