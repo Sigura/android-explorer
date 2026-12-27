@@ -5,7 +5,7 @@ import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.RecentFilesSource
-import com.mediaviewer.data.fs.Trash
+import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.VolumeSource
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.mtp.MtpDeviceAccess
@@ -27,7 +27,7 @@ interface AppServices {
     val bookPlayer: BookPlayback<*>
 
     /** Purges leftovers from disk on creation: first touch it off the main thread. */
-    val trash: Trash
+    val trash: TrashBin
     val volumes: VolumeSource
     val folderWatcher: FolderWatcher
 
