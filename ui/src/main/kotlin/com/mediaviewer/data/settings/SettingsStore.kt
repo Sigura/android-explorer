@@ -52,6 +52,9 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
     /** Favourite files put in order by hand, by folder path; oldest dropped first. */
     override val favouriteOrders: StateFlow<Map<String, List<String>>> = _favouriteOrders.asStateFlow()
 
+    private val _homeOrders = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    override val homeOrders: StateFlow<Map<String, List<String>>> = _homeOrders.asStateFlow()
+
     private val _search = MutableStateFlow(SearchPrefs())
     /** *Search files*: the last search, folders searched before and earlier searches. */
     override val search: StateFlow<SearchPrefs> = _search.asStateFlow()
@@ -115,6 +118,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         val search = stringPreferencesKey("search")
         val folderSorts = stringPreferencesKey("folder_sorts")
         val favouriteOrders = stringPreferencesKey("favourite_orders")
+        val homeOrders = stringPreferencesKey("home_orders")
     }
 
     override suspend fun load() {
@@ -130,6 +134,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
             lastRecentFolder = p[K.lastRecentFolder]
             _folderSorts.value = p[K.folderSorts]?.let(::parseFolderSorts) ?: emptyMap()
             _favouriteOrders.value = p[K.favouriteOrders]?.let(::parseFavouriteOrders) ?: emptyMap()
+            _homeOrders.value = p[K.homeOrders]?.let(::parseFavouriteOrders) ?: emptyMap()
             _search.value = p[K.search]?.let(::parseSearch) ?: SearchPrefs()
         }
         _loaded.value = true
@@ -180,6 +185,15 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
             next.forEach { (p, o) -> put(JSONObject().put("path", p).put("order", JSONArray(o))) }
         }.toString()
         write { it[K.favouriteOrders] = json }
+    }
+
+    override fun setHomeOrder(section: String, order: List<String>) {
+        val next = _homeOrders.value + (section to order)
+        _homeOrders.value = next
+        val json = JSONArray().apply {
+            next.forEach { (p, o) -> put(JSONObject().put("path", p).put("order", JSONArray(o))) }
+        }.toString()
+        write { it[K.homeOrders] = json }
     }
 
     override fun saveSearch(prefs: SearchPrefs) {

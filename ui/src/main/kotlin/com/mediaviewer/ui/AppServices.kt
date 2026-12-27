@@ -40,6 +40,9 @@ interface AppServices {
     /** Opens the system's battery settings, when this device is known to stop background playback and the app isn't exempt; else null. */
     fun backgroundPlaybackSettings(): (() -> Unit)?
 
+    /** An audio file's picture, else its folder's cover image, about [px] wide; null when there is none. */
+    suspend fun trackCover(path: String, px: Int): ImageBitmap?
+
     /** The files on the clipboard, or null when it holds none. */
     fun clipboardFiles(): DroppedFiles?
 }

@@ -1,7 +1,5 @@
 package com.mediaviewer.ui.root
 
-import android.app.Activity
-import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.background
@@ -54,7 +52,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
@@ -73,7 +70,7 @@ import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.DroppedFiles
 import com.mediaviewer.ui.browser.Collage
-import com.mediaviewer.ui.browser.FileDrop
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.common.formatSize
@@ -230,11 +227,11 @@ private typealias DropTarget = (files: DroppedFiles, shift: Boolean, release: ()
 private fun Modifier.dropTarget(onDrop: DropTarget?, shape: RoundedCornerShape): Modifier {
     if (onDrop == null) return this
     var hover by remember { mutableStateOf(false) }
-    val activity = LocalContext.current as? Activity
+    val platform = LocalUiPlatform.current
     val current by rememberUpdatedState(onDrop)
-    val target = remember { FileDrop(activity, onHover = { hover = it }) { files, shift, release -> current(files, shift, release) } }
+    val target = remember { platform.fileDrop(onHover = { hover = it }) { files, shift, release -> current(files, shift, release) } }
     return this
-        .dragAndDropTarget(shouldStartDragAndDrop = { FileDrop.accepts(it) }, target = target)
+        .dragAndDropTarget(shouldStartDragAndDrop = { platform.acceptsDrop(it) }, target = target)
         .then(if (hover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
 }
 

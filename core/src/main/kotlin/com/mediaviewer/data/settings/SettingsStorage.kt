@@ -19,6 +19,9 @@ interface SettingsStorage {
     /** Favourite files put in order by hand, by folder path; oldest dropped first. */
     val favouriteOrders: StateFlow<Map<String, List<String>>>
 
+    /** Home screen sections put in order by hand (`favourites`, `storage`): their paths, first to last. */
+    val homeOrders: StateFlow<Map<String, List<String>>>
+
     /** *Search files*: the last search, folders searched before and earlier searches. */
     val search: StateFlow<SearchPrefs>
 
@@ -29,6 +32,7 @@ interface SettingsStorage {
     /** Remembers [sort] for [path]; null goes back to the default order. */
     fun setFolderSort(path: String, sort: FolderSort?)
     fun setFavouriteOrder(path: String, order: List<String>?)
+    fun setHomeOrder(section: String, order: List<String>)
     fun saveSearch(prefs: SearchPrefs)
     fun saveLastRecentFolder(path: String?)
     fun saveSession(s: SlideshowSession?)
