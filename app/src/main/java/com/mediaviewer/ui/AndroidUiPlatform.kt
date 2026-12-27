@@ -7,6 +7,12 @@ import android.view.View
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
@@ -33,6 +39,17 @@ class AndroidUiPlatform(private val activity: Activity, private val view: View, 
 
     @Composable
     override fun BackHandler(enabled: Boolean, onBack: () -> Unit) = androidx.activity.compose.BackHandler(enabled, onBack)
+
+    @Composable
+    override fun OnBackground(action: () -> Unit) {
+        val current by rememberUpdatedState(action)
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle) {
+            val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) current() }
+            lifecycle.addObserver(obs)
+            onDispose { lifecycle.removeObserver(obs) }
+        }
+    }
 
     override fun setThumbnailFont(bundled: Boolean) {
         thumbnails.monoTypeface = CodeFonts.typeface(activity, bundled)

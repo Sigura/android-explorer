@@ -23,6 +23,10 @@ interface UiPlatform {
     @Composable
     fun BackHandler(enabled: Boolean, onBack: () -> Unit)
 
+    /** Calls [action] each time the app leaves the screen: Android's stop; the window losing focus on the desktop. */
+    @Composable
+    fun OnBackground(action: () -> Unit)
+
     /** The thumbnails' font for code previews: the bundled one, or the system's monospace. */
     fun setThumbnailFont(bundled: Boolean)
 

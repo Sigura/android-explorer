@@ -3,6 +3,10 @@ package com.mediaviewer.desktop
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -65,6 +69,15 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>) : 
         val entry = backStack.lastOrNull { it.enabled } ?: return false
         entry.onBack()
         return true
+    }
+
+    @Composable
+    override fun OnBackground(action: () -> Unit) {
+        val current by rememberUpdatedState(action)
+        val window = LocalWindowInfo.current
+        LaunchedEffect(window) {
+            snapshotFlow { window.isWindowFocused }.drop(1).collect { focused -> if (!focused) current() }
+        }
     }
 
     override fun setThumbnailFont(bundled: Boolean) {
