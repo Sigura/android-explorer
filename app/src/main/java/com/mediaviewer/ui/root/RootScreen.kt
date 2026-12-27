@@ -71,6 +71,7 @@ import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.DroppedFiles
 import com.mediaviewer.ui.browser.Collage
 import com.mediaviewer.ui.browser.FileDrop
 import com.mediaviewer.ui.browser.LocalThumbnails
@@ -217,12 +218,12 @@ fun RootScreen(vm: AppViewModel) {
  * tiles from another window, go into that folder as in the folder view. Device folders take none.
  */
 private fun dropInto(vm: AppViewModel, path: String): DropTarget? =
-    if (MtpPaths.isMtp(path)) null else { uris, shift, release -> vm.importDropped(uris, path, shift, release) }
+    if (MtpPaths.isMtp(path)) null else { files, shift, release -> vm.importDropped(files, path, shift, release) }
 
 /** Folders on a device that isn't plugged in. */
 private const val DIMMED = 0.45f
 
-private typealias DropTarget = (uris: List<Uri>, shift: Boolean, release: () -> Unit) -> Unit
+private typealias DropTarget = (files: DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit
 
 /** A drop target with the folder tile's outline while a drag with files is over it. */
 @Composable
@@ -231,7 +232,7 @@ private fun Modifier.dropTarget(onDrop: DropTarget?, shape: RoundedCornerShape):
     var hover by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
     val current by rememberUpdatedState(onDrop)
-    val target = remember { FileDrop(activity, onHover = { hover = it }) { uris, shift, release -> current(uris, shift, release) } }
+    val target = remember { FileDrop(activity, onHover = { hover = it }) { files, shift, release -> current(files, shift, release) } }
     return this
         .dragAndDropTarget(shouldStartDragAndDrop = { FileDrop.accepts(it) }, target = target)
         .then(if (hover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)

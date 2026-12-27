@@ -1,0 +1,61 @@
+package com.mediaviewer.ui
+
+import androidx.compose.ui.graphics.ImageBitmap
+import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.fs.FileOps
+import com.mediaviewer.data.fs.FolderWatcher
+import com.mediaviewer.data.fs.RecentFilesSource
+import com.mediaviewer.data.fs.Trash
+import com.mediaviewer.data.fs.VolumeSource
+import com.mediaviewer.data.history.HistoryStorage
+import com.mediaviewer.data.mtp.MtpDeviceAccess
+import com.mediaviewer.data.settings.SettingsStorage
+import com.mediaviewer.data.thumbs.ThumbnailSource
+import com.mediaviewer.playback.BookPlayback
+import java.io.File
+
+/** What [AppViewModel] needs from the platform: the app object on Android, the desktop app's on Linux. */
+interface AppServices {
+    /** Private app files: drafts, the trash list, the error log. */
+    val appFilesDir: File
+    val settings: SettingsStorage
+    val errors: ErrorReporter
+    val thumbnails: ThumbnailSource<ImageBitmap, *>
+    val mtp: MtpDeviceAccess
+    val recentFiles: RecentFilesSource
+    val history: HistoryStorage
+    val bookPlayer: BookPlayback<*>
+
+    /** Purges leftovers from disk on creation: first touch it off the main thread. */
+    val trash: Trash
+    val volumes: VolumeSource
+    val folderWatcher: FolderWatcher
+
+    /** Whether the app may read all files (Android's all-files access). */
+    fun hasStoragePermission(): Boolean
+
+    /** Calls [onChange] when a drive or card is mounted or removed, until closed. */
+    fun watchMounts(onChange: () -> Unit): AutoCloseable
+
+    /** Opens the system's battery settings, when this device is known to stop background playback and the app isn't exempt; else null. */
+    fun backgroundPlaybackSettings(): (() -> Unit)?
+
+    /** The files on the clipboard, or null when it holds none. */
+    fun clipboardFiles(): DroppedFiles?
+}
+
+/** Files dropped or pasted into the app, from another app or this one. */
+interface DroppedFiles {
+    val count: Int
+
+    /** The paths of this app's own files among them, or null when any of them is another app's. */
+    fun ownPaths(): List<String>?
+
+    suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result
+}
+
+/** Values kept through process death (Android's `SavedStateHandle`). */
+interface SavedValues {
+    operator fun <T> get(key: String): T?
+    operator fun set(key: String, value: Any?)
+}

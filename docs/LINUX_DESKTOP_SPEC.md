@@ -223,7 +223,7 @@ Differences on Linux from the first build on:
 The earlier plan designed a full desktop interface (its §4, in the history). These parts are worth building in Compose once parity is reached, in this order. Each is a separate task with its own design.
 
 1. System trash, so deleted files show in Files, with Undo.
-2. A sidebar with favourites, recent folders and drives in wide windows, replacing the root screen there.
+2. A sidebar with favourites, recent folders and drives in wide windows, replacing the root screen there. The owner asked for it (2026-12-27) on every wide screen, Android TV, tablets, DeX and Chromebooks included, so it is decided by the window width in the shared screens, and it comes right after the folder grid is shared (milestone 2), before parity.
 3. A path bar that turns into a location entry (`Ctrl` + L) with suggestions.
 4. Always-on multi-selection: `Ctrl` / `Shift` + click, `Ctrl` + A, rubber band.
 5. MPRIS, so media keys and the GNOME media widget control listening.

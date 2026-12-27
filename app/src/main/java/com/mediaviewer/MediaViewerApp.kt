@@ -4,7 +4,17 @@ import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.pdf.PdfGuard
 import com.mediaviewer.data.pdf.PdfRendering
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Environment
+import androidx.core.content.ContextCompat
+import com.mediaviewer.data.fs.AndroidDroppedFiles
+import com.mediaviewer.ui.AppServices
+import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.DroppedFiles
+import java.io.File
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
@@ -53,16 +63,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 
+/** Makers whose battery savers are known to stop background playback (dontkillmyapp.com). */
+private val AGGRESSIVE_BATTERY_SAVERS = setOf("samsung", "xiaomi", "huawei", "honor", "oppo", "vivo", "oneplus", "realme", "meizu", "asus")
+
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 /** Manual dependency container; the app is small enough not to need Hilt. */
-class MediaViewerApp : Application(), SingletonImageLoader.Factory {
+class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val errors by lazy { ErrorReporter(filesDir, appScope) }
-    val settings: SettingsStorage by lazy { SettingsStore(dataStore, appScope) }
+    override val errors by lazy { ErrorReporter(filesDir, appScope) }
+    override val settings: SettingsStorage by lazy { SettingsStore(dataStore, appScope) }
     val meta: MetaStorage by lazy { MetaStore(this) }
-    val thumbnails: ThumbnailSource<ImageBitmap, Typeface> by lazy {
+    override val thumbnails: ThumbnailSource<ImageBitmap, Typeface> by lazy {
         Thumbnails(meta, errors).also {
             it.remote = { entry -> mtp.thumbnail(entry) }
             it.remoteFolder = { path -> mtp.folderPreview(path) }
@@ -73,14 +86,14 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
     }
 
     /** Cameras and phones over USB (todo §9). */
-    val mtp: MtpDeviceAccess by lazy { MtpDevices(this, appScope, settings) }
+    override val mtp: MtpDeviceAccess by lazy { MtpDevices(this, appScope, settings) }
 
     /** Recent files on the home screen (todo §12). */
-    val recentFiles: RecentFilesSource by lazy { RecentFiles(this) { settings.settings.value } }
+    override val recentFiles: RecentFilesSource by lazy { RecentFiles(this) { settings.settings.value } }
 
     /** Listening history (todo §3.4): user data, unlike [meta]. */
-    val history: HistoryStorage by lazy { HistoryStore(this) }
-    val bookPlayer: BookPlayback<Bitmap> by lazy { BookPlayer(this) }
+    override val history: HistoryStorage by lazy { HistoryStore(this) }
+    override val bookPlayer: BookPlayback<Bitmap> by lazy { BookPlayer(this) }
 
     /** Charset for playlists and text without a declared encoding (setting, else by device language). */
     fun legacyCharset(): java.nio.charset.Charset = try {
@@ -90,11 +103,59 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
     }
 
     /** Purges leftovers from disk on creation: first touch it off the main thread. */
-    val trash by lazy { Trash(filesDir) }
+    override val trash by lazy { Trash(filesDir) }
 
-    val volumes: VolumeSource by lazy { AndroidVolumes(this) }
-    val folderWatcher: FolderWatcher = AndroidFolderWatcher
+    override val volumes: VolumeSource by lazy { AndroidVolumes(this) }
+    override val folderWatcher: FolderWatcher = AndroidFolderWatcher
     val pdfRendering: PdfRendering<Bitmap> = PdfFile
+
+    override val appFilesDir: File get() = filesDir
+
+    override fun hasStoragePermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(this, android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+
+    override fun watchMounts(onChange: () -> Unit): AutoCloseable {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = onChange()
+        }
+        ContextCompat.registerReceiver(
+            this, receiver,
+            IntentFilter().apply {
+                listOf(Intent.ACTION_MEDIA_MOUNTED, Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_REMOVED, Intent.ACTION_MEDIA_BAD_REMOVAL, Intent.ACTION_MEDIA_EJECT)
+                    .forEach(::addAction)
+                addDataScheme("file")
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        return AutoCloseable { unregisterReceiver(receiver) }
+    }
+
+    override fun backgroundPlaybackSettings(): (() -> Unit)? {
+        if (Build.MANUFACTURER.lowercase() !in AGGRESSIVE_BATTERY_SAVERS) return null
+        val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return null
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return null
+        return {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) {
+                errors.notify("No battery settings found on this device", log = false)
+            }
+        }
+    }
+
+    /** `content://` and `file://` URIs on the clipboard, our own `Ctrl` + C included. */
+    override fun clipboardFiles(): DroppedFiles? {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return null
+        val clip = cm.primaryClip
+        val uris = clip?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
+            .filter { it.scheme == "content" || it.scheme == "file" }
+        return if (uris.isEmpty()) null else AndroidDroppedFiles(this, uris)
+    }
 
     /** Whether this app's main process last ended in a native crash; null below Android 11, which can't say. */
     private fun lastExitNativeCrash(): Boolean? {
@@ -145,3 +206,6 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory {
             .diskCache(null)
             .build()
 }
+
+/** The Android services behind [AppViewModel], with their platform types (bitmaps, typefaces). */
+val AppViewModel.app: MediaViewerApp get() = services as MediaViewerApp

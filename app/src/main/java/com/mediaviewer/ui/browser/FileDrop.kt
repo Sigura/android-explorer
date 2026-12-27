@@ -2,7 +2,8 @@ package com.mediaviewer.ui.browser
 
 import android.app.Activity
 import android.content.ClipDescription
-import android.net.Uri
+import com.mediaviewer.data.fs.AndroidDroppedFiles
+import com.mediaviewer.ui.DroppedFiles
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
@@ -15,10 +16,10 @@ internal class FileDrop(
     private val activity: Activity?,
     private val onHover: (Boolean) -> Unit,
     /**
-     * The dropped URIs and whether `Shift` was held (todo §11.3: own tiles move); call `release`
+     * The dropped files and whether `Shift` was held (todo §11.3: own tiles move); call `release`
      * when the copy is over, to give up the read permission.
      */
-    private val onDrop: (uris: List<Uri>, shift: Boolean, release: () -> Unit) -> Unit,
+    private val onDrop: (files: DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit,
 ) : DragAndDropTarget {
     override fun onEntered(event: DragAndDropEvent) = onHover(true)
 
@@ -32,9 +33,10 @@ internal class FileDrop(
         val clip = ev.clipData ?: return false
         val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
         if (uris.isEmpty()) return false
+        val files = AndroidDroppedFiles(activity?.applicationContext ?: return false, uris)
         // Read access to content URIs of other apps lasts until release (or the activity ends).
         val perms = activity?.requestDragAndDropPermissions(ev)
-        onDrop(uris, shiftHeld) { perms?.release() }
+        onDrop(files, shiftHeld) { perms?.release() }
         return true
     }
 

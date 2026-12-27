@@ -1,23 +1,11 @@
 package com.mediaviewer.ui
 
-import android.app.Application
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import com.mediaviewer.platform.SystemClock
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mediaviewer.MediaViewerApp
 import com.mediaviewer.data.UiMessage
 import com.mediaviewer.data.abandonable
 import com.mediaviewer.data.fs.Drafts
-import com.mediaviewer.data.fs.DropImport
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.TextDoc
@@ -35,7 +23,6 @@ import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.settings.RecentFolder
 import com.mediaviewer.data.settings.RestoreMode
 import com.mediaviewer.data.settings.SlideshowSession
-import com.mediaviewer.data.tags.TrackExtrasLoader
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.DropRules
 import com.mediaviewer.domain.FolderSort
@@ -49,7 +36,6 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.editor.EditorState
 import com.mediaviewer.ui.search.SearchState
-import com.mediaviewer.ui.pdf.PdfState
 import com.mediaviewer.domain.PdfAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -95,9 +81,6 @@ data class FindAt(val query: String, val line: Int, val column: Int)
 /** Play was pressed on the finished book in [folder] (todo §3.4). */
 data class StartOver(val folder: String, val showPlayer: Boolean)
 
-/** Makers whose battery savers are known to stop background playback (dontkillmyapp.com). */
-private val AGGRESSIVE_BATTERY_SAVERS = setOf("samsung", "xiaomi", "huawei", "honor", "oppo", "vivo", "oneplus", "realme", "meizu", "asus")
-
 /** A user-started operation that may be slow (README §2.1): shown after ~300 ms with Stop. */
 data class Busy(
     val label: String,
@@ -109,15 +92,14 @@ data class Busy(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AppViewModel(app: Application, private val savedState: SavedStateHandle) : AndroidViewModel(app), SettingsHost {
-    private val mv = app as MediaViewerApp
+class AppViewModel(val services: AppServices, private val savedState: SavedValues) : ViewModel(), SettingsHost {
+    private val mv = services
     override val settingsStore = mv.settings
     override val settings = mv.settings.settings
     override val errors = mv.errors
     override val thumbnails = mv.thumbnails
-    val pdfRendering = mv.pdfRendering
     val bookPlayer = mv.bookPlayer
-    val drafts = Drafts(File(app.filesDir, "drafts"))
+    val drafts = Drafts(File(mv.appFilesDir, "drafts"))
 
     /** Cameras and phones over USB (todo §9), shown on the home screen. */
     val mtp = mv.mtp
@@ -147,7 +129,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     var editorState: EditorState? = null
 
     /** The open PDF's state (README §3.11): its place survives the activity being recreated. */
-    var pdfState: PdfState? = null
+    var pdfState: Any? = null
 
     /** *Search files* (README §2): its form and results stay while the app runs. */
     val search by lazy { SearchState(this) }
@@ -196,9 +178,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     private var prefetchJob: Job? = null
 
     /** Mounting and removal of USB drives and SD cards refresh [volumes]. */
-    private val mountReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = refreshVolumes()
-    }
+    private var mounts: AutoCloseable? = null
 
     init {
         viewModelScope.launch {
@@ -210,15 +190,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         }
         mtp.start()
         // USB drives and SD cards: the home screen's Storage list follows mounting and removal.
-        ContextCompat.registerReceiver(
-            app, mountReceiver,
-            IntentFilter().apply {
-                listOf(Intent.ACTION_MEDIA_MOUNTED, Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_REMOVED, Intent.ACTION_MEDIA_BAD_REMOVAL, Intent.ACTION_MEDIA_EJECT)
-                    .forEach(::addAction)
-                addDataScheme("file")
-            },
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        mounts = mv.watchMounts(::refreshVolumes)
         viewModelScope.launch {
             // An unplugged device (todo §9.7): leave its folders, like a removed SD card.
             devices.collect { list ->
@@ -299,15 +271,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
         }
     }
 
-    fun hasStoragePermission(): Boolean {
-        val ctx = getApplication<Application>()
-        return if (Build.VERSION.SDK_INT >= 30) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-        }
-    }
+    fun hasStoragePermission(): Boolean = mv.hasStoragePermission()
 
     /**
      * How the folder's Play button plays (todo §3.7): as a book, or null for the slideshow.
@@ -390,27 +354,14 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
      */
     private fun batteryHint() {
         if (settings.value.batteryHintShown) return
-        val ctx = getApplication<Application>()
-        val maker = android.os.Build.MANUFACTURER.lowercase()
-        if (maker !in AGGRESSIVE_BATTERY_SAVERS) return
-        val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager ?: return
-        if (pm.isIgnoringBatteryOptimizations(ctx.packageName)) return
+        val openSettings = mv.backgroundPlaybackSettings() ?: return
         settingsStore.update { it.copy(batteryHintShown = true) }
         errors.message(
             UiMessage(
                 "If playback stops with the screen off, allow the app to run in the background",
                 actionLabel = "Settings",
                 durationMs = 10_000,
-                onAction = {
-                    try {
-                        ctx.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    } catch (e: Exception) {
-                        errors.notify("No battery settings found on this device", log = false)
-                    }
-                },
+                onAction = openSettings,
             ),
         )
     }
@@ -460,10 +411,6 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
             if (MtpPaths.isMtp(p)) mtp.isReady(p) else File(p).isFile
         }.take(limit)
     }
-
-    /** A book card's cover: the current file's picture or the folder's cover image. */
-    suspend fun bookCover(h: FolderHistory, px: Int): android.graphics.Bitmap? =
-        h.currentPath?.let { withContext(Dispatchers.IO) { TrackExtrasLoader.cover(it, px) } }
 
     /** Books inside [parent] with listening history, by folder path (folder tiles, todo §10.1). */
     suspend fun booksIn(parent: String): Map<String, FolderHistory> = withContext(Dispatchers.IO) { mv.history.foldersIn(parent) }
@@ -1147,9 +1094,9 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
      * this app's own tiles with [shift] held are moved instead, with *Undo*. [release] gives up the
      * drag's read permission at the end.
      */
-    fun importDropped(uris: List<Uri>, destDir: String, shift: Boolean, release: () -> Unit) {
-        if (uris.isEmpty()) return release()
-        val own = if (shift) DropImport.ownPaths(getApplication(), uris) else null
+    fun importDropped(files: DroppedFiles, destDir: String, shift: Boolean, release: () -> Unit) {
+        if (files.count == 0) return release()
+        val own = if (shift) files.ownPaths() else null
         val plan = DropRules.plan(own, destDir, MtpPaths.isMtp(destDir), shift)
         when (plan.action) {
             DropRules.Action.REFUSE -> {
@@ -1161,8 +1108,8 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
                 release()
             }
             DropRules.Action.MOVE -> moveDropped(plan, destDir, release)
-            DropRules.Action.COPY -> copyWithSummary(destDir, uris.size, move = false, quietIfNothing = true, after = release) { progress ->
-                DropImport.copyIn(getApplication(), uris, destDir, progress)
+            DropRules.Action.COPY -> copyWithSummary(destDir, files.count, move = false, quietIfNothing = true, after = release) { progress ->
+                files.copyIn(destDir, progress)
             }
         }
     }
@@ -1206,15 +1153,12 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
      * `file://` URIs, our own `Ctrl` + C included — are copied into [destDir] like a drop.
      */
     fun pasteInto(destDir: String) {
-        val cm = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
-        val clip = cm.primaryClip
-        val uris = clip?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
-            .filter { it.scheme == "content" || it.scheme == "file" }
-        if (uris.isEmpty()) {
+        val files = mv.clipboardFiles()
+        if (files == null || files.count == 0) {
             errors.notify("Nothing to paste: copy files first", log = false)
             return
         }
-        importDropped(uris, destDir, shift = false) {}
+        importDropped(files, destDir, shift = false) {}
     }
 
     /**
@@ -1388,7 +1332,7 @@ class AppViewModel(app: Application, private val savedState: SavedStateHandle) :
     }
 
     override fun onCleared() {
-        getApplication<Application>().unregisterReceiver(mountReceiver)
+        mounts?.close()
         _listing.value?.close()
         prefetchJob?.cancel()
     }

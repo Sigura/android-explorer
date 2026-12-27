@@ -3,6 +3,7 @@ package com.mediaviewer.data.fs
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import com.mediaviewer.ui.DroppedFiles
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.mediaviewer.platform.Log
@@ -186,4 +187,14 @@ object DropImport {
             else copyStream(resolver, child, FileOps.freeName(target, name), mtime.toLong())
         }
     }
+}
+
+/** Files dropped or pasted from another app, as `content://` or `file://` URIs. */
+class AndroidDroppedFiles(private val context: Context, private val uris: List<Uri>) : DroppedFiles {
+    override val count: Int get() = uris.size
+
+    override fun ownPaths(): List<String>? = DropImport.ownPaths(context, uris)
+
+    override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
+        DropImport.copyIn(context, uris, destDir, onProgress)
 }

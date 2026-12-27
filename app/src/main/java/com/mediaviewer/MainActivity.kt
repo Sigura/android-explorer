@@ -18,6 +18,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.mediaviewer.ui.SavedValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,7 +91,9 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() = Unit
     }
     private val endBackGuard = Runnable { dropBack.remove() }
-    private val vm: AppViewModel by viewModels()
+    private val vm: AppViewModel by viewModels {
+        viewModelFactory { initializer { AppViewModel(application as MediaViewerApp, HandleValues(createSavedStateHandle())) } }
+    }
     private val otherApps = AndroidOtherApps(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -313,5 +320,12 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
         )
+    }
+}
+
+private class HandleValues(private val handle: SavedStateHandle) : SavedValues {
+    override fun <T> get(key: String): T? = handle[key]
+    override fun set(key: String, value: Any?) {
+        handle[key] = value
     }
 }

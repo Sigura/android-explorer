@@ -58,3 +58,6 @@ interface ViewModelStoreOwner
 object ViewModelProvider {
     interface Factory
 }
+
+// lifecycle-viewmodel-savedstate (the desktop jar on the classpath has the class; this is its extension on CreationExtras).
+fun androidx.lifecycle.viewmodel.CreationExtras.createSavedStateHandle(): SavedStateHandle = TODO()

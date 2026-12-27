@@ -1,5 +1,8 @@
 package com.mediaviewer.ui.root
 
+import com.mediaviewer.data.tags.TrackExtrasLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -83,7 +86,8 @@ internal fun ContinueListeningRow(vm: AppViewModel, books: List<FolderHistory>, 
 private fun BookCard(vm: AppViewModel, h: FolderHistory, status: ListenStatus, onOpen: () -> Unit, onPlay: (Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val px = with(LocalDensity.current) { 152.dp.roundToPx() }
-    val cover by produceState<Bitmap?>(null, h.currentPath) { value = vm.bookCover(h, px) }
+    // The current file's picture or the folder's cover image.
+    val cover by produceState<Bitmap?>(null, h.currentPath) { value = h.currentPath?.let { withContext(Dispatchers.IO) { TrackExtrasLoader.cover(it, px) } } }
     val name = File(h.folder).name.ifEmpty { h.folder }
     Column(
         Modifier
