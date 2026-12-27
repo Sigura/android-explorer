@@ -980,7 +980,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             if (failure != null) errors.log(failure, failed[0].path)
             // A file the trash couldn't take (no trash folder, or the rename failed) is already gone: no Undo for it.
             val (undoable, gone) = tickets.partition { it.second.trashed.isNotEmpty() }
-            val deleted = if (tickets.size == 1) "Deleted ${tickets[0].first.name}" else "Deleted ${tickets.size} files"
+            val verb = if (mv.trash.isSystemTrash) "Moved to the trash:" else "Deleted"
+            val deleted = if (tickets.size == 1) "$verb ${tickets[0].first.name}" else "$verb ${tickets.size} files"
             val permanent = when {
                 gone.isEmpty() -> null
                 gone.size == tickets.size -> "Deleted for good: it couldn't go to the trash"
@@ -1011,6 +1012,23 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     },
                 ),
             )
+        }
+    }
+
+    /** `Shift` + Delete: gone for good, without the trash; the caller has asked first. */
+    fun deleteForever(entries: List<FileEntry>) {
+        val local = entries.filter { !MtpPaths.isMtp(it.path) && !mtp.isMirror(it.path) && !RecentPaths.isRecent(it.path) }
+        if (local.isEmpty()) return
+        val listing = _listing.value
+        viewModelScope.launch {
+            val failed = withContext(Dispatchers.IO) {
+                local.filter { e -> !File(e.path).deleteRecursively().also { if (it) com.mediaviewer.data.fs.FileChanges.changed(e.path) } }
+            }
+            local.filter { it !in failed }.forEach { listing?.remove(it.path) }
+            when {
+                failed.isEmpty() -> errors.notify(if (local.size == 1) "Deleted ${local[0].name} for good" else "Deleted ${local.size} files for good", log = false)
+                else -> errors.notify("Couldn't delete ${failed.size} of ${local.size}: ${failed[0].name}", failed[0].path, important = true)
+            }
         }
     }
 

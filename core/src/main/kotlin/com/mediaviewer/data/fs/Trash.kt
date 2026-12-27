@@ -3,25 +3,40 @@ package com.mediaviewer.data.fs
 import com.mediaviewer.platform.Log
 import java.io.File
 
+/** Where deleted files go until Undo is no longer offered: the app's own [Trash], or the desktop's trash on Linux. */
+interface TrashBin {
+    /** True when deleted files stay in a trash the user can open elsewhere (Files, Dolphin): purging then keeps them. */
+    val isSystemTrash: Boolean
+
+    /** Returns null (and logs) if the file couldn't be moved. */
+    fun moveToTrash(path: String): Trash.Ticket?
+
+    fun restore(t: Trash.Ticket): Boolean
+
+    /** Undo is no longer offered for [t]. */
+    fun purge(t: Trash.Ticket)
+}
+
 /**
  * Delete with undo (README §6, item 3). A deleted file is renamed into a hidden
  * `.mediaviewer-trash/` folder next to it, which is on the same volume, so the move is instant
  * even for huge files. It is removed for good when the undo snackbar closes.
  * Pending entries are kept in a small file and purged on the next start if the app was killed.
  */
-class Trash(filesDir: File) {
+class Trash(filesDir: File) : TrashBin {
     data class Ticket(val original: String, val trashed: String)
 
     private val pendingFile = File(filesDir, "pending_trash.txt")
     private val pending = LinkedHashMap<String, Ticket>()
 
+    override val isSystemTrash: Boolean = false
+
     init {
         purgeLeftovers()
     }
 
-    /** Returns null (and logs) if the file couldn't be moved. */
     @Synchronized
-    fun moveToTrash(path: String): Ticket? {
+    override fun moveToTrash(path: String): Ticket? {
         val src = File(path)
         val dir = File(src.parentFile, TRASH_DIR)
         if (!dir.isDirectory && !dir.mkdirs()) return directDelete(src)
@@ -37,7 +52,7 @@ class Trash(filesDir: File) {
     }
 
     @Synchronized
-    fun restore(t: Ticket): Boolean {
+    override fun restore(t: Ticket): Boolean {
         pending.remove(t.trashed)
         save()
         if (t.trashed.isEmpty()) return false // deleted directly, nothing to restore
@@ -48,7 +63,7 @@ class Trash(filesDir: File) {
     }
 
     @Synchronized
-    fun purge(t: Ticket) {
+    override fun purge(t: Ticket) {
         pending.remove(t.trashed)
         save()
         if (t.trashed.isEmpty()) return
