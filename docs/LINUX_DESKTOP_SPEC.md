@@ -230,7 +230,7 @@ The earlier plan designed a full desktop interface (its §4, in the history). Th
 6. Copy and paste of files to and from Files; drag out of the app.
 7. Archives, batch rename, tabs and list view. List view **done** as the details view (`Ctrl` + 2) in wide windows.
 
-**Done at the owner's request (2026-12-27), after a review of Dolphin, Nautilus and Nemo:** Dolphin's keys in the folder view (USAGE.md lists them), with type-to-filter replacing the single-letter keys; new windows (`Ctrl` + N) and a terminal in the folder (`Shift` + F4) on Linux; drives as Dolphin's *Devices* (§4.1), with ⏏; the home panel shown or hidden with F9; the information panel (F11); `Shift` + Delete. Still open from that review: a *Trash* place with its own restore screen, tabs, split view (F3), the terminal panel (F4), rubber-band selection and dragging out of the window.
+**Done at the owner's request (2026-12-27), after a review of Dolphin, Nautilus and Nemo:** Dolphin's keys in the folder view (USAGE.md lists them), with type-to-filter replacing the single-letter keys; new windows (`Ctrl` + N) and a terminal in the folder (`Shift` + F4) on Linux; drives as Dolphin's *Devices* (§4.1), with ⏏; the home panel shown or hidden with F9; the information panel (F11); `Shift` + Delete. A *Trash* place (milestone 4 leftovers): a row under *Storage* opens `TrashScreen`, which lists the `.trashinfo` entries of the home trash and of each mounted drive's `.Trash/$uid` and `.Trash-$uid`, with *Put back*, *Delete for good* and *Empty trash*. Still open from that review: tabs, split view (F3), the terminal panel (F4), rubber-band selection and dragging out of the window.
 
 ---
 

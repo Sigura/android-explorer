@@ -4,6 +4,8 @@ import com.mediaviewer.data.fs.FileChanges
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
+import com.mediaviewer.data.fs.TrashPlace
+import com.mediaviewer.data.fs.TrashedFile
 import com.mediaviewer.platform.Log
 import java.io.File
 import java.io.IOException
@@ -11,7 +13,9 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 
 /**
@@ -20,7 +24,8 @@ import java.time.temporal.ChronoUnit
  * go to its `.Trash/$uid` when the administrator made one, else to `.Trash-$uid` at its top. Each
  * file gets an `info/NAME.trashinfo` with its old path and the time, written before the file moves.
  * The move is a rename, so a file never leaves its drive. Undo moves it back; after that it stays
- * in the trash, which is what [purge] means here.
+ * in the trash, which is what [purge] means here. As a [TrashPlace] it lists, restores and deletes
+ * what any app put in these trash folders.
  */
 class FreedesktopTrash(
     dataHome: File,
@@ -28,7 +33,9 @@ class FreedesktopTrash(
     /** The mount point of the drive [path] is on. */
     private val topOf: (Path) -> Path = ::mountPointOf,
     private val now: () -> LocalDateTime = LocalDateTime::now,
-) : TrashBin {
+    /** The mount points of the drives whose trash folders [list] reads, besides the home one. */
+    private val drives: () -> List<String> = { emptyList() },
+) : TrashBin, TrashPlace {
     private val home = File(dataHome, "Trash")
     private val homeTop: Path? by lazy { topOf(dataHome.toPath().toAbsolutePath()) }
 
@@ -115,7 +122,91 @@ class FreedesktopTrash(
 
     override fun purge(t: Trash.Ticket) = Unit
 
+    /** Each trash folder with the folder its relative `Path` values start from (null: absolute). */
+    private fun trashDirs(): List<Pair<File, Path?>> {
+        val tops = drives().map { Path.of(it) }.filter { it != homeTop }
+        return (listOf(home to null) + tops.flatMap { top -> listOf(top.resolve(".Trash/$uid").toFile() to top, top.resolve(".Trash-$uid").toFile() to top) })
+            .filter { (dir, _) -> File(dir, "info").isDirectory }
+            .distinctBy { (dir, _) -> dir.canonicalPath }
+    }
+
+    override fun list(): List<TrashedFile> = trashDirs().flatMap { (dir, top) ->
+        File(dir, "info").listFiles { f -> f.name.endsWith(".trashinfo") }.orEmpty().mapNotNull { info ->
+            val name = info.name.removeSuffix(".trashinfo")
+            val file = File(dir, "files/$name")
+            if (!Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) return@mapNotNull null
+            val fields = try {
+                parseInfo(info.readText())
+            } catch (e: IOException) {
+                Log.w(TAG, "Can't read $info", e)
+                return@mapNotNull null
+            }
+            val path = fields["Path"]?.let(::decode) ?: return@mapNotNull null
+            val original = if (path.startsWith("/") || top == null) path else top.resolve(path).toString()
+            val deleted = fields["DeletionDate"]?.let { d ->
+                try {
+                    LocalDateTime.parse(d).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                } catch (e: DateTimeParseException) {
+                    0L
+                }
+            } ?: 0L
+            TrashedFile(File(original).name, original, deleted, file.path, if (file.isFile) file.length() else 0L, file.isDirectory)
+        }
+    }.sortedByDescending { it.deletedAt }
+
+    @Synchronized
+    override fun restore(f: TrashedFile): String? {
+        val original = File(f.original)
+        if (Files.exists(original.toPath(), LinkOption.NOFOLLOW_LINKS)) return "${original.parent} already has a ${original.name}"
+        val parent = original.parentFile
+        if (!parent.isDirectory && !parent.mkdirs()) return "Can't make the folder ${parent.path}"
+        val trashed = File(f.trashed)
+        if (!trashed.renameTo(original)) return "Can't move ${original.name} back to ${parent.path}"
+        infoOf(trashed).delete()
+        FileChanges.changed(f.original)
+        return null
+    }
+
+    @Synchronized
+    override fun delete(f: TrashedFile): Boolean {
+        val trashed = File(f.trashed)
+        if (!trashed.deleteRecursively()) {
+            Log.w(TAG, "Can't delete ${f.trashed}")
+            return false
+        }
+        infoOf(trashed).delete()
+        return true
+    }
+
+    private fun infoOf(trashed: File) = File(trashed.parentFile.parentFile, "info/${trashed.name}.trashinfo")
+
     companion object {
+        /** The `[Trash Info]` group's keys and values. */
+        fun parseInfo(text: String): Map<String, String> {
+            val lines = text.lineSequence().map { it.trim() }.dropWhile { it != "[Trash Info]" }.drop(1).takeWhile { !it.startsWith("[") }
+            return lines.mapNotNull { l -> l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it).trim() to l.substring(it + 1).trim() } }.toMap()
+        }
+
+        private const val HEX = "0123456789abcdefABCDEF"
+
+        /** Undoes [encode]; a malformed escape is kept as written. */
+        fun decode(s: String): String {
+            val out = java.io.ByteArrayOutputStream()
+            var i = 0
+            while (i < s.length) {
+                val hex = if (s[i] == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).takeIf { h -> h.all { it in HEX } }?.toInt(16) else null
+                if (hex != null) {
+                    out.write(hex)
+                    i += 3
+                } else {
+                    val n = Character.charCount(s.codePointAt(i))
+                    out.write(s.substring(i, i + n).toByteArray(Charsets.UTF_8))
+                    i += n
+                }
+            }
+            return out.toString(Charsets.UTF_8)
+        }
+
         /** The specification's escaping of `Path`: as in URIs, `/` kept. */
         fun encode(path: String): String = buildString {
             for (b in path.toByteArray(Charsets.UTF_8)) {

@@ -293,7 +293,7 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.PLAYER -> PlayerScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
-            null -> Unit
+            Overlay.TRASH, null -> Unit
         }
         val startOver by vm.startOver.collectAsState()
         startOver?.let { so ->
