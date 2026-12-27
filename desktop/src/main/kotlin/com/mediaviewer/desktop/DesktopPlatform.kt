@@ -1,6 +1,19 @@
 package com.mediaviewer.desktop
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.layout.ContentScale
+import com.mediaviewer.domain.SmartCrop
+import com.mediaviewer.domain.model.MediaType
+import com.mediaviewer.ui.browser.LocalTileConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -152,10 +165,56 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
 
     override fun Modifier.noBackSwipe(): Modifier = this
 
+    /**
+     * A selected video tile plays inside the tile, muted and looped, as on Android: the first
+     * [MAX_LIVE] tiles to ask play, the rest keep their strip until a slot frees up. Frames are
+     * scaled by GStreamer to the size the tile shows. GIFs keep their strip.
+     */
     @Composable
-    override fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) = Unit
+    override fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) {
+        if (entry.type != MediaType.VIDEO || !GstRuntime.available) return
+        DisposableEffect(entry.path) {
+            liveSlots.add(entry.path)
+            onDispose { liveSlots.remove(entry.path) }
+        }
+        if (liveSlots.indexOf(entry.path) !in 0 until MAX_LIVE) return
+        val cfg = LocalTileConfig.current
+        val tileW = cfg.sizePx.width
+        val tileH = cfg.sizePx.height
+        val crop = SmartCrop.shouldCrop(srcW, srcH, tileW.toFloat(), tileH.toFloat(), cfg.cropMode, cfg.cropThresholdPct)
+        // Cropped tiles need frames that cover the tile; the long side may then exceed it.
+        val (w, h) = if (crop && srcW > 0 && srcH > 0) {
+            val s = maxOf(tileW.toFloat() / srcW, tileH.toFloat() / srcH)
+            (srcW * s).roundToInt().coerceAtLeast(1) to (srcH * s).roundToInt().coerceAtLeast(1)
+        } else tileW to tileH
+        val player = remember(entry.path, w, h) { GstVideo(w, h, audio = false) }
+        DisposableEffect(player) {
+            val opened = scope.launch(Dispatchers.IO) {
+                player.open(File(entry.path))
+                player.play()
+                player.ended.collect { if (it) { player.seekTo(0); player.play() } }
+            }
+            onDispose {
+                // After the opening has stopped, so the two never run at once.
+                scope.launch(Dispatchers.IO) {
+                    opened.cancelAndJoin()
+                    player.close()
+                }
+            }
+        }
+        val frame by player.frame.collectAsState()
+        frame?.let { f ->
+            Image(f, contentDescription = null, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    private val liveSlots = mutableStateListOf<String>()
+    private val scope = CoroutineScope(SupervisorJob())
 
     companion object {
+        /** As on Android (`TilePlayback`): decoders are the limit (docs/LINUX_DESKTOP_SPEC.md §4.2). */
+        const val MAX_LIVE = 4
+
         val MONO: Typeface = FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL)
             ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)!!
     }

@@ -16,6 +16,7 @@ import com.mediaviewer.data.thumbs.Still
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.data.thumbs.Thumb
 import com.mediaviewer.data.thumbs.ThumbnailEngine
+import com.mediaviewer.data.thumbs.ThumbnailSource.Companion.DECODE_MS
 import com.mediaviewer.data.thumbs.WebpAnim
 import com.mediaviewer.data.thumbs.WebpFrame
 import com.mediaviewer.domain.model.FileEntry
@@ -52,8 +53,8 @@ import kotlin.math.roundToInt
 /**
  * Thumbnails on Linux: [ThumbnailEngine] with Skia, which Compose Desktop draws with. Stills, GIF,
  * animated WebP and APNG strips, SVG, text previews, covers inside documents and folder collages.
- * Videos, PDFs and pictures inside audio files keep their icons until their libraries come
- * (docs/LINUX_DESKTOP_SPEC.md milestones 4 and 5).
+ * Video frames come from GStreamer ([GstFrames]). PDFs and pictures inside audio files keep their
+ * icons until their libraries come (docs/LINUX_DESKTOP_SPEC.md milestone 5).
  */
 class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
     ThumbnailEngine<Typeface>(meta, errors, FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)!!) {
@@ -199,11 +200,41 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
 
     // Videos: no decoder on Linux yet (milestone 4). The tile keeps its icon; nothing is cached.
 
-    override suspend fun videoMeta(entry: FileEntry): MediaMeta = MediaMeta(0, 0, 0, 0)
+    override suspend fun videoMeta(entry: FileEntry): MediaMeta {
+        if (!GstRuntime.available) return MediaMeta(0, 0, 0, 0)
+        meta.get(entry.path, entry.size, entry.mtime)?.let { return it }
+        return watchdog(SCAN_MS) { GstFrames(File(entry.path), 64, 64).use { it.meta } }
+            .also { meta.put(entry.path, entry.size, entry.mtime, it) }
+    }
 
-    override suspend fun video(entry: FileEntry, w: Int, h: Int, firstOnly: Boolean, emit: suspend (Thumb<ImageBitmap>) -> Unit) = Unit
+    /** Without GStreamer the tile keeps its icon. Frames are key frames, so nearby fractions can repeat: those are skipped. */
+    override suspend fun video(entry: FileEntry, w: Int, h: Int, firstOnly: Boolean, emit: suspend (Thumb<ImageBitmap>) -> Unit) {
+        if (!GstRuntime.available) return
+        val strip = watchdog(if (firstOnly) DECODE_MS else DECODE_MS * 3) {
+            GstFrames(File(entry.path), w, h).use { g ->
+                val m = g.meta
+                meta.put(entry.path, entry.size, entry.mtime, m)
+                val fractions = if (firstOnly) floatArrayOf(0f) else FRACTIONS
+                val frames = ArrayList<Image>()
+                for (f in fractions) {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                    val image = g.frameAt((m.durationMs * f).toLong()) ?: continue
+                    if (frames.lastOrNull()?.let(image::samePixels) != true) frames.add(image)
+                }
+                if (frames.isEmpty()) throw IOException("no video frames")
+                Thumb.Strip(frames.map { it.toComposeImageBitmap() }, m.width, m.height, m.durationMs, gif = false, complete = !firstOnly)
+            }
+        }
+        emit(cachePut(entry, w, strip))
+    }
 
-    override fun videoStill(path: String, w: Int, h: Int): Still<ImageBitmap> = throw IllegalStateException("no video decoder")
+    override fun videoStill(path: String, w: Int, h: Int): Still<ImageBitmap> {
+        if (!GstRuntime.available) throw IllegalStateException("GStreamer isn't installed")
+        return GstFrames(File(path), w, h).use { g ->
+            val image = g.frameAt(g.meta.durationMs / 10) ?: g.frameAt(0)!!
+            Still(image.toComposeImageBitmap(), g.meta.width, g.meta.height)
+        }
+    }
 
     override fun renderText(text: String, truncated: Boolean, width: Int, height: Int, textPx: Float, padPx: Int, mono: Typeface?, markdown: Boolean): ImageBitmap? {
         val lineH = textPx * LINE_HEIGHT
@@ -311,3 +342,8 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         const val INK = 0xFF2B2B2B.toInt()
     }
 }
+
+private fun Image.samePixels(other: Image): Boolean =
+    width == other.width && height == other.height && readPixelsBytes().contentEquals(other.readPixelsBytes())
+
+private fun Image.readPixelsBytes(): ByteArray = Bitmap.makeFromImage(this).use { it.readPixels() ?: ByteArray(0) }

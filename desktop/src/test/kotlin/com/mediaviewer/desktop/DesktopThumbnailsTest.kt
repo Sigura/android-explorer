@@ -36,6 +36,22 @@ class DesktopThumbnailsTest {
     private fun load(t: DesktopThumbnails, f: File, w: Int = 320, h: Int = 240) =
         runBlocking { t.load(FolderScanner.entryFor(f, showHidden = false)!!, w, h).toList() }
 
+    /** A 96 × 64, 3 s H.264 clip tagged to be shown turned by 90° (made with ffmpeg's testsrc2). */
+    private fun rotatedClip(): File = File(tmp.root, "rotated.mp4").apply { writeBytes(DesktopThumbnailsTest::class.java.getResource("/rotated.mp4")!!.readBytes()) }
+
+    @Test
+    fun videoTileHasUprightFramesItsSizeAndLength() {
+        assertTrue("GStreamer must be installed for this test", GstRuntime.available)
+        // A tile smaller than the video: the size kept is the video's, not the frames'.
+        val strip = load(thumbs(), rotatedClip(), 40, 30).last() as Thumb.Strip
+        assertEquals(64, strip.srcWidth)
+        assertEquals(96, strip.srcHeight)
+        assertEquals(3_000.0, strip.durationMs!!.toDouble(), 100.0)
+        assertTrue(strip.complete)
+        assertTrue("${strip.frames.size} frames", strip.frames.size >= 2)
+        assertTrue(strip.frames.all { it.height > it.width })
+    }
+
     @Test
     fun stillIsScaledToCoverTheTileAndKeepsItsSourceSize() {
         val thumb = load(thumbs(), png(File(tmp.root, "photo.png"), 1600, 1200)).last() as Thumb.Image
