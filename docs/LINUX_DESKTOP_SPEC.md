@@ -156,7 +156,7 @@ Unchanged from Android: Compose runs on the main thread, everything else on coro
 | Settings (DataStore) | `$XDG_CONFIG_HOME/media-viewer/settings.preferences_pb` |
 | Listening history | `$XDG_DATA_HOME/media-viewer/history.db` |
 | Drafts (unsaved editor text) | `$XDG_DATA_HOME/media-viewer/drafts/` |
-| Error log, crash report, pending trash list | `$XDG_STATE_HOME/media-viewer/` |
+| Error log, crash report | `$XDG_STATE_HOME/media-viewer/` |
 | Metadata cache | `$XDG_CACHE_HOME/media-viewer/meta.db` |
 
 When a variable is not set, the defaults of the XDG Base Directory specification apply (`~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache`).
@@ -197,7 +197,7 @@ Each row is an interface in `core` (milestone 1), with the Android implementatio
 | Video in tiles and the slideshow | Media3 ExoPlayer on a `TextureView` (`SlideVideoView`, `TilePlayback`) | **Not chosen.** Media3 has no desktop build. Candidates: libVLC through vlcj, GStreamer through `gst1-java-core`, libmpv. All need the native library installed (a package dependency) and are LGPL or GPL, which must be checked against this project's licence (**verify**) |
 | Listening (books, lectures) | `PlaybackService` + `BookPlayer` on Media3, media session, notification | The same player library, audio only. Media keys and the GNOME media widget need MPRIS over D-Bus (later, §5.2) |
 | PDF pages | Android's PDF renderer (`PdfFile`, `PdfGuard`) | Apache PDFBox (Apache 2.0) or PDFium bindings, in a child process if it can hang (**verify**) |
-| Databases | `SQLiteOpenHelper` (`MetaStore`, `HistoryStore`) | **Chosen: `org.xerial:sqlite-jdbc`** (Apache 2.0, SQLite and its native libraries in one jar, no required dependencies). The package runtime adds `java.sql`. `meta.db` (milestone 3) uses `MetaSchema` from `core`, which Android's `MetaStore` uses too, and keeps the schema version in `user_version` as `SQLiteOpenHelper` does. `history.db` follows in milestone 4 |
+| Databases | `SQLiteOpenHelper` (`MetaStore`, `HistoryStore`) | **Chosen: `org.xerial:sqlite-jdbc`** (Apache 2.0, SQLite and its native libraries in one jar, no required dependencies). The package runtime adds `java.sql`. `meta.db` (milestone 3) uses `MetaSchema` from `core`, which Android's `MetaStore` uses too, and keeps the schema version in `user_version` as `SQLiteOpenHelper` does. `history.db` (milestone 4) uses `HistorySchema` from `core` the same way: Android's tables, queries and migrations, never dropped. A database newer than the app is left alone and nothing is kept |
 | Settings | DataStore on a `Context` path | DataStore on the path in §3.5 |
 | MTP devices (phones, cameras) | `android.mtp` + USB host API behind `MtpDriver` | First: GNOME mounts MTP devices itself, and they are plain folders under `/run/user/$UID/gvfs/` (**verify** speed and the watchdog). Later, if needed: a `MtpDriver` on libmtp |
 
@@ -427,7 +427,7 @@ Work on one milestone at a time. Each ends with its gate passed, and with the An
 | **5** | PDF, MTP through mounted folders, icon, file associations, release package with ProGuard rules | a PDF renderer | `./build-deb.sh --variant release --smoke-test --install` on a clean Ubuntu 24.04; the package checklist of §7.3 |
 | **6+** | Desktop additions (§5.2), one at a time | a D-Bus library for MPRIS | per task |
 
-**Milestone 3 status (2026-12-27).** Copy, move, trash with Undo, drops, live updates and drives already ran through the shared view model from milestone 2. Milestone 3 added the editor and search (moved to `ui/`, with draft saving through `UiPlatform.OnBackground`: Android's stop, the window losing focus on Linux, and quitting), *Open with*, the crash report and `meta.db` (rows above). Checked by `./gradlew :desktop:test` (`DesktopAppsTest`, `SqliteMetaStoreTest`), and the release package was run under Xvfb on a folder of GIFs, which wrote their rows to `meta.db`. Still to check on a real desktop: everyday file work, editing and Find, *Open with* in a GNOME session. The error log and the pending trash list are still under `$XDG_DATA_HOME`, not `$XDG_STATE_HOME` (§3.5).
+**Milestone 3 status (2026-12-27).** Copy, move, trash with Undo, drops, live updates and drives already ran through the shared view model from milestone 2. Milestone 3 added the editor and search (moved to `ui/`, with draft saving through `UiPlatform.OnBackground`: Android's stop, the window losing focus on Linux, and quitting), *Open with*, the crash report and `meta.db` (rows above). Checked by `./gradlew :desktop:test` (`DesktopAppsTest`, `SqliteMetaStoreTest`), and the release package was run under Xvfb on a folder of GIFs, which wrote their rows to `meta.db`. Still to check on a real desktop: everyday file work, editing and Find, *Open with* in a GNOME session. The error log moved to `$XDG_STATE_HOME` in milestone 4; Linux has no pending trash list, because `FreedesktopTrash` leaves files in the system trash.
 
 ### 8.2 Tests
 

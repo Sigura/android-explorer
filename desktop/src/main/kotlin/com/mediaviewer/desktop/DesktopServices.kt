@@ -13,8 +13,6 @@ import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.VolumeSource
 import com.mediaviewer.data.history.FileHistory
-import com.mediaviewer.data.history.FileRecord
-import com.mediaviewer.data.history.FolderHistory
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.mtp.MtpConnection
 import com.mediaviewer.data.mtp.MtpDeviceAccess
@@ -22,7 +20,6 @@ import com.mediaviewer.data.mtp.MtpMirror
 import com.mediaviewer.data.settings.SettingsStore
 import com.mediaviewer.data.tags.TrackExtras
 import com.mediaviewer.domain.BookTimes
-import com.mediaviewer.domain.PdfAnchor
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.platform.Log
 import com.mediaviewer.playback.BookPlayback
@@ -61,12 +58,12 @@ object DesktopPaths {
     val state: File get() = xdg("XDG_STATE_HOME", ".local/state")
 }
 
-/** [AppServices] on Linux. History, audiobook playback and MTP devices come with milestones 3, 4 and 6. */
+/** [AppServices] on Linux. Audiobook playback and MTP devices come with milestones 4 and 5. */
 class DesktopServices : AppServices {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val appFilesDir: File = DesktopPaths.data.apply { mkdirs() }
-    override val errors = ErrorReporter(appFilesDir, scope)
+    override val errors = ErrorReporter(DesktopPaths.state.apply { mkdirs() }, scope)
     override val settings = SettingsStore(
         PreferenceDataStoreFactory.create(scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
             File(DesktopPaths.config.apply { mkdirs() }, "settings.preferences_pb")
@@ -76,7 +73,7 @@ class DesktopServices : AppServices {
     override val thumbnails: DesktopThumbnails = DesktopThumbnails(SqliteMetaStore(File(DesktopPaths.cache, "meta.db")), errors)
     override val mtp: MtpDeviceAccess = NoDevices(File(DesktopPaths.cache, "mtp"))
     override val recentFiles: RecentFilesSource = NoRecentFiles
-    override val history: HistoryStorage = NoHistory
+    override val history: HistoryStorage = SqliteHistoryStore(File(DesktopPaths.data, "history.db"))
     override val bookPlayer: BookPlayback<Nothing> = NoBookPlayer
     override val trash: TrashBin by lazy { FreedesktopTrash(DesktopPaths.data.parentFile) }
     override val volumes: VolumeSource = LinuxVolumes
@@ -377,28 +374,6 @@ private object NoRecentFiles : RecentFilesSource {
     override fun filesOf(path: String): List<String> = emptyList()
     override fun realFolder(path: String): String? = null
     override fun titleOf(path: String): String = File(path).name
-}
-
-/** Listening history and PDF places are kept in SQLite from milestone 3; until then nothing is kept. */
-private object NoHistory : HistoryStorage {
-    override fun docPosition(path: String): PdfAnchor? = null
-    override fun saveDocPosition(path: String, a: PdfAnchor) = Unit
-    override fun folder(path: String): FolderHistory? = null
-    override fun recentFolders(limit: Int): List<FolderHistory> = emptyList()
-    override fun foldersIn(parent: String): Map<String, FolderHistory> = emptyMap()
-    override fun files(folder: String): Map<String, FileHistory> = emptyMap()
-    override fun save(folder: String, path: String, size: Long, positionMs: Long, fileFinished: Boolean, speed: Float, index: Int, total: Int, durationMs: Long) = Unit
-    override fun setShuffle(folder: String, on: Boolean, seed: Long, first: String?) = Unit
-    override fun setLecture(folder: String, mode: Int) = Unit
-    override fun setCc(folder: String, on: Boolean) = Unit
-    override fun file(path: String): FileHistory? = null
-    override fun updateFilePosition(path: String, positionMs: Long, finished: Boolean) = Unit
-    override fun orphans(exists: (String) -> Boolean): List<Pair<FolderHistory, List<FileRecord>>> = emptyList()
-    override fun moveBook(from: String, to: String) = Unit
-    override fun setRepeat(folder: String, mode: Int) = Unit
-    override fun markBookFinished(folder: String, finished: Boolean) = Unit
-    override fun reset(folder: String) = Unit
-    override fun setFileFinished(path: String, finished: Boolean) = Unit
 }
 
 /** Audiobook playback comes with milestone 4; until then Play finds nothing to play. */
