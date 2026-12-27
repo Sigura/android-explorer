@@ -57,6 +57,7 @@ object DesktopPaths {
     val config: File get() = xdg("XDG_CONFIG_HOME", ".config")
     val data: File get() = xdg("XDG_DATA_HOME", ".local/share")
     val cache: File get() = xdg("XDG_CACHE_HOME", ".cache")
+    val state: File get() = xdg("XDG_STATE_HOME", ".local/state")
 }
 
 /** [AppServices] on Linux. History, audiobook playback and MTP devices come with milestones 3, 4 and 6. */
