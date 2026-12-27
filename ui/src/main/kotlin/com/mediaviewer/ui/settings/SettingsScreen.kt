@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.settings
 
+import com.mediaviewer.ui.root.homeSectionName
+import com.mediaviewer.domain.HomeOrder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -198,6 +200,12 @@ fun SettingsScreen(vm: SettingsHost) {
         }
 
         item { Header("Home screen") }
+        // Sections hidden from their title's menu come back here (spec §5.2).
+        items(HomeOrder.SECTIONS) { id ->
+            SwitchRow("Show ${homeSectionName(id)}", null, id !in s.homeHidden) { v ->
+                up { it.copy(homeHidden = if (v) it.homeHidden - id else it.homeHidden + id) }
+            }
+        }
         item {
             SliderRow("Recent folders", s.recentCount, 1..SettingsStorage.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
         }

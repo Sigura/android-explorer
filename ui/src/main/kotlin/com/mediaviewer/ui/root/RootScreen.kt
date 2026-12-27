@@ -10,6 +10,13 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -24,6 +31,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.mediaviewer.domain.HomeOrder
+import com.mediaviewer.data.UiMessage
 import kotlin.math.max
 import kotlin.math.roundToInt
 import androidx.compose.foundation.border
@@ -104,19 +112,46 @@ import com.mediaviewer.ui.common.volumeIcon
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import kotlinx.coroutines.delay
 
-/** README §4 "Root": connected devices, recent folders, favourites and storage volumes. No back tile. */
+/**
+ * README §4 "Root": connected devices, recent folders, favourites and storage volumes. No back tile.
+ * The sections come in the order put by hand and leave out the hidden ones (spec §5.2). [inPanel]:
+ * the narrow panel beside a folder, where recent folders are a column instead of a row of tiles.
+ */
 @Composable
-fun RootScreen(vm: AppViewModel) {
+fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val volumes by vm.volumes.collectAsState()
     val recent by vm.settingsStore.recent.collectAsState()
     val settings by vm.settings.collectAsState()
     val devices by vm.devices.collectAsState()
     val homeOrders by vm.settingsStore.homeOrders.collectAsState()
-    // The section being put in order (spec §5.2): FAVOURITES or STORAGE, or none.
+    // What is being put in order (spec §5.2): FAVOURITES, STORAGE or the sections themselves, or none.
     var arranging by remember { mutableStateOf<String?>(null) }
     fun move(section: String, order: List<String>, from: Int, to: Int) {
         if (to !in order.indices || from == to) return
         vm.settingsStore.setHomeOrder(section, order.toMutableList().apply { add(to, removeAt(from)) })
+    }
+    val sectionOrder = HomeOrder.apply(homeOrders[HomeOrder.SECTIONS_KEY], HomeOrder.SECTIONS)
+    val shownSections = sectionOrder.filter { it !in settings.homeHidden }
+    fun moveSection(id: String, to: Int) {
+        if (to !in shownSections.indices) return
+        vm.settingsStore.setHomeOrder(HomeOrder.SECTIONS_KEY, HomeOrder.moveShown(sectionOrder, settings.homeHidden, id, to))
+    }
+    fun hideSection(id: String) {
+        vm.settingsStore.update { it.copy(homeHidden = it.homeHidden + id) }
+        val unhide = { vm.settingsStore.update { it.copy(homeHidden = it.homeHidden - id) } }
+        vm.errors.message(UiMessage("${homeSectionName(id)} hidden · Settings › Home screen shows it again", actionLabel = "Undo", durationMs = 6000, onAction = unhide))
+    }
+    @Composable
+    fun Title(id: String, arrangeItems: Int = 0) {
+        val at = shownSections.indexOf(id)
+        SectionTitle(
+            homeSectionName(id), at, shownSections.size,
+            arrangingItems = arranging == id, canArrangeItems = arrangeItems > 1,
+            onArrangeItems = { arranging = if (it) id else null },
+            onMove = { to -> moveSection(id, to) },
+            onArrangeSections = { arranging = HomeOrder.SECTIONS_KEY },
+            onHide = { hideSection(id) },
+        )
     }
     val now by vm.bookPlayer.state.collectAsState()
     // Read again when a book starts, stops or changes file, so the row follows what was heard.
@@ -152,112 +187,141 @@ fun RootScreen(vm: AppViewModel) {
                 IconButton(onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             }
         }
-        // Cameras and phones over USB (todo §9.2): shown only while one is connected, first, since
-        // plugging one in is usually why the home screen is open.
-        if (devices.isNotEmpty()) {
-            item { SectionTitle("Devices") }
-            for (d in devices) {
-                if (d.state == MtpDeviceAccess.State.READY && d.storages.isNotEmpty()) {
-                    items(d.storages, key = { "d:" + it.path }) { v ->
-                        val title = if (d.storages.size == 1) d.name else "${d.name} · ${v.label}"
-                        RootRow(Icons.Rounded.PhotoCamera, title, v.label, onClick = { vm.openFolder(v.path) }) { SpaceBar(v) }
+        if (arranging == HomeOrder.SECTIONS_KEY) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionTitle("Sections") }
+                    TextButton(onClick = { arranging = null }) { Text("Done") }
+                }
+            }
+            itemsIndexed(shownSections, key = { _, id -> "s:$id" }) { i, id ->
+                ArrangeRow(homeSectionIcon(id), homeSectionName(id), i, shownSections.size) { to -> moveSection(id, to) }
+            }
+            return@LazyColumn
+        }
+        for (section in shownSections) when (section) {
+            // Cameras and phones over USB (todo §9.2): shown only while one is connected, first by
+            // default, since plugging one in is usually why the home screen is open.
+            HomeOrder.DEVICES -> if (devices.isNotEmpty()) {
+                item(key = "t:$section") { Title(section) }
+                for (d in devices) {
+                    if (d.state == MtpDeviceAccess.State.READY && d.storages.isNotEmpty()) {
+                        items(d.storages, key = { "d:" + it.path }) { v ->
+                            val title = if (d.storages.size == 1) d.name else "${d.name} · ${v.label}"
+                            RootRow(Icons.Rounded.PhotoCamera, title, v.label, onClick = { vm.openFolder(v.path) }) { SpaceBar(v) }
+                        }
+                    } else {
+                        item(key = "d:${d.id}") {
+                            val hint = when (d.state) {
+                                MtpDeviceAccess.State.NO_ACCESS -> "Tap to allow access"
+                                MtpDeviceAccess.State.OPENING -> "Connecting…"
+                                else -> d.message ?: "Can't be opened — tap to try again"
+                            }
+                            RootRow(Icons.Rounded.PhotoCamera, d.name, hint, onClick = { vm.mtp.requestAccess(d.id) })
+                        }
+                    }
+                }
+            }
+            HomeOrder.LISTENING -> if (books.isNotEmpty()) {
+                item(key = "t:$section") { Title(section) }
+                item(key = "listening") { ContinueListeningRow(vm, books, now) }
+            }
+            HomeOrder.RECENT_FILES -> {
+                val groups = recentFiles?.groups.orEmpty()
+                if (groups.isNotEmpty()) {
+                    item(key = "t:$section") { Title(section) }
+                    item(key = "recent_files") {
+                        val nowMs = System.currentTimeMillis()
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(groups.keys.sortedBy { it.ordinal }, key = { "r:" + it.name }) { g ->
+                                val items = groups.getValue(g)
+                                val path = RecentPaths.of(g)
+                                // A new result draws the collage again.
+                                key(recentFiles) {
+                                    BigFolderTile(
+                                        path = path,
+                                        name = vm.recentFiles.titleOf(path),
+                                        subtitle = "${items.size} files · ${RecentSources.age(nowMs, items.first().entry.mtime)}",
+                                        onClick = { vm.openFolder(path) },
+                                        onLongClick = null,
+                                        onDrop = null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HomeOrder.RECENT -> if (recent.isNotEmpty()) {
+                item(key = "t:$section") { Title(section) }
+                val shown = recent.take(settings.recentCount)
+                if (inPanel) {
+                    items(shown, key = { "p:" + it.path }) { r ->
+                        RootRow(
+                            Icons.Rounded.Folder, r.path.substringAfterLast('/').ifEmpty { r.path }, where(r.path, r.path.substringBeforeLast('/')),
+                            onClick = { vm.openRemembered(r.path, focus = r.lastViewed) }, onLongClick = { vm.removeRecent(r.path) },
+                            onDrop = dropInto(vm, r.path), dimmed = absent(r.path),
+                        )
                     }
                 } else {
-                    item(key = "d:${d.id}") {
-                        val hint = when (d.state) {
-                            MtpDeviceAccess.State.NO_ACCESS -> "Tap to allow access"
-                            MtpDeviceAccess.State.OPENING -> "Connecting…"
-                            else -> d.message ?: "Can't be opened — tap to try again"
-                        }
-                        RootRow(Icons.Rounded.PhotoCamera, d.name, hint, onClick = { vm.mtp.requestAccess(d.id) })
-                    }
-                }
-            }
-        }
-        if (books.isNotEmpty()) {
-            item { SectionTitle("Continue listening") }
-            item { ContinueListeningRow(vm, books, now) }
-        }
-        val groups = recentFiles?.groups.orEmpty()
-        if (groups.isNotEmpty()) {
-            item { SectionTitle("Recent files") }
-            item {
-                val nowMs = System.currentTimeMillis()
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(groups.keys.sortedBy { it.ordinal }, key = { "r:" + it.name }) { g ->
-                        val items = groups.getValue(g)
-                        val path = RecentPaths.of(g)
-                        // A new result draws the collage again.
-                        key(recentFiles) {
-                            BigFolderTile(
-                                path = path,
-                                name = vm.recentFiles.titleOf(path),
-                                subtitle = "${items.size} files · ${RecentSources.age(nowMs, items.first().entry.mtime)}",
-                                onClick = { vm.openFolder(path) },
-                                onLongClick = null,
-                                onDrop = null,
-                            )
+                    item(key = "recent") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(shown, key = { it.path }) { r ->
+                                BigFolderTile(
+                                    path = r.path,
+                                    name = r.path.substringAfterLast('/').ifEmpty { r.path },
+                                    subtitle = where(r.path, r.path.substringBeforeLast('/')),
+                                    onClick = { vm.openRemembered(r.path, focus = r.lastViewed) },
+                                    onLongClick = { vm.removeRecent(r.path) },
+                                    onDrop = dropInto(vm, r.path),
+                                    dimmed = absent(r.path),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        if (recent.isNotEmpty()) {
-            item { SectionTitle("Recent") }
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(recent.take(settings.recentCount), key = { it.path }) { r ->
-                        BigFolderTile(
-                            path = r.path,
-                            name = r.path.substringAfterLast('/').ifEmpty { r.path },
-                            subtitle = where(r.path, r.path.substringBeforeLast('/')),
-                            onClick = { vm.openRemembered(r.path, focus = r.lastViewed) },
-                            onLongClick = { vm.removeRecent(r.path) },
-                            onDrop = dropInto(vm, r.path),
-                            dimmed = absent(r.path),
+            HomeOrder.FAVOURITES -> if (settings.favourites.isNotEmpty()) {
+                val order = HomeOrder.apply(homeOrders[FAVOURITES], settings.favourites.sorted())
+                item(key = "t:$section") { Title(section, order.size) }
+                itemsIndexed(order, key = { _, p -> "f:$p" }) { i, p ->
+                    if (arranging == FAVOURITES) {
+                        ArrangeRow(Icons.Rounded.Star, p.substringAfterLast('/'), i, order.size) { to -> move(FAVOURITES, order, i, to) }
+                    } else {
+                        RootRow(
+                            Icons.Rounded.Star, p.substringAfterLast('/'), where(p, p),
+                            onClick = { vm.openRemembered(p) }, onLongClick = { vm.toggleFavourite(p) }, onDrop = dropInto(vm, p), dimmed = absent(p),
                         )
                     }
                 }
             }
-        }
-        if (settings.favourites.isNotEmpty()) {
-            val order = HomeOrder.apply(homeOrders[FAVOURITES], settings.favourites.sorted())
-            item { SectionTitle("Favourites", arranging, FAVOURITES, order.size) { arranging = it } }
-            itemsIndexed(order, key = { _, p -> "f:$p" }) { i, p ->
-                if (arranging == FAVOURITES) {
-                    ArrangeRow(Icons.Rounded.Star, p.substringAfterLast('/'), i, order.size) { to -> move(FAVOURITES, order, i, to) }
-                } else {
-                    RootRow(
-                        Icons.Rounded.Star, p.substringAfterLast('/'), where(p, p),
-                        onClick = { vm.openRemembered(p) }, onLongClick = { vm.toggleFavourite(p) }, onDrop = dropInto(vm, p), dimmed = absent(p),
-                    )
-                }
-            }
-        }
-        val byPath = volumes.associateBy { it.path }
-        val storage = HomeOrder.apply(homeOrders[STORAGE], volumes.map { it.path }).mapNotNull(byPath::get)
-        item { SectionTitle("Storage", arranging, STORAGE, storage.size) { arranging = it } }
-        itemsIndexed(storage, key = { _, v -> "v:" + v.path }) { i, v ->
-            if (arranging == STORAGE) {
-                ArrangeRow(volumeIcon(v), v.label, i, storage.size) { to -> move(STORAGE, storage.map { it.path }, i, to) }
-            } else {
-                if (!v.mounted) {
-                    RootRow(volumeIcon(v), v.label, "Not mounted · ${formatSize(v.totalBytes)}", onClick = { vm.mountAndOpen(v) })
-                } else {
-                    RootRow(
-                        volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path),
-                        action = if (vm.canUnmount(v)) ({
-                            TipIconButton(if (v.ejectable) "Eject ${v.label}" else "Unmount ${v.label}", onClick = { vm.unmount(v) }) {
-                                Icon(Icons.Rounded.Eject, contentDescription = null)
-                            }
-                        }) else null,
-                    ) { SpaceBar(v) }
+            HomeOrder.STORAGE -> {
+                val byPath = volumes.associateBy { it.path }
+                val storage = HomeOrder.apply(homeOrders[STORAGE], volumes.map { it.path }).mapNotNull(byPath::get)
+                item(key = "t:$section") { Title(section, storage.size) }
+                itemsIndexed(storage, key = { _, v -> "v:" + v.path }) { i, v ->
+                    if (arranging == STORAGE) {
+                        ArrangeRow(volumeIcon(v), v.label, i, storage.size) { to -> move(STORAGE, storage.map { it.path }, i, to) }
+                    } else {
+                        if (!v.mounted) {
+                            RootRow(volumeIcon(v), v.label, "Not mounted · ${formatSize(v.totalBytes)}", onClick = { vm.mountAndOpen(v) })
+                        } else {
+                            RootRow(
+                                volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path),
+                                action = if (vm.canUnmount(v)) ({
+                                    TipIconButton(if (v.ejectable) "Eject ${v.label}" else "Unmount ${v.label}", onClick = { vm.unmount(v) }) {
+                                        Icon(Icons.Rounded.Eject, contentDescription = null)
+                                    }
+                                }) else null,
+                            ) { SpaceBar(v) }
+                        }
+                    }
                 }
             }
         }
@@ -267,6 +331,26 @@ fun RootScreen(vm: AppViewModel) {
             }
         }
     }
+}
+
+/** A home screen section's title, here and in Settings. */
+fun homeSectionName(id: String): String = when (id) {
+    HomeOrder.DEVICES -> "Devices"
+    HomeOrder.LISTENING -> "Continue listening"
+    HomeOrder.RECENT_FILES -> "Recent files"
+    HomeOrder.RECENT -> "Recent"
+    HomeOrder.FAVOURITES -> "Favourites"
+    HomeOrder.STORAGE -> "Storage"
+    else -> id
+}
+
+private fun homeSectionIcon(id: String): ImageVector = when (id) {
+    HomeOrder.DEVICES -> Icons.Rounded.PhotoCamera
+    HomeOrder.LISTENING -> Icons.Rounded.Headphones
+    HomeOrder.RECENT_FILES -> Icons.Rounded.Schedule
+    HomeOrder.RECENT -> Icons.Rounded.History
+    HomeOrder.FAVOURITES -> Icons.Rounded.Star
+    else -> Icons.Rounded.Storage
 }
 
 /**
@@ -318,14 +402,37 @@ private fun SectionTitle(text: String) {
     )
 }
 
-/** A section that can be put in order: *Arrange* switches its rows to [ArrangeRow]s, *Done* back. */
+/**
+ * A section's title with its menu (spec §5.2): move the section up or down, put all of them in
+ * order, or hide it. Sections whose rows can be put in order also have *Arrange* / *Done*.
+ */
 @Composable
-private fun SectionTitle(text: String, arranging: String?, section: String, count: Int, onArrange: (String?) -> Unit) {
+private fun SectionTitle(
+    text: String,
+    index: Int,
+    count: Int,
+    arrangingItems: Boolean,
+    canArrangeItems: Boolean,
+    onArrangeItems: (Boolean) -> Unit,
+    onMove: (Int) -> Unit,
+    onArrangeSections: () -> Unit,
+    onHide: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { SectionTitle(text) }
         when {
-            arranging == section -> TextButton(onClick = { onArrange(null) }) { Text("Done") }
-            count > 1 -> TextButton(onClick = { onArrange(section) }) { Text("Arrange") }
+            arrangingItems -> TextButton(onClick = { onArrangeItems(false) }) { Text("Done") }
+            canArrangeItems -> TextButton(onClick = { onArrangeItems(true) }) { Text("Arrange") }
+        }
+        Box {
+            TipIconButton("$text: options", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = null) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (index > 0) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(index - 1) })
+                if (index < count - 1) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(index + 1) })
+                if (count > 1) DropdownMenuItem(text = { Text("Arrange sections") }, onClick = { menu = false; onArrangeSections() })
+                DropdownMenuItem(text = { Text("Hide") }, onClick = { menu = false; onHide() })
+            }
         }
     }
 }
@@ -390,8 +497,8 @@ private fun ArrangeRow(icon: ImageVector, title: String, index: Int, count: Int,
     }
 }
 
-private const val FAVOURITES = "favourites"
-private const val STORAGE = "storage"
+private const val FAVOURITES = HomeOrder.FAVOURITES
+private const val STORAGE = HomeOrder.STORAGE
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
