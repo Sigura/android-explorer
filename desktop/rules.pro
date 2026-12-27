@@ -11,3 +11,9 @@
 -keep class org.sqlite.** { *; }
 -dontwarn org.slf4j.**
 -dontwarn org.graalvm.nativeimage.**
+# gst1-java-core (LGPL-3.0) ships unchanged, so it can be swapped for another build; JNA and it find
+# their classes by reflection.
+-keep class org.freedesktop.gstreamer.** { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn org.freedesktop.gstreamer.**
+-dontwarn com.sun.jna.**
