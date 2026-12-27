@@ -86,6 +86,9 @@ class DesktopServices : AppServices {
 
     override fun backgroundPlaybackSettings(): (() -> Unit)? = null
 
+    // Pictures inside audio files come with the audio library of milestone 4.
+    override suspend fun trackCover(path: String, px: Int): ImageBitmap? = null
+
     override fun clipboardFiles(): DroppedFiles? {
         val clip = Toolkit.getDefaultToolkit().systemClipboard
         if (!clip.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null

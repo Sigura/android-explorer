@@ -1,9 +1,7 @@
 package com.mediaviewer.ui.root
 
-import com.mediaviewer.data.tags.TrackExtrasLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +85,7 @@ private fun BookCard(vm: AppViewModel, h: FolderHistory, status: ListenStatus, o
     var focused by remember { mutableStateOf(false) }
     val px = with(LocalDensity.current) { 152.dp.roundToPx() }
     // The current file's picture or the folder's cover image.
-    val cover by produceState<Bitmap?>(null, h.currentPath) { value = h.currentPath?.let { withContext(Dispatchers.IO) { TrackExtrasLoader.cover(it, px) } } }
+    val cover by produceState<ImageBitmap?>(null, h.currentPath) { value = h.currentPath?.let { vm.services.trackCover(it, px) } }
     val name = File(h.folder).name.ifEmpty { h.folder }
     Column(
         Modifier
@@ -100,9 +98,8 @@ private fun BookCard(vm: AppViewModel, h: FolderHistory, status: ListenStatus, o
             .padding(8.dp),
     ) {
         Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-            val bmp = cover
-            if (bmp != null) {
-                val image = remember(bmp) { bmp.asImageBitmap() }
+            val image = cover
+            if (image != null) {
                 Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Icon(Icons.Rounded.Headphones, contentDescription = null, tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f), modifier = Modifier.fillMaxSize(0.6f))

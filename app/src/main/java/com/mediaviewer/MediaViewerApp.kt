@@ -21,6 +21,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import android.os.Build
 import android.os.StrictMode
 import coil3.ImageLoader
@@ -149,6 +150,9 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
     }
 
     /** `content://` and `file://` URIs on the clipboard, our own `Ctrl` + C included. */
+    override suspend fun trackCover(path: String, px: Int): ImageBitmap? =
+        com.mediaviewer.data.tags.TrackExtrasLoader.cover(path, px)?.asImageBitmap()
+
     override fun clipboardFiles(): DroppedFiles? {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return null
         val clip = cm.primaryClip
