@@ -1,0 +1,61 @@
+package com.mediaviewer.ui
+
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.input.key.KeyEvent
+import com.mediaviewer.data.settings.MouseMode
+import com.mediaviewer.domain.model.FileEntry
+
+/** What the shared screens need from the system they run on: Android, or the Linux desktop. */
+interface UiPlatform {
+    /** A TV: D-pad rules and the remote's long OK (README §3.8). */
+    val isTelevision: Boolean
+
+    /** Whether mouse clicks follow desktop rules (README §2, "Desktops"). */
+    @Composable
+    fun desktopClicks(mode: MouseMode): Boolean
+
+    /** Back: the system's Back on Android; Escape or the mouse's back button on the desktop. */
+    @Composable
+    fun BackHandler(enabled: Boolean, onBack: () -> Unit)
+
+    /** The thumbnails' font for code previews: the bundled one, or the system's monospace. */
+    fun setThumbnailFont(bundled: Boolean)
+
+    /** *Copy path*: the full path as text. */
+    fun copyPath(path: String)
+
+    /** `Ctrl` + C: the files to the clipboard, for pasting into another app. */
+    fun copyFiles(entries: List<FileEntry>)
+
+    /** A drag of [entries] that other apps can accept; called while the mouse button is still down. */
+    fun startFileDrag(entries: List<FileEntry>)
+
+    /**
+     * A drop target for files dragged in from other apps; [onDrop] gets whether `Shift` was held,
+     * and `release` to call once the copy is over.
+     */
+    fun fileDrop(onHover: (Boolean) -> Unit, onDrop: (files: DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit): DragAndDropTarget
+
+    /** Whether a drag may carry files (not only text). */
+    fun acceptsDrop(event: DragAndDropEvent): Boolean
+
+    /** How many times a held key has repeated (0 = the first press). */
+    fun repeatCount(event: KeyEvent): Int
+
+    /** Read out by the screen reader. */
+    fun announce(text: String)
+
+    /** Keeps an area out of the system's Back swipe from the screen edge. */
+    fun Modifier.noBackSwipe(): Modifier
+
+    /** A selected video or GIF playing inside its tile; nothing where there is no player. */
+    @Composable
+    fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int)
+}
+
+val LocalUiPlatform = staticCompositionLocalOf<UiPlatform> { error("no UiPlatform") }

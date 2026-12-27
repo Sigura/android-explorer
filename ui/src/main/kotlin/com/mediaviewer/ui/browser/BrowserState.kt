@@ -3,7 +3,7 @@ package com.mediaviewer.ui.browser
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.platform.OtherApps
-import com.mediaviewer.ui.common.Printing
+import com.mediaviewer.ui.common.canPrint
 import java.io.File
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Stable
@@ -151,7 +151,7 @@ class BrowserState(
 
     /** *Print* (README §3.11): a PDF, a text or code file, or an image, through the system print dialog. */
     fun print(e: FileEntry) {
-        if (selectionMode || !Printing.canPrint(e)) return
+        if (selectionMode || !canPrint(e)) return
         val charset = vm.thumbnails.legacyCharset
         apps.print(e) { (TextFile.load(File(e.path), charset, TextDecode.cyrillicDetector) as? TextFile.Load.Ok)?.doc?.text }
     }

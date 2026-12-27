@@ -43,13 +43,6 @@ import kotlin.math.min
  * posted back to the main thread.
  */
 object Printing {
-    /** Local PDFs, text and code, and still images. */
-    fun canPrint(e: FileEntry): Boolean = !MtpPaths.isMtp(e.path) && !e.isFolder && when (e.type) {
-        MediaType.IMAGE, MediaType.ANIMATED -> true
-        MediaType.OTHER -> e.other == OtherKind.PDF || e.other == OtherKind.TEXT || e.other == OtherKind.CODE
-        else -> false
-    }
-
     /** Prints [e]; [text] reads a text file (the editor's charset rules), or gives the editor's unsaved text. */
     fun print(context: Context, e: FileEntry, text: () -> String?) {
         val adapter = when {

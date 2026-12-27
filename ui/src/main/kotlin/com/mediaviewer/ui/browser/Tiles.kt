@@ -1,6 +1,6 @@
 package com.mediaviewer.ui.browser
 
-import com.mediaviewer.ui.common.Printing
+import com.mediaviewer.ui.common.canPrint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -84,10 +84,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
+import com.mediaviewer.ui.LocalUiPlatform
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
@@ -106,11 +105,8 @@ import com.mediaviewer.domain.SmartCrop
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
-import com.mediaviewer.ui.common.copyFiles
-import com.mediaviewer.ui.common.copyPath
 import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.formatSize
-import com.mediaviewer.ui.common.startFileDrag
 import kotlinx.coroutines.delay
 import kotlin.math.min
 
@@ -208,7 +204,7 @@ fun TileFrame(
     val focusManager = LocalFocusManager.current
     val isTv = LocalTileConfig.current.isTv
     val desktop = LocalTileConfig.current.desktopClicks
-    val view = LocalView.current
+    val platform = LocalUiPlatform.current
     val density = LocalDensity.current
     var menuAt by remember { mutableStateOf<Offset?>(null) }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -281,7 +277,7 @@ fun TileFrame(
                     focusSelf()
                     if (currentEntry != null) menuAt = p
                 },
-                onDragOut = { currentEntry?.let { startFileDrag(view, browser.targets(it)) } },
+                onDragOut = { currentEntry?.let { platform.startFileDrag(browser.targets(it)) } },
                 onLongPress = {
                     currentEntry?.let { e ->
                         // Recent source folders can't be selected: a long press opens their menu, as a right-click does.
@@ -301,7 +297,7 @@ fun TileFrame(
             }
             .onKeyEvent { ev ->
                 val down = ev.type == KeyEventType.KeyDown
-                val repeat = ev.nativeKeyEvent.repeatCount
+                val repeat = platform.repeatCount(ev)
                 when (ev.key) {
                     Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
                         if (down) {
@@ -407,7 +403,7 @@ fun TileFrame(
 /** Right-click menu with desktop clicks (README §2, "Desktops"); actions apply to the selection if the tile is in it. */
 @Composable
 private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
+    val platform = LocalUiPlatform.current
     val targets = browser.targets(entry)
     val files = targets.count { !it.isFolder }
     val many = targets.size > 1
@@ -430,7 +426,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         if (!many && !browser.selectionMode) {
             if (browser.offersEdit(entry)) Item("Edit") { browser.edit(entry) }
             if (!entry.isFolder && entry.type != MediaType.PARTIAL) Item("Open with…") { browser.openWith(entry) }
-            if (Printing.canPrint(entry)) Item("Print… (Ctrl+P)") { browser.print(entry) }
+            if (canPrint(entry)) Item("Print… (Ctrl+P)") { browser.print(entry) }
         }
         Item(if (entry.path in browser.selection) "Deselect" else "Select") { browser.select(entry) }
         val favs = browser.favouriteCandidates(targets)
@@ -441,9 +437,9 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         // Device folders (todo §9): no share or clipboard, the files aren't on this phone.
         if (!browser.remote) {
             Item(if (many) "Share ${targets.size} items" else "Share", enabled = files > 0) { browser.share(targets) }
-            Item("Copy (Ctrl+C)", enabled = files > 0) { copyFiles(ctx, targets) }
+            Item("Copy (Ctrl+C)", enabled = files > 0) { platform.copyFiles(targets) }
         }
-        if (!many && !browser.remote) Item("Copy path") { copyPath(ctx, entry.path) }
+        if (!many && !browser.remote) Item("Copy path") { platform.copyPath(entry.path) }
         Item("Move to…") { browser.transfer(targets, move = true) }
         Item("Copy to…") { browser.transfer(targets, move = false) }
         Item(if (many) "Delete ${targets.size} items" else "Delete") { browser.delete(targets) }
@@ -565,14 +561,14 @@ fun EntryTile(
     modifier: Modifier = Modifier,
 ) {
     var dropHover by remember(entry.path) { mutableStateOf(false) }
-    val activity = LocalContext.current as? android.app.Activity
+    val platform = LocalUiPlatform.current
     val dropInto by rememberUpdatedState(onDropInto)
-    val drop = remember(entry.path) { FileDrop(activity, onHover = { dropHover = it }) { files, shift, release -> dropInto?.invoke(files, shift, release) ?: release() } }
+    val drop = remember(entry.path) { platform.fileDrop(onHover = { dropHover = it }) { files, shift, release -> dropInto?.invoke(files, shift, release) ?: release() } }
     val dropModifier = if (onDropInto == null) {
         modifier
     } else {
         modifier
-            .dragAndDropTarget(shouldStartDragAndDrop = { FileDrop.accepts(it) }, target = drop)
+            .dragAndDropTarget(shouldStartDragAndDrop = { platform.acceptsDrop(it) }, target = drop)
             .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
     }
     val input = remember(entry.path) { TileInput() }
@@ -696,7 +692,7 @@ private fun BoxScope.StripContent(entry: FileEntry, input: TileInput, gate: Scro
     }
     val idx = (if (cycling) cycleIdx else input.index(n) ?: 0).coerceIn(0, n - 1)
     ThumbImage(strip.frames[idx], strip.srcWidth, strip.srcHeight)
-    if (selected && !firstOnly) LivePreview(entry, strip.srcWidth, strip.srcHeight)
+    if (selected && !firstOnly) with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight) }
     if (!strip.complete && wantFull && strip.gif) {
         CircularProgressIndicator(Modifier.align(Alignment.TopStart).padding(6.dp).size(18.dp), strokeWidth = 2.dp, color = Color.White)
     }

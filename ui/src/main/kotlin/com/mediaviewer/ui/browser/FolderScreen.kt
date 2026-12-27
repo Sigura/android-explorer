@@ -1,13 +1,7 @@
 package com.mediaviewer.ui.browser
 
-import com.mediaviewer.app
 import com.mediaviewer.ui.common.LocalOtherApps
-import com.mediaviewer.ui.common.Printing
-import android.app.Activity
-import android.app.UiModeManager
-import android.content.Context
-import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
+import com.mediaviewer.ui.common.canPrint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -119,7 +113,6 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -145,16 +138,14 @@ import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.playback.NowPlaying
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.Overlay
-import com.mediaviewer.ui.common.CodeFonts
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.common.StepSlider
 import com.mediaviewer.ui.common.stepIn
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import com.mediaviewer.ui.common.TipIconButton
-import com.mediaviewer.ui.common.copyFiles
 import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.topInset
 import com.mediaviewer.ui.common.volumeIcon
-import com.mediaviewer.ui.desktopClicks
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -191,9 +182,6 @@ fun autoTileDp(width: Dp, tv: Boolean): Int {
     return TILE_STEPS.minBy { abs(it - w / columns) }
 }
 
-fun isTelevision(context: Context): Boolean =
-    context.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-
 @OptIn(FlowPreview::class, ExperimentalFoundationApi::class)
 @Composable
 fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
@@ -221,7 +209,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
     val folderSorts by vm.settingsStore.folderSorts.collectAsState()
     val favouriteOrders by vm.settingsStore.favouriteOrders.collectAsState()
-    val ctx = LocalContext.current
+    val platform = LocalUiPlatform.current
     val density = LocalDensity.current
     val grid = rememberLazyGridState()
     val apps = LocalOtherApps.current
@@ -249,7 +237,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     browser.entries = entries
     browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
     val gate = remember { ScrollGate(grid) }
-    val isTv = remember { isTelevision(ctx) }
+    val isTv = platform.isTelevision
     val rootFocus = remember { FocusRequester() }
     var gridHasFocus by remember { mutableStateOf(false) }
     var barVisible by remember { mutableStateOf(true) }
@@ -269,9 +257,9 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     LaunchedEffect(entries) { browser.prune(entries) }
     LaunchedEffect(status) { if (status == FolderListing.Status.DONE) browser.restoreSelection() }
     // Back leaves selection mode first, instead of going up and losing the selection.
-    BackHandler(enabled = browser.selectionMode) { browser.clearSelection() }
+    platform.BackHandler(enabled = browser.selectionMode) { browser.clearSelection() }
     // … and *Place before…* before that.
-    BackHandler(enabled = browser.placing) { browser.placing = false }
+    platform.BackHandler(enabled = browser.placing) { browser.placing = false }
     // A favourite placed from the menu: the grid follows it once the listing has its new order.
     LaunchedEffect(browser.reveal, entries) {
         val p = browser.reveal ?: return@LaunchedEffect
@@ -420,14 +408,14 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.Escape && browser.placing -> { browser.placing = false; true }
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
                     ev.key == Key.O && !ev.isCtrlPressed && browser.openWithTargets().isNotEmpty() -> browser.openWithTargetFiles().let { true }
-                    ev.isCtrlPressed && ev.key == Key.P && browser.openWithTargets().singleOrNull()?.let(Printing::canPrint) == true -> {
+                    ev.isCtrlPressed && ev.key == Key.P && browser.openWithTargets().singleOrNull()?.let(::canPrint) == true -> {
                         val e = browser.openWithTargets().single()
                         browser.clearSelection()
                         browser.print(e)
                         true
                     }
                     ev.isCtrlPressed && ev.key == Key.A -> browser.selectAll().let { true }
-                    ev.isCtrlPressed && ev.key == Key.C && !remote -> copyFiles(ctx, browser.keyTargets()).let { true }
+                    ev.isCtrlPressed && ev.key == Key.C && !remote -> platform.copyFiles(browser.keyTargets()).let { true }
                     ev.isCtrlPressed && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
@@ -457,10 +445,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         SideEffect {
             vm.thumbnails.textPx = textPx
             vm.thumbnails.textPadPx = textPadPx
-            vm.app.thumbnails.monoTypeface = CodeFonts.typeface(ctx, settings.codeFontBundled)
+            platform.setThumbnailFont(settings.codeFontBundled)
         }
         val cfg = TileConfig(
-            sizePx, settings.cropMode, settings.cropThresholdPct, isTv, settings.showNames, desktopClicks(settings.mouseMode),
+            sizePx, settings.cropMode, settings.cropThresholdPct, isTv, settings.showNames, platform.desktopClicks(settings.mouseMode),
             firstFrameOnly = status == FolderListing.Status.LOADING,
             favourites = settings.favouriteFiles,
         )
@@ -471,7 +459,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         // Drop files from other apps into this folder (todo §10.5); MTP folders are read-only.
         var dropHover by remember { mutableStateOf(false) }
         val drop = remember(listing.path, makeIn) {
-            FileDrop(ctx as? Activity, onHover = { dropHover = it }) { files, shift, release -> vm.importDropped(files, makeIn ?: listing.path, shift, release) }
+            platform.fileDrop(onHover = { dropHover = it }) { files, shift, release -> vm.importDropped(files, makeIn ?: listing.path, shift, release) }
         }
         CompositionLocalProvider(LocalTileConfig provides cfg) {
             LazyVerticalGrid(
@@ -486,7 +474,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     .onFocusChanged { gridHasFocus = it.hasFocus }
                     .nestedScroll(hideOnScroll)
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
-                    .dragAndDropTarget(shouldStartDragAndDrop = { !remote && makeIn != null && FileDrop.accepts(it) }, target = drop)
+                    .dragAndDropTarget(shouldStartDragAndDrop = { !remote && makeIn != null && platform.acceptsDrop(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
                 item(key = BACK_KEY, contentType = "back") {
@@ -973,7 +961,7 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (placeable) DropdownMenuItem(text = { Text("Select all (Ctrl+A)") }, onClick = { menu = false; browser.selectAll() })
                     DropdownMenuItem(text = { Text("Invert selection") }, onClick = { menu = false; browser.invert() })
-                    browser.openWithTargets().singleOrNull()?.takeIf(Printing::canPrint)?.let { e ->
+                    browser.openWithTargets().singleOrNull()?.takeIf(::canPrint)?.let { e ->
                         DropdownMenuItem(text = { Text("Print…") }, onClick = { menu = false; browser.clearSelection(); browser.print(e) })
                     }
                     // The selected favourites' place among the others (README §2, "Favourite files"), without dragging.
