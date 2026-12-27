@@ -8,6 +8,14 @@ A fast Android app for browsing local media folders and watching them as a slide
 
 One APK runs on phones, tablets, foldables, Chromebooks, Samsung DeX and Android TV (Android 8.0+, API 26).
 
+<p align="center">
+  <img src="docs/screenshots/folder.png" width="300" alt="A folder of photos: folder tiles with a collage of what is inside, photo thumbnails edge to edge">
+  &nbsp;
+  <img src="docs/screenshots/editor.png" width="300" alt="The text editor colouring one of the app's Kotlin files">
+</p>
+
+The screenshots come from `ScreenshotTest` (`./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest*'`), which renders the app with Robolectric and Roborazzi.
+
 The original task description is kept in [docs/SPEC.md](docs/SPEC.md).
 
 ## Contents

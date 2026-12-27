@@ -47,6 +47,8 @@ android {
     testOptions {
         // android.util.Log, SystemClock and FileObserver are no-ops in JVM tests.
         unitTests.isReturnDefaultValues = true
+        // Robolectric screenshot tests (ScreenshotTest) need the app's resources and manifest.
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.testLogging { showStandardStreams = true }
             it.maxHeapSize = "6g"
@@ -101,4 +103,9 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

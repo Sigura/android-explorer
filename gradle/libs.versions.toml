@@ -19,6 +19,10 @@ junit = "4.13.2"
 json = "20240303"
 # SVG tiles (todo §10.10).
 androidsvg = "1.4"
+# JVM screenshot tests of the app's screens for the README.
+robolectric = "4.15.1"
+roborazzi = "1.50.0"
+compose-ui-test = "1.8.0"
 
 [libraries]
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
@@ -53,6 +57,11 @@ androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg
 
 junit = { module = "junit:junit", version.ref = "junit" }
 json = { module = "org.json:json", version.ref = "json" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose-ui-test" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose-ui-test" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
