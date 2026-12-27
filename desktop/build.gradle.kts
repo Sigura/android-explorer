@@ -18,6 +18,9 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.androidx.datastore.preferences.core)
+    // Android has org.json built in; SettingsStore keeps lists in it.
+    implementation(libs.json)
 }
 
 compose.desktop {

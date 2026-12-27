@@ -1,6 +1,5 @@
 package com.mediaviewer.data.settings
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -9,7 +8,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.mediaviewer.data.settings.SettingsStorage.Companion.MAX_RECENT
 import com.mediaviewer.data.settings.SettingsStorage.Companion.MAX_RECENT_FILES
 import com.mediaviewer.domain.FolderSort
@@ -29,10 +27,8 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
-
-class SettingsStore(context: Context, private val scope: CoroutineScope) : SettingsStorage {
-    private val store = context.applicationContext.dataStore
+/** Settings in a preferences DataStore: the app's `settings` store on Android, a file under `~/.config` on Linux. */
+class SettingsStore(private val store: DataStore<Preferences>, private val scope: CoroutineScope) : SettingsStorage {
     private val mutex = Mutex()
 
     private val _settings = MutableStateFlow(AppSettings())
