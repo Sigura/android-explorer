@@ -255,6 +255,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     // New text file or folder (todo §6.1).
     var newItem by remember { mutableStateOf<NewItem?>(null) }
     var renaming by remember { mutableStateOf<FileEntry?>(null) }
+    var locating by remember { mutableStateOf(false) }
     // Shift + Delete: for good, after asking (as in Dolphin).
     var deleting by remember { mutableStateOf<List<FileEntry>?>(null) }
     deleting?.let { list ->
@@ -457,6 +458,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         browser.keyTargets().singleOrNull()?.let { renaming = it }
                         true
                     }
+                    (ctrl && ev.key == Key.L || ev.key == Key.F6 || alt && ev.key == Key.D) && !remote && !inRecent -> { locating = true; true }
                     ev.key == Key.F5 -> vm.reload().let { true }
                     ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
                     ev.key == Key.F11 -> vm.settingsStore.update { it.copy(infoPanel = !it.infoPanel) }.let { true }
@@ -612,6 +614,25 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ),
                 )
             }
+        }
+
+        if (locating) {
+            fun close() {
+                locating = false
+                try {
+                    rootFocus.requestFocus()
+                } catch (e: IllegalStateException) {
+                }
+            }
+            LocationBar(
+                listing.path,
+                onOpen = { path, focus ->
+                    locating = false
+                    vm.openFolder(path, focus = focus)
+                },
+                onClose = ::close,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop),
+            )
         }
 
         if (status == FolderListing.Status.STOPPED) {
