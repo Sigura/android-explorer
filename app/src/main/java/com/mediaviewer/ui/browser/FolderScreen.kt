@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.app
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.Printing
 import android.app.Activity
@@ -456,7 +457,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         SideEffect {
             vm.thumbnails.textPx = textPx
             vm.thumbnails.textPadPx = textPadPx
-            vm.thumbnails.monoTypeface = CodeFonts.typeface(ctx, settings.codeFontBundled)
+            vm.app.thumbnails.monoTypeface = CodeFonts.typeface(ctx, settings.codeFontBundled)
         }
         val cfg = TileConfig(
             sizePx, settings.cropMode, settings.cropThresholdPct, isTv, settings.showNames, desktopClicks(settings.mouseMode),
@@ -470,7 +471,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         // Drop files from other apps into this folder (todo §10.5); MTP folders are read-only.
         var dropHover by remember { mutableStateOf(false) }
         val drop = remember(listing.path, makeIn) {
-            FileDrop(ctx as? Activity, onHover = { dropHover = it }) { uris, shift, release -> vm.importDropped(uris, makeIn ?: listing.path, shift, release) }
+            FileDrop(ctx as? Activity, onHover = { dropHover = it }) { files, shift, release -> vm.importDropped(files, makeIn ?: listing.path, shift, release) }
         }
         CompositionLocalProvider(LocalTileConfig provides cfg) {
             LazyVerticalGrid(
@@ -497,7 +498,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         listen = if (e.type == MediaType.FOLDER) listenStatus(e.path, nowPlaying, books) else null,
                         // Files dragged from other apps onto a folder tile go into that folder (todo §10.10).
                         onDropInto = (if (inRecent) browser.realFolderOf(e) else e.path)?.takeIf { e.type == MediaType.FOLDER && !remote }?.let { dir ->
-                            { uris, shift, release -> vm.importDropped(uris, dir, shift, release) }
+                            { files, shift, release -> vm.importDropped(files, dir, shift, release) }
                         },
                         onPlay = if (e.type == MediaType.FOLDER && !remote && !inRecent) { show ->
                             // The book playing: ▶ pauses and plays it (a long press shows the player); any other starts or continues.

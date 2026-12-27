@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.playback
 
+import com.mediaviewer.app
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -179,7 +180,7 @@ private enum class Pane { FILES, CHAPTERS, LYRICS }
  */
 @Composable
 fun PlayerScreen(vm: AppViewModel) {
-    val player = vm.bookPlayer
+    val player = vm.app.bookPlayer
     val nowOrNull by player.state.collectAsState()
     val now = nowOrNull
     // Stopped (✕, the end of the book, the service gone): nothing left to show.

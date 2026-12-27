@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.pdf
 
+import com.mediaviewer.app
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -274,7 +275,7 @@ private class PdfView {
 @Composable
 fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     val state = remember {
-        vm.pdfState?.takeIf { it.screen.entry.path == screen.entry.path } ?: PdfState(vm, screen).also { vm.pdfState = it }
+        (vm.pdfState as? PdfState)?.takeIf { it.screen.entry.path == screen.entry.path } ?: PdfState(vm, screen).also { vm.pdfState = it }
     }
     val context = LocalContext.current
     val apps = LocalOtherApps.current
@@ -315,7 +316,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
-    val session = remember(started, starts, state.attempt) { if (started) PdfSession(vm.pdfRendering, state.file, state.password) else null }
+    val session = remember(started, starts, state.attempt) { if (started) PdfSession(vm.app.pdfRendering, state.file, state.password) else null }
     SideEffect { current[0] = session }
     var sizes by remember(session) { mutableStateOf<List<PageSize>?>(null) }
     DisposableEffect(session) { onDispose { session?.close() } }
@@ -495,7 +496,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     val err = state.error
                     val sz = sizes
                     when {
-                        err != null -> Message(err, state, vm.pdfRendering.extendedSupported, onOpenWith = ::openWith)
+                        err != null -> Message(err, state, vm.app.pdfRendering.extendedSupported, onOpenWith = ::openWith)
                         session != null && sz != null -> Pages(
                             state, session, sz, view, viewFocus, context, night,
                             onCopy = { copySelection(); state.selection = null },
