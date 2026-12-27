@@ -72,7 +72,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -194,7 +195,7 @@ fun MiniPlayer(
 
 @Composable
 private fun CompactPlayer(now: NowPlaying, player: BookPlayback<*>, onCompact: (Boolean) -> Unit, onOpenPlayer: () -> Unit) {
-    val narrow = LocalConfiguration.current.screenWidthDp < 480
+    val narrow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } < 480.dp
     LinearProgressIndicator(
         progress = { trackFraction(now) },
         modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -220,7 +221,7 @@ private fun CompactPlayer(now: NowPlaying, player: BookPlayback<*>, onCompact: (
 
 @Composable
 private fun FullPlayer(now: NowPlaying, player: BookPlayback<*>, onCompact: (Boolean) -> Unit, onOpenPlayer: () -> Unit) {
-    val narrow = LocalConfiguration.current.screenWidthDp < 480
+    val narrow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } < 480.dp
     val times by player.times.collectAsState()
     // Music mode has no book bar (todo §3.1); the space stays, so the grid's padding still fits.
     if (now.music) Spacer(Modifier.height(BOOK_BAR)) else BookBar(now, times, onPick = { player.playFile(it) }, Modifier.fillMaxWidth().height(BOOK_BAR))

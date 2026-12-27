@@ -13,18 +13,13 @@ import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.VolumeSource
-import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.mtp.MtpConnection
 import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.mtp.MtpMirror
 import com.mediaviewer.data.settings.SettingsStore
-import com.mediaviewer.data.tags.TrackExtras
-import com.mediaviewer.domain.BookTimes
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.platform.Log
-import com.mediaviewer.playback.BookPlayback
-import com.mediaviewer.playback.NowPlaying
 import com.mediaviewer.ui.AppServices
 import com.mediaviewer.ui.DroppedFiles
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +33,10 @@ import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import org.json.JSONObject
 import java.io.File
+import kotlinx.coroutines.withContext
+import java.nio.charset.Charset
+import com.mediaviewer.data.thumbs.TextDecode
+import com.mediaviewer.data.tags.TrackExtrasReader
 import java.io.IOException
 import java.nio.file.ClosedWatchServiceException
 import java.nio.file.FileSystems
@@ -59,7 +58,7 @@ object DesktopPaths {
     val state: File get() = xdg("XDG_STATE_HOME", ".local/state")
 }
 
-/** [AppServices] on Linux. Audiobook playback and MTP devices come with milestones 4 and 5. */
+/** [AppServices] on Linux. MTP devices come with milestone 5. */
 class DesktopServices : AppServices {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -75,7 +74,7 @@ class DesktopServices : AppServices {
     override val mtp: MtpDeviceAccess = NoDevices(File(DesktopPaths.cache, "mtp"))
     override val recentFiles: RecentFilesSource = NoRecentFiles
     override val history: HistoryStorage = SqliteHistoryStore(File(DesktopPaths.data, "history.db"))
-    override val bookPlayer: BookPlayback<Nothing> = NoBookPlayer
+    override val bookPlayer = GstBookPlayer(history, settings, thumbnails, ::legacyCharset)
     private val systemTrash by lazy {
         FreedesktopTrash(DesktopPaths.data.parentFile, drives = { LinuxVolumes.list().filter { it.mounted }.map { it.path } })
     }
@@ -90,8 +89,15 @@ class DesktopServices : AppServices {
 
     override fun backgroundPlaybackSettings(): (() -> Unit)? = null
 
-    // Pictures inside audio files come with the audio library of milestone 4.
-    override suspend fun trackCover(path: String, px: Int): ImageBitmap? = null
+    override suspend fun trackCover(path: String, px: Int): ImageBitmap? = withContext(Dispatchers.IO) { trackPictures.cover(path, px) }
+
+    private val trackPictures = TrackExtrasReader(DesktopTrackPictures)
+
+    fun legacyCharset(): Charset = try {
+        Charset.forName(settings.settings.value.textCharset.ifEmpty { TextDecode.defaultLegacyCharset() })
+    } catch (e: IllegalArgumentException) {
+        Charsets.ISO_8859_1
+    }
 
     override fun clipboardFiles(): DroppedFiles? {
         val clip = Toolkit.getDefaultToolkit().systemClipboard
@@ -381,37 +387,3 @@ private object NoRecentFiles : RecentFilesSource {
     override fun titleOf(path: String): String = File(path).name
 }
 
-/** Audiobook playback comes with milestone 4; until then Play finds nothing to play. */
-private object NoBookPlayer : BookPlayback<Nothing> {
-    override val state: StateFlow<NowPlaying?> = MutableStateFlow(null)
-    override val times: StateFlow<BookTimes?> = MutableStateFlow(null)
-    override val extras: StateFlow<TrackExtras<Nothing>?> = MutableStateFlow(null)
-
-    override fun connectIfRunning() = Unit
-    override suspend fun play(folder: String): String? = null
-    override suspend fun playFrom(path: String): Boolean = false
-    override suspend fun isFinished(folder: String): Boolean = false
-    override fun togglePlay() = Unit
-    override fun skipBack() = Unit
-    override fun skipForward() = Unit
-    override fun setCc(on: Boolean) = Unit
-    override fun cycleRepeat() = Unit
-    override fun previous() = Unit
-    override fun next() = Unit
-    override fun positionMs(): Long? = null
-    override fun seekTo(positionMs: Long) = Unit
-    override fun playFile(index: Int, positionMs: Long) = Unit
-    override fun setSpeed(speed: Float) = Unit
-    override fun setShuffle(on: Boolean) = Unit
-    override fun sleepIn(minutes: Int) = Unit
-    override fun sleepAtEndOfFile() = Unit
-    override fun sleepAtEndOfChapter() = Unit
-    override fun extendSleep() = Unit
-    override fun cancelSleep() = Unit
-    override suspend fun fileHistory(folder: String): Map<String, FileHistory> = emptyMap()
-    override suspend fun setFileFinished(path: String, finished: Boolean) = Unit
-    override fun startOver() = Unit
-    override fun markFinished() = Unit
-    override fun stop() = Unit
-    override fun refresh() = Unit
-}

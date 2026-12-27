@@ -4,8 +4,10 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.res.Configuration
+import android.os.Build
 import android.view.View
 import androidx.compose.foundation.layout.BoxScope
+import com.mediaviewer.data.tags.FileInfo
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,6 +76,10 @@ class AndroidUiPlatform(private val activity: Activity, private val view: View, 
     override fun openTerminal(dir: String): Boolean = false
 
     override fun announce(text: String) = view.announceForAccessibility(text)
+
+    override val canBlur = Build.VERSION.SDK_INT >= 31
+
+    override suspend fun fileInfo(path: String) = FileInfo.read(path)
 
     override val resizeCursor = PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)
 

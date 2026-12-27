@@ -94,7 +94,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
 
     /** Listening history (todo §3.4): user data, unlike [meta]. */
     override val history: HistoryStorage by lazy { HistoryStore(this) }
-    override val bookPlayer: BookPlayback<Bitmap> by lazy { BookPlayer(this) }
+    override val bookPlayer: BookPlayback<ImageBitmap> by lazy { BookPlayer(this) }
 
     /** Charset for playlists and text without a declared encoding (setting, else by device language). */
     fun legacyCharset(): java.nio.charset.Charset = try {

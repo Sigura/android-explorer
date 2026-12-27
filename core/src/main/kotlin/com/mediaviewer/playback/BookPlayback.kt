@@ -5,6 +5,13 @@ import com.mediaviewer.data.tags.TrackExtras
 import com.mediaviewer.domain.BookTimes
 import kotlinx.coroutines.flow.StateFlow
 
+/** Music mode's repeat values, the same numbers as Media3's `Player.REPEAT_MODE_*`. */
+object Repeat {
+    const val OFF = 0
+    const val ONE = 1
+    const val ALL = 2
+}
+
 /** What the sleep timer waits for (todo §4.2). */
 enum class SleepMode { OFF, TIME, END_OF_FILE, END_OF_CHAPTER }
 
@@ -33,7 +40,7 @@ data class NowPlaying(
     val music: Boolean = false,
     /** The skip buttons' length (settings, by mode; todo §4.6). */
     val skipMs: Long = 30_000,
-    /** Music mode's repeat: `Player.REPEAT_MODE_OFF` (0) / `ONE` (1) / `ALL` (2). */
+    /** Music mode's repeat: [Repeat.OFF] / [Repeat.ONE] / [Repeat.ALL], Media3's values. */
     val repeat: Int = 0,
     /** The player screen shows lyrics / subtitle lines (todo §4.6); per folder. */
     val cc: Boolean = true,
@@ -43,7 +50,7 @@ data class NowPlaying(
  * The book and music player as the folder Play button, the mini player and the player screen use it
  * (todo §3.3). [C] is the platform's cover image.
  */
-interface BookPlayback<C> {
+interface BookPlayback<out C> {
     val state: StateFlow<NowPlaying?>
 
     /** Durations of the queue's files, for the book's total and the segmented bar. */

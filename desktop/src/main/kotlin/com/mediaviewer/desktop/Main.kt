@@ -58,6 +58,12 @@ import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.slideshow.LocalSlideshowPlatform
 import com.mediaviewer.ui.slideshow.SlideshowScreen
 import com.mediaviewer.ui.Overlay
+import androidx.compose.material3.AlertDialog
+import com.mediaviewer.ui.playback.FULL_PLAYER_HEIGHT
+import com.mediaviewer.ui.playback.MINI_PLAYER_HEIGHT
+import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
+import com.mediaviewer.ui.playback.PlayerScreen
+import com.mediaviewer.ui.playback.MiniPlayer
 import com.mediaviewer.ui.SavedValues
 import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.ShowMessages
@@ -131,7 +137,11 @@ fun main(args: Array<String>) {
                 AppWindowContent(w) {
                     w.close()
                     windows -= w
-                    if (windows.isEmpty()) exitApplication()
+                    if (windows.isEmpty()) {
+                        // Where the book is goes to history.db before the process ends.
+                        services.bookPlayer.close()
+                        exitApplication()
+                    }
                 }
             }
         }
@@ -199,23 +209,48 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                 back
             },
     ) {
-        WithHomePanel(vm, screen) {
-            when (val s = screen) {
-                Screen.Loading, Screen.Permission -> Unit
-                Screen.Root -> RootScreen(vm)
-                is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
-                is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
-                is Screen.Slideshow -> listing?.let { l -> key(s.folder, s.start) { SlideshowScreen(vm, l, s.start, s.resume) } }
-                else -> NotYet(s, vm)
+        // The mini player sits over the root and folder screens, never over the slideshow.
+        val nowPlaying by vm.bookPlayer.state.collectAsState()
+        val showMini = nowPlaying != null && (screen == Screen.Root || screen is Screen.Folder)
+        val playerCompact = vm.settings.collectAsState().value.playerCompact
+        val playerHeight = if (playerCompact) MINI_PLAYER_HEIGHT else FULL_PLAYER_HEIGHT
+        CompositionLocalProvider(LocalMiniPlayerHeight provides if (showMini) playerHeight else 0.dp) {
+            WithHomePanel(vm, screen) {
+                when (val s = screen) {
+                    Screen.Loading, Screen.Permission -> Unit
+                    Screen.Root -> RootScreen(vm)
+                    is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
+                    is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
+                    is Screen.Slideshow -> listing?.let { l -> key(s.folder, s.start) { SlideshowScreen(vm, l, s.start, s.resume) } }
+                    else -> NotYet(s, vm)
+                }
             }
+        }
+        val np = nowPlaying
+        if (showMini && np != null && overlay == null) {
+            MiniPlayer(
+                np, vm.bookPlayer, playerCompact,
+                onCompact = { c -> vm.settingsStore.update { it.copy(playerCompact = c) } },
+                onOpenPlayer = { vm.showOverlay(Overlay.PLAYER) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
         when (overlay) {
             Overlay.SETTINGS -> SettingsScreen(vm)
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
             Overlay.TRASH -> TrashScreen(vm)
-            Overlay.PLAYER -> NotYet(null, vm)
+            Overlay.PLAYER -> PlayerScreen(vm)
             null -> Unit
+        }
+        vm.startOver.collectAsState().value?.let { so ->
+            AlertDialog(
+                onDismissRequest = { vm.answerStartOver(false) },
+                title = { Text("Start over?") },
+                text = { Text("You heard ${File(so.folder).name} to the end.") },
+                confirmButton = { TextButton(onClick = { vm.answerStartOver(true) }) { Text("Start over") } },
+                dismissButton = { TextButton(onClick = { vm.answerStartOver(false) }) { Text("Cancel") } },
+            )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
@@ -254,7 +289,7 @@ private fun keepDraft(vm: AppViewModel) {
     }
 }
 
-/** The PDF viewer and the player come to Linux in milestones 4 and 5. */
+/** The PDF viewer comes to Linux in milestone 5. */
 @Composable
 private fun NotYet(screen: Screen?, vm: AppViewModel) {
     val what = when (screen) {

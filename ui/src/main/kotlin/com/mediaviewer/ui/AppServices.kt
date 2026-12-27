@@ -25,7 +25,7 @@ interface AppServices {
     val mtp: MtpDeviceAccess
     val recentFiles: RecentFilesSource
     val history: HistoryStorage
-    val bookPlayer: BookPlayback<*>
+    val bookPlayer: BookPlayback<ImageBitmap>
 
     /** Purges leftovers from disk on creation: first touch it off the main thread. */
     val trash: TrashBin

@@ -1,7 +1,8 @@
 package com.mediaviewer.playback
 
 import android.content.ComponentName
-import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -49,7 +50,7 @@ import kotlin.random.Random
  * button, the mini player and the player screen. Controller calls run on the main thread (they are
  * cheap: the player lives in this process); building the queue, reading history and tags run on IO.
  */
-class BookPlayer(private val app: MediaViewerApp) : BookPlayback<Bitmap> {
+class BookPlayer(private val app: MediaViewerApp) : BookPlayback<ImageBitmap> {
     private val _state = MutableStateFlow<NowPlaying?>(null)
     override val state: StateFlow<NowPlaying?> = _state.asStateFlow()
 
@@ -58,14 +59,14 @@ class BookPlayer(private val app: MediaViewerApp) : BookPlayback<Bitmap> {
     override val times: StateFlow<BookTimes?> = _times.asStateFlow()
     private var timesJob: Job? = null
 
-    private val _extras = MutableStateFlow<TrackExtras<Bitmap>?>(null)
+    private val _extras = MutableStateFlow<TrackExtras<ImageBitmap>?>(null)
     /** Chapters, lyrics, title tag and cover of the file playing (todo §4.1, §4.4, §4.5); null while read. */
-    override val extras: StateFlow<TrackExtras<Bitmap>?> = _extras.asStateFlow()
+    override val extras: StateFlow<TrackExtras<ImageBitmap>?> = _extras.asStateFlow()
     private var extrasJob: Job? = null
     private var extrasFor: String? = null
     /** The last few files' extras, so ⏮ / ⏭ back and forth doesn't read tags again. */
-    private val extrasCache = object : LinkedHashMap<String, TrackExtras<Bitmap>>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TrackExtras<Bitmap>>?) = size > 4
+    private val extrasCache = object : LinkedHashMap<String, TrackExtras<ImageBitmap>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TrackExtras<ImageBitmap>>?) = size > 4
     }
 
     /** Music mode of the folder playing (todo §3.1). */
@@ -475,7 +476,9 @@ class BookPlayer(private val app: MediaViewerApp) : BookPlayback<Bitmap> {
         }
         _extras.value = null
         extrasJob = app.appScope.launch {
-            val e = withContext(Dispatchers.IO) { TrackExtrasLoader.load(path, durationMs, app.legacyCharset()) }
+            val e = withContext(Dispatchers.IO) {
+                TrackExtrasLoader.load(path, durationMs, app.legacyCharset()).let { TrackExtras(it.path, it.chapters, it.lyrics, it.tagTitle, it.cover?.asImageBitmap()) }
+            }
             extrasCache[path] = e
             if (extrasFor == path) _extras.value = e
         }

@@ -199,6 +199,8 @@ Keys: `Space` / `K` play / pause, `J` / `L` skip back / forward, `Shift` + `←`
 
 **Moved books.** A book whose folder was renamed or moved keeps its history: when a folder without history is played, its files are compared (name and size) with the books whose folder is gone, and one clear match takes that history over. Books on an unplugged SD card are not taken.
 
+**On Linux** books play through GStreamer, with the same player, rules and history as on Android. Pictures inside audio files aren't read yet, so the cover comes from an image beside the file or in the folder, or from a video's frame, and *File info* shows only the name, folder, size and date. There are no media keys, notification or GNOME media widget yet (that needs MPRIS, later). Closing the last window saves where the book is.
+
 Order: the folder's `.m3u` / `.m3u8` playlist if there is one (the one named like the folder, otherwise the first), then files it doesn't list; without a playlist, natural file-name order (`2` before `10`), whatever the folder view's sort.
 
 **Folder tiles** of books show where they stand: a pill over the collage with 🎧 (started), an equalizer (playing now) or ✓ (finished), and the longest label that fits the tile — `12/30` on a small tile, `12/30 · 4:05` on a medium one, `File 12 of 30 · 4:05 / 25:10` on a wide one (`Finished · 30 files` when done) — and a progress line along the bottom of the collage. Books last played before this version show only the position until they are played again.

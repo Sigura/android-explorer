@@ -20,6 +20,7 @@ import com.mediaviewer.data.thumbs.ThumbnailSource.Companion.DECODE_MS
 import com.mediaviewer.data.thumbs.WebpAnim
 import com.mediaviewer.data.thumbs.WebpFrame
 import com.mediaviewer.domain.model.FileEntry
+import com.mediaviewer.domain.model.OtherKind
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
@@ -203,8 +204,11 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
     override suspend fun videoMeta(entry: FileEntry): MediaMeta {
         if (!GstRuntime.available) return MediaMeta(0, 0, 0, 0)
         meta.get(entry.path, entry.size, entry.mtime)?.let { return it }
-        return watchdog(SCAN_MS) { GstFrames(File(entry.path), 64, 64).use { it.meta } }
-            .also { meta.put(entry.path, entry.size, entry.mtime, it) }
+        return watchdog(SCAN_MS) {
+            // An audio file has no frame to wait for: only its length, which the book bar needs.
+            if (entry.other == OtherKind.AUDIO) MediaMeta(0, 0, 0, GstAudio.durationOf(File(entry.path)))
+            else GstFrames(File(entry.path), 64, 64).use { it.meta }
+        }.also { meta.put(entry.path, entry.size, entry.mtime, it) }
     }
 
     /** Without GStreamer the tile keeps its icon. Frames are key frames, so nearby fractions can repeat: those are skipped. */
