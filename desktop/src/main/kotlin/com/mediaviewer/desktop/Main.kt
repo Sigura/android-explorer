@@ -68,6 +68,7 @@ import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
 import com.mediaviewer.ui.root.RootScreen
+import com.mediaviewer.ui.root.TrashScreen
 import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.theme.MediaViewerTheme
 import kotlinx.coroutines.flow.first
@@ -206,6 +207,7 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
             Overlay.SETTINGS -> SettingsScreen(vm)
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
+            Overlay.TRASH -> TrashScreen(vm)
             Overlay.PLAYER -> NotYet(null, vm)
             null -> Unit
         }

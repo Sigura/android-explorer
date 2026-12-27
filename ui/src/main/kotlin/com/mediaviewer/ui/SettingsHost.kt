@@ -8,7 +8,7 @@ import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.data.thumbs.ThumbnailSource
 import kotlinx.coroutines.flow.StateFlow
 
-enum class Overlay { SETTINGS, ERROR_LOG, PLAYER, SEARCH }
+enum class Overlay { SETTINGS, ERROR_LOG, PLAYER, SEARCH, TRASH }
 
 /** What the settings and error log screens use of the app; `AppViewModel` on Android. */
 interface SettingsHost {

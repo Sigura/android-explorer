@@ -6,6 +6,7 @@ import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.TrashBin
+import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.VolumeSource
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.mtp.MtpDeviceAccess
@@ -28,6 +29,9 @@ interface AppServices {
 
     /** Purges leftovers from disk on creation: first touch it off the main thread. */
     val trash: TrashBin
+
+    /** The system trash as a place on the home view, or null where there is none to open (Android). */
+    val trashPlace: TrashPlace? get() = null
     val volumes: VolumeSource
     val folderWatcher: FolderWatcher
 

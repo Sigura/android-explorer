@@ -12,6 +12,8 @@ Which group and source a file belongs to comes from a table under *Settings → 
 
 Folders on a camera or phone that has a serial number are remembered like any other: they appear in *Recent* and can be starred, and show the device's name. While it is unplugged they are dimmed, and a tap says to plug it in. Plugged in again while the app is open, the device asks for access by itself (Android asks once per plug), and its folders open as before.
 
+On Linux, **Trash** under *Storage* lists what is in the system trash, whichever app deleted it (this app, Files, Dolphin), on the home drive and on mounted drives, newest first. Each item can be put back where it was (its folder is made again if it is gone; an item whose name is taken stays in the trash and says so) or deleted for good, and *Empty trash* deletes all of them; deleting asks first.
+
 On launch the app opens the first recent folder that is still available, at its saved scroll position. If the app was stopped during a slideshow, it goes straight back into it, with a 3 s *"Resumed slideshow — tap to go to folder"* message. This is configurable (§2.5).
 
 ## Folder view

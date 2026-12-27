@@ -17,6 +17,21 @@ interface TrashBin {
     fun purge(t: Trash.Ticket)
 }
 
+/** A file in the system trash, as the Trash place lists it. [deletedAt] is in ms, 0 when not known. */
+data class TrashedFile(val name: String, val original: String, val deletedAt: Long, val trashed: String, val size: Long, val isDirectory: Boolean)
+
+/** The system trash as a place to open: what is in it, put back, delete for good. Linux only. */
+interface TrashPlace {
+    /** Every trashed file of this user, on every mounted drive, newest first. Blocks on disk. */
+    fun list(): List<TrashedFile>
+
+    /** Moves [f] back where it was; null when done, else why not. */
+    fun restore(f: TrashedFile): String?
+
+    /** Deletes [f] for good; false (and logs) when not everything could be deleted. */
+    fun delete(f: TrashedFile): Boolean
+}
+
 /**
  * Delete with undo (README §6, item 3). A deleted file is renamed into a hidden
  * `.mediaviewer-trash/` folder next to it, which is on the same volume, so the move is instant

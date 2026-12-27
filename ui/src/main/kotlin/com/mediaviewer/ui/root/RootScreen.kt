@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material3.TextButton
@@ -258,6 +259,11 @@ fun RootScreen(vm: AppViewModel) {
                         }) else null,
                     ) { SpaceBar(v) }
                 }
+            }
+        }
+        if (vm.services.trashPlace != null && arranging == null) {
+            item(key = "trash") {
+                RootRow(Icons.Rounded.Delete, "Trash", "Deleted here, in Files or in Dolphin", onClick = { vm.showOverlay(Overlay.TRASH) })
             }
         }
     }

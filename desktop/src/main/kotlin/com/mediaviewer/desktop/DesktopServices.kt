@@ -10,6 +10,7 @@ import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.TrashBin
+import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.VolumeSource
 import com.mediaviewer.data.history.FileHistory
@@ -75,7 +76,11 @@ class DesktopServices : AppServices {
     override val recentFiles: RecentFilesSource = NoRecentFiles
     override val history: HistoryStorage = SqliteHistoryStore(File(DesktopPaths.data, "history.db"))
     override val bookPlayer: BookPlayback<Nothing> = NoBookPlayer
-    override val trash: TrashBin by lazy { FreedesktopTrash(DesktopPaths.data.parentFile) }
+    private val systemTrash by lazy {
+        FreedesktopTrash(DesktopPaths.data.parentFile, drives = { LinuxVolumes.list().filter { it.mounted }.map { it.path } })
+    }
+    override val trash: TrashBin get() = systemTrash
+    override val trashPlace: TrashPlace get() = systemTrash
     override val volumes: VolumeSource = LinuxVolumes
     override val folderWatcher: FolderWatcher = NioFolderWatcher
 

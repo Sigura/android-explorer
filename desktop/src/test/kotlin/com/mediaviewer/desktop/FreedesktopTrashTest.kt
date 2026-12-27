@@ -21,7 +21,32 @@ class FreedesktopTrashTest {
         val usb = File(tmp.root, "usb").apply { mkdirs() }
         return FreedesktopTrash(File(home, ".local/share"), uid = "1000", topOf = { p ->
             if (p.startsWith(usb.toPath())) usb.toPath() else home.toPath()
-        }, now = { time })
+        }, now = { time }, drives = { listOf(usb.path) })
+    }
+
+    @Test
+    fun placeListsBothDrivesAndRestoresOrDeletes() {
+        val t = trash()
+        val photo = File(tmp.root, "home/Pictures/\u043a\u043e\u0442 \ud83d\udc08.jpg").apply { parentFile.mkdirs(); writeText("xy") }
+        val clip = File(tmp.root, "usb/Clips/a.mp4").apply { parentFile.mkdirs(); writeText("x") }
+        t.moveToTrash(photo.path)!!
+        t.moveToTrash(clip.path)!!
+        photo.parentFile.deleteRecursively()
+
+        val items = t.list().sortedBy { it.name }
+        assertEquals(listOf("a.mp4", photo.name), items.map { it.name })
+        assertEquals(listOf(clip.path, photo.path), items.map { it.original })
+        assertEquals(2L, items[1].size)
+        assertTrue(items.all { it.deletedAt > 0 })
+
+        // The folder it came from is gone: restoring makes it again.
+        assertEquals(null, t.restore(items[1]))
+        assertEquals("xy", photo.readText())
+        clip.writeText("new")
+        assertTrue(t.restore(items[0])!!.contains("already has"))
+        assertTrue(t.delete(items[0]))
+        assertTrue(t.list().isEmpty())
+        assertEquals("new", clip.readText())
     }
 
     @Test
