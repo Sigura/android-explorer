@@ -13,6 +13,10 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -42,6 +46,8 @@ import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.platform.Log
 import com.mediaviewer.platform.LogSink
 import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.CrashActions
+import com.mediaviewer.ui.CrashScreen
 import com.mediaviewer.ui.LocalCodeFont
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.Overlay
@@ -60,6 +66,8 @@ import com.mediaviewer.ui.root.RootScreen
 import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.theme.MediaViewerTheme
 import kotlinx.coroutines.flow.first
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.io.IOException
 
@@ -88,6 +96,8 @@ private class MemoryValues : SavedValues {
 
 fun main(args: Array<String>) {
     Log.sink = StderrLog
+    DesktopCrash.install()
+    DesktopCrash.takePending()?.let(::crashWindow)
     val services = DesktopServices()
     val vm = AppViewModel(services, MemoryValues())
     val start = args.firstOrNull()?.let { File(it).absoluteFile }
@@ -170,6 +180,26 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
             null -> Unit
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** The last crash's report, before anything that could crash again is started; returns when the app should start. */
+private fun crashWindow(report: String) = application(exitProcessOnExit = false) {
+    Window(onCloseRequest = { DesktopCrash.quit() }, title = "Media Viewer stopped", state = rememberWindowState(width = 900.dp, height = 640.dp)) {
+        MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            Surface(Modifier.fillMaxSize()) {
+                CrashScreen(
+                    report,
+                    CrashActions(
+                        reset = DesktopCrash::resetSettings,
+                        clearCache = DesktopCrash::clearCache,
+                        restart = ::exitApplication,
+                        copy = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(report), null) },
+                        close = { DesktopCrash.quit() },
+                    ),
+                )
+            }
+        }
     }
 }
 
