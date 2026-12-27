@@ -22,6 +22,8 @@ dependencies {
     implementation(libs.jetbrains.lifecycle.viewmodel)
     // Android has org.json built in; SettingsStore keeps lists in it.
     implementation(libs.json)
+
+    testImplementation(libs.junit)
 }
 
 compose.desktop {
