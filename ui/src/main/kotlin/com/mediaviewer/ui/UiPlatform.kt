@@ -61,6 +61,12 @@ interface UiPlatform {
     /** Read out by the screen reader. */
     fun announce(text: String)
 
+    /** Blur is drawn (Android 12 and later, the desktop); elsewhere a dim copy stands in. */
+    val canBlur: Boolean
+
+    /** The player screen's *File info*: label and value pairs (name, size, duration, tags). */
+    suspend fun fileInfo(path: String): List<Pair<String, String>>
+
     /** The mouse pointer over an edge that drags sideways (the home panel's). */
     val resizeCursor: PointerIcon
 

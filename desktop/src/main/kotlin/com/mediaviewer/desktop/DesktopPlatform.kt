@@ -49,6 +49,9 @@ import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Typeface
 import java.awt.Cursor
+import com.mediaviewer.ui.common.formatSize
+import java.util.Date
+import java.text.DateFormat
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
@@ -164,6 +167,21 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
     override fun openTerminal(dir: String): Boolean = Terminals.open(dir)
 
     override fun announce(text: String) = Unit
+
+    override val canBlur = true
+
+    /** Name, folder, size and date; tags and stream details aren't read on Linux yet. */
+    override suspend fun fileInfo(path: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val f = File(path)
+        buildList {
+            add("Name" to f.name)
+            add("Folder" to (f.parent ?: ""))
+            if (f.exists()) {
+                add("Size" to formatSize(f.length()))
+                add("Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.lastModified())))
+            }
+        }
+    }
 
     override val resizeCursor = PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR))
 
