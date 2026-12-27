@@ -1,0 +1,135 @@
+package com.mediaviewer.screenshots
+
+import android.app.AppOpsManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.mediaviewer.MainActivity
+import com.mediaviewer.data.fs.FolderScanner
+import com.mediaviewer.ui.AppViewModel
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowEnvironment
+
+/** README screenshots, rendered on the JVM. `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest*'` writes them to docs/screenshots. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class ScreenshotTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val out = File("../docs/screenshots")
+    private val storage by lazy { ShadowEnvironment.addExternalDir("emulated/0") }
+
+    @Test
+    fun folderGrid() {
+        val root = File(storage, "Pictures").apply { mkdirs() }
+        listOf("Lisbon 2026", "Alps", "Coast").forEachIndexed { i, name ->
+            val dir = File(root, name).apply { mkdirs() }
+            repeat(4) { j -> landscape(File(dir, "IMG_%04d.png".format(i * 10 + j)), seed = i * 4 + j) }
+        }
+        repeat(18) { landscape(File(root, "PXL_2026%04d.png".format(it)), seed = 20 + it) }
+        launch { it.openFolder(root.path) }
+        compose.onNodeWithText("Lisbon 2026").assertExists()
+        capture("folder.png")
+    }
+
+    /** The editor's Kotlin colouring, on one of the app's own files. */
+    @Test
+    fun editor() {
+        val dir = File(storage, "Documents").apply { mkdirs() }
+        val file = File("../core/src/main/kotlin/com/mediaviewer/domain/SlideNav.kt").copyTo(File(dir, "SlideNav.kt"))
+        launch { vm ->
+            vm.openFolder(dir.path)
+            vm.openText(FolderScanner.entryFor(file, showHidden = false)!!, orElse = { error("not text") })
+        }
+        compose.onNode(hasText("class SlideNav", substring = true)).assertExists()
+        capture("editor.png")
+    }
+
+    /** Starts the app with all-files access granted, then [show]s a screen and lets thumbnails load. */
+    private fun launch(show: (AppViewModel) -> Unit) {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        storage.mkdirs()
+        // The native graphics runtime looks up java.nio classes on first use; done first on a decoder thread, that lookup aborts the JVM.
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+        val uid = app.applicationInfo.uid
+        shadowOf(app.packageManager).setPackagesForUid(uid, app.packageName)
+        shadowOf(app.getSystemService(AppOpsManager::class.java))
+            .setMode(MANAGE_EXTERNAL_STORAGE, uid, app.packageName, AppOpsManager.MODE_ALLOWED)
+        ActivityScenario.launch(MainActivity::class.java).onActivity { show(ViewModelProvider(it)[AppViewModel::class.java]) }
+        settle()
+    }
+
+    // Always recorded: these are the README's images, not a comparison.
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun capture(name: String) =
+        compose.onRoot().captureRoboImage(File(out, name).path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+
+    private fun settle() {
+        repeat(20) {
+            compose.mainClock.advanceTimeBy(500)
+            Thread.sleep(200)
+            compose.waitForIdle()
+        }
+    }
+
+    private fun landscape(file: File, seed: Int, w: Int = 1200, h: Int = 800) {
+        val skies = intArrayOf(0xFF1E3C72.toInt(), 0xFFFF7E5F.toInt(), 0xFF56CCF2.toInt(), 0xFF8E2DE2.toInt(), 0xFFF2994A.toInt(), 0xFF11998E.toInt())
+        val horizons = intArrayOf(0xFFFFD194.toInt(), 0xFFFEB47B.toInt(), 0xFFE0F7FA.toInt(), 0xFFFF6A88.toInt(), 0xFFF2C94C.toInt(), 0xFF38EF7D.toInt())
+        val lands = intArrayOf(0xFF2C3E50.toInt(), 0xFF3E2723.toInt(), 0xFF1B5E20.toInt(), 0xFF311B92.toInt(), 0xFF4E342E.toInt(), 0xFF004D40.toInt())
+        val k = seed % skies.size
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, h * 0.7f, skies[k], horizons[(k + seed / 6) % horizons.size], Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        p.shader = null
+        p.color = 0xFFFFF3C4.toInt()
+        c.drawCircle(w * (0.2f + (seed * 37 % 60) / 100f), h * 0.35f, h * 0.08f, p)
+        for (layer in 0..2) {
+            val path = Path().apply {
+                moveTo(0f, h.toFloat())
+                var x = 0f
+                var up = (seed + layer) % 2 == 0
+                lineTo(0f, h * (0.6f + layer * 0.1f))
+                while (x < w) {
+                    x += w / (3f + layer + seed % 3)
+                    lineTo(x, h * (if (up) 0.42f + layer * 0.12f else 0.62f + layer * 0.1f))
+                    up = !up
+                }
+                lineTo(w.toFloat(), h.toFloat())
+                close()
+            }
+            p.color = lands[(k + layer) % lands.size]
+            p.alpha = 150 + layer * 50
+            c.drawPath(path, p)
+        }
+        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private companion object {
+        /** AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE, hidden from the SDK. */
+        const val MANAGE_EXTERNAL_STORAGE = "android:manage_external_storage"
+    }
+}
