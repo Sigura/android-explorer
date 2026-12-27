@@ -19,10 +19,10 @@
 | Streaming folder listing: tiles appear while a 30k-file folder is still being read, already in sorted order                                           | ✅                           |
 | Order: back tile `..`, folders, media, other files; natural sort (`img2` before `img10`)                                                              | ✅                           |
 | Sort by name / date / size / type, ascending or descending, folders first on/off; default: date, newest first; folders without images by name (`a1`, `a2`, `a10`) | ✅                           |
-| Sort menu in the top bar (`S`): name or date modified, ascending or descending; kept per folder between runs                                          | ✅                           |
+| Sort menu in the top bar: name or date modified, ascending or descending; kept per folder between runs                                          | ✅                           |
 | Live updates: files added, deleted or renamed by other apps appear or disappear without a rescan                                                      | ✅                           |
 | Breadcrumb path bar that hides on scroll                                                                                                              | ✅                           |
-| Thumbnail size: automatic from the window width until changed; pinch, `Ctrl` + wheel, `+` / `-`, and a size slider in the top bar; kept between runs  | ✅                           |
+| Thumbnail size: automatic from the window width until changed; pinch, `Ctrl` + wheel, `Ctrl` + `+` / `-`, and a size slider in the top bar; kept between runs  | ✅                           |
 | Fast-scroll thumb with a letter / date / size bubble                                                                                                  | ✅                           |
 | Names too long for a tile scroll sideways in a continuous loop (marquee), never truncated                                                             | ✅                           |
 | Folder tiles: collage of up to 4 previews, chosen cheap-first; more cycle on their own, or by hover or `Shift` + arrows                               | ✅                           |
@@ -41,10 +41,10 @@
 | Favourite files: kept right after the folders; their own order with ◀ ▶ / *Place first, last, before…* in selection mode, **Arrange favourites** (drag handles, live reflow, edge scroll, TalkBack actions), or dragging a selected favourite with desktop clicks; *Undo* on every change | ◐ not yet checked on a device |
 | Selection actions: select all, invert, share, **move / copy to…**, delete with undo                                                                   | ✅                           |
 | Back to the last viewed item (scrolled and focused) after the slideshow                                                                               | ✅                           |
-| Open other files with an external app (`ACTION_VIEW`, so "Always" works); **Open with…** in the context menu, ↗ for one selected file, `O`| ✅                           |
-| **New text file** and **New folder** (`N` / `Shift` + `N`): `+` in the top bar, or the ⋮ menu on phones                                              | ✅                           |
+| Open other files with an external app (`ACTION_VIEW`, so "Always" works); **Open with…** in the context menu, ↗ for one selected file, `Ctrl` + O| ✅                           |
+| **New text file** and **New folder** (`Ctrl` + `Alt` + N / F10): `+` in the top bar, or the ⋮ menu on phones                                              | ✅                           |
 | Every video plays in the slideshow; long ones (> 3 min, configurable) start where they were left                                                      | ✅                           |
-| ▶ Play in the folder top bar (`P`): listen to audio, mixed and lecture folders; slideshow from the first item elsewhere                               | ✅                           |
+| ▶ Play in the folder top bar (`Ctrl` + `Shift` + P): listen to audio, mixed and lecture folders; slideshow from the first item elsewhere                               | ✅                           |
 | Background listening: lock screen, notification, Bluetooth and headset controls; resumes after the app is killed                                      | ✅                           |
 | Books: position saved per file and folder, smart rewind, `.m3u` / `.m3u8` play order, natural name order otherwise                                    | ✅                           |
 | Lecture folders: long videos played as audio only (the picture is never decoded)                                                                      | ✅                           |

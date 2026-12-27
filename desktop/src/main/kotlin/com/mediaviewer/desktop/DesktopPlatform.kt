@@ -48,7 +48,7 @@ import java.io.IOException
 import java.net.URI
 
 /** [UiPlatform] of the Linux window: always mouse and keyboard, never a TV. */
-class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>) : UiPlatform {
+class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, private val onNewWindow: (String) -> Unit) : UiPlatform {
     private class BackEntry(var enabled: Boolean, val onBack: () -> Unit)
 
     private val backStack = ArrayList<BackEntry>()
@@ -141,6 +141,13 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>) : 
     // AWT reports no repeat count; a held Enter just repeats.
     override fun repeatCount(event: KeyEvent): Int = 0
 
+    override fun newWindow(path: String): Boolean {
+        onNewWindow(path)
+        return true
+    }
+
+    override fun openTerminal(dir: String): Boolean = Terminals.open(dir)
+
     override fun announce(text: String) = Unit
 
     override fun Modifier.noBackSwipe(): Modifier = this
@@ -151,6 +158,44 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>) : 
     companion object {
         val MONO: Typeface = FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL)
             ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)!!
+    }
+}
+
+/** Shift + F4: the user's terminal in a folder. */
+object Terminals {
+    /** The first installed one wins; each gets its own way of being told the folder, and the folder is also its working directory. */
+    private val known = listOf(
+        "x-terminal-emulator" to emptyList(),
+        "gnome-terminal" to listOf("--working-directory=%s"),
+        "kgx" to listOf("--working-directory=%s"),
+        "ptyxis" to listOf("--working-directory=%s"),
+        "konsole" to listOf("--workdir", "%s"),
+        "xfce4-terminal" to listOf("--working-directory=%s"),
+        "mate-terminal" to listOf("--working-directory=%s"),
+        "tilix" to listOf("--working-directory=%s"),
+        "kitty" to listOf("--directory", "%s"),
+        "alacritty" to listOf("--working-directory", "%s"),
+        "wezterm" to listOf("start", "--cwd", "%s"),
+        "foot" to listOf("--working-directory=%s"),
+        "xterm" to emptyList(),
+    )
+
+    fun command(dir: String, installed: (String) -> Boolean): List<String>? {
+        System.getenv("TERMINAL")?.takeIf { it.isNotBlank() && installed(it) }?.let { return listOf(it) }
+        val (cmd, args) = known.firstOrNull { installed(it.first) } ?: return null
+        return listOf(cmd) + args.map { it.replace("%s", dir) }
+    }
+
+    fun open(dir: String): Boolean {
+        val path = System.getenv("PATH").orEmpty().split(':')
+        val cmd = command(dir) { c -> path.any { File(it, c).canExecute() } } ?: return false
+        return try {
+            ProcessBuilder(cmd).directory(File(dir)).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            true
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't start ${cmd[0]}", e)
+            false
+        }
     }
 }
 

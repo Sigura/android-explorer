@@ -51,6 +51,12 @@ interface UiPlatform {
     /** How many times a held key has repeated (0 = the first press). */
     fun repeatCount(event: KeyEvent): Int
 
+    /** `Ctrl` + N: a second window at [path]; false where there are no app windows (on Android it then makes a new file). */
+    fun newWindow(path: String): Boolean
+
+    /** `Shift` + F4: a terminal in [dir]; false when none could be started. */
+    fun openTerminal(dir: String): Boolean
+
     /** Read out by the screen reader. */
     fun announce(text: String)
 
