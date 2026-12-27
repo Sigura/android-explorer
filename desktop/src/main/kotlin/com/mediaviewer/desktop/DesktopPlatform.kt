@@ -1,5 +1,6 @@
 package com.mediaviewer.desktop
 
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Typeface
+import java.awt.Cursor
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
@@ -162,6 +164,8 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
     override fun openTerminal(dir: String): Boolean = Terminals.open(dir)
 
     override fun announce(text: String) = Unit
+
+    override val resizeCursor = PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR))
 
     override fun Modifier.noBackSwipe(): Modifier = this
 

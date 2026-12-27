@@ -12,6 +12,10 @@ Which group and source a file belongs to comes from a table under *Settings → 
 
 Folders on a camera or phone that has a serial number are remembered like any other: they appear in *Recent* and can be starred, and show the device's name. While it is unplugged they are dimmed, and a tap says to plug it in. Plugged in again while the app is open, the device asks for access by itself (Android asks once per plug), and its folders open as before.
 
+Each section's title has a ⋮ menu: **Move up**, **Move down**, **Arrange sections** (the sections as rows with a ⠿ handle to drag, ↑ / ↓ buttons, and `Alt` + ↑ / ↓ on the focused row; *Done* ends it) and **Hide** (*Undo* in the message). *Settings → Home screen* lists every section with a switch to show it again. *Favourites* and *Storage* also have **Arrange** for their own rows. The order and the hidden sections are kept.
+
+In wide windows (840 dp and up) the home screen is a panel at the left of the folder. Drag its edge to make it wider or narrower (240 dp to half the window); the width is kept. In the panel, *Recent* is a column of rows instead of a row of tiles.
+
 On Linux, **Trash** under *Storage* lists what is in the system trash, whichever app deleted it (this app, Files, Dolphin), on the home drive and on mounted drives, newest first. Each item can be put back where it was (its folder is made again if it is gone; an item whose name is taken stays in the trash and says so) or deleted for good, and *Empty trash* deletes all of them; deleting asks first.
 
 On launch the app opens the first recent folder that is still available, at its saved scroll position. If the app was stopped during a slideshow, it goes straight back into it, with a 3 s *"Resumed slideshow — tap to go to folder"* message. This is configurable (§2.5).
@@ -284,6 +288,6 @@ Other apps are opened only from the folder view: never from the slideshow, and n
 Slideshow: interval, transition, invert swipe direction, random order, video muted by default, restore on launch (off / folder only / folder and slideshow).
 Folder view: automatic thumbnail size or a fixed size, image tile mode (smart / crop / fit) and smart-crop threshold (0–30 %), large-GIF threshold, long videos resume where you stopped (off / 1–30 min), text files without encoding (auto by device language / a fixed code page), default sort (for folders with images and without their own sort), descending, folders first, show hidden files, mouse clicks (auto / gallery / desktop), always show file names.
 Editor: open text files in the app, text size (10–28 sp), wrap lines, JetBrains Mono for code, colour theme, line numbers, tabs and trailing spaces.
-Home screen: number of recent folders shown (1–50); recent files on / off, days back (1–90), files per group (50–2000), the source table.
+Home screen: which sections are shown; number of recent folders shown (1–50); recent files on / off, days back (1–90), files per group (50–2000), the source table.
 Appearance: theme (system / light / dark / AMOLED black).
 Maintenance: clear thumbnail cache, error log, favourite folders.

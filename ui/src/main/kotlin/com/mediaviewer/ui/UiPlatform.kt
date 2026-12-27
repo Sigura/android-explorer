@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.pointer.PointerIcon
 import com.mediaviewer.data.settings.MouseMode
 import com.mediaviewer.domain.model.FileEntry
 
@@ -59,6 +60,9 @@ interface UiPlatform {
 
     /** Read out by the screen reader. */
     fun announce(text: String)
+
+    /** The mouse pointer over an edge that drags sideways (the home panel's). */
+    val resizeCursor: PointerIcon
 
     /** Keeps an area out of the system's Back swipe from the screen edge. */
     fun Modifier.noBackSwipe(): Modifier

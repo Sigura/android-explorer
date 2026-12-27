@@ -1,5 +1,6 @@
 package com.mediaviewer.ui
 
+import androidx.compose.ui.input.pointer.PointerIcon
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.res.Configuration
@@ -73,6 +74,8 @@ class AndroidUiPlatform(private val activity: Activity, private val view: View, 
     override fun openTerminal(dir: String): Boolean = false
 
     override fun announce(text: String) = view.announceForAccessibility(text)
+
+    override val resizeCursor = PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)
 
     override fun Modifier.noBackSwipe(): Modifier = systemGestureExclusion()
 

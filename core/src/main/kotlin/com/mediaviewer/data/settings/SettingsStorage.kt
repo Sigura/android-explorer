@@ -40,5 +40,8 @@ interface SettingsStorage {
     companion object {
         const val MAX_RECENT = 50
         const val MAX_RECENT_FILES = 2000
+        /** The home panel's width; at most half the window, which only the screen knows. */
+        const val HOME_PANEL_MIN_DP = 240
+        const val HOME_PANEL_MAX_DP = 2000
     }
 }

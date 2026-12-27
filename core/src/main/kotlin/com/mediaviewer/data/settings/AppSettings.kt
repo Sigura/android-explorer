@@ -32,6 +32,10 @@ data class AppSettings(
     val showHidden: Boolean = false,
     /** The home view as a panel beside the folder in wide windows (F9 hides it). */
     val homePanel: Boolean = true,
+    /** Its width in dp, dragged by its edge: from `SettingsStorage.HOME_PANEL_MIN_DP` to half the window. */
+    val homePanelDp: Int = 320,
+    /** Home screen sections hidden from their title's menu (`HomeOrder.SECTIONS`); Settings brings them back. */
+    val homeHidden: Set<String> = emptySet(),
     /** The information panel at the right of the folder in wide windows (F11). */
     val infoPanel: Boolean = false,
     /** The details view (a table) instead of tiles, in wide windows (Ctrl + 2; Ctrl + 1 back to tiles). */
