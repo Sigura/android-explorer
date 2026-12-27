@@ -55,6 +55,8 @@ import com.mediaviewer.ui.CrashActions
 import com.mediaviewer.ui.CrashScreen
 import com.mediaviewer.ui.LocalCodeFont
 import com.mediaviewer.ui.LocalUiPlatform
+import com.mediaviewer.ui.slideshow.LocalSlideshowPlatform
+import com.mediaviewer.ui.slideshow.SlideshowScreen
 import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.SavedValues
 import com.mediaviewer.ui.Screen
@@ -147,10 +149,12 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
     }
     val listing by vm.listing.collectAsState()
     val title = listing?.path?.let { File(it).name.ifEmpty { it } }
+    val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
+    val slideshow = remember(windowState) { DesktopSlideshowPlatform(windowState) }
     Window(
         onCloseRequest = onClose,
         title = if (title != null) "$title — Media Viewer" else "Media Viewer",
-        state = rememberWindowState(width = 1200.dp, height = 800.dp),
+        state = windowState,
     ) {
         val settings by vm.settings.collectAsState()
         MediaViewerTheme(settings.theme) {
@@ -159,6 +163,7 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
                 LocalOtherApps provides w.apps,
                 LocalCodeFont provides { _: Boolean -> FontFamily.Monospace },
                 LocalUiPlatform provides w.platform,
+                LocalSlideshowPlatform provides slideshow,
             ) {
                 DesktopRoot(vm, w.platform)
                 w.apps.choice.collectAsState().value?.let { AppChooser(it) }
@@ -200,6 +205,7 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                 Screen.Root -> RootScreen(vm)
                 is Screen.Folder -> listing?.let { l -> key(l) { FolderScreen(vm, l) } }
                 is Screen.Editor -> key(s.doc.path) { EditorScreen(vm, s) }
+                is Screen.Slideshow -> listing?.let { l -> key(s.folder, s.start) { SlideshowScreen(vm, l, s.start, s.resume) } }
                 else -> NotYet(s, vm)
             }
         }
@@ -248,11 +254,10 @@ private fun keepDraft(vm: AppViewModel) {
     }
 }
 
-/** The slideshow, PDF viewer and player come to Linux in milestones 4 and 5. */
+/** The PDF viewer and the player come to Linux in milestones 4 and 5. */
 @Composable
 private fun NotYet(screen: Screen?, vm: AppViewModel) {
     val what = when (screen) {
-        is Screen.Slideshow -> "The slideshow"
         is Screen.Pdf -> "The PDF viewer"
         else -> "This screen"
     }

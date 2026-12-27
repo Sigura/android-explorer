@@ -1,13 +1,9 @@
 package com.mediaviewer.ui.slideshow
 
-import android.net.Uri
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 
 /**
@@ -18,7 +14,7 @@ import kotlinx.coroutines.delay
  * fades out, becomes the spare. Main thread only.
  */
 @Stable
-class SlidePlayers(build: () -> ExoPlayer) {
+class SlidePlayers(build: () -> SlideVideo) {
     private val players = listOf(build(), build())
     /** The path each player holds, or null. */
     private val loaded = arrayOfNulls<String>(2)
@@ -29,12 +25,12 @@ class SlidePlayers(build: () -> ExoPlayer) {
         private set
 
     /** The player of the slide on screen. */
-    val current: ExoPlayer get() = players[onScreen]
+    val current: SlideVideo get() = players[onScreen]
 
-    val all: List<ExoPlayer> get() = players
+    val all: List<SlideVideo> get() = players
 
     /** The player holding [path], for its slide's view; null once it holds another video. */
-    fun playerFor(path: String): ExoPlayer? {
+    fun playerFor(path: String): SlideVideo? {
         version // read, so the slide recomposes when players change hands
         return players.indices.firstOrNull { loaded[it] == path }?.let { players[it] }
     }
@@ -45,28 +41,26 @@ class SlidePlayers(build: () -> ExoPlayer) {
      * is shown before it is ready, this ends with null: whoever is waiting no longer needs it.
      * **Verify** whether the first frame is decoded before the slide gives the player a surface.
      */
-    suspend fun prepare(uri: Uri, path: String, positionMs: Long): String? {
+    suspend fun prepare(source: String, path: String, positionMs: Long): String? {
         val i = players.indices.firstOrNull { loaded[it] == path } ?: (1 - onScreen).also { s ->
             val p = players[s]
             p.playWhenReady = false
-            p.repeatMode = Player.REPEAT_MODE_OFF
-            p.setMediaItem(MediaItem.fromUri(uri))
-            p.prepare()
-            if (positionMs > 0) p.seekTo(positionMs)
+            p.loop = false
+            p.load(source, positionMs)
             loaded[s] = path
             version++
         }
         val p = players[i]
         // A player kept from earlier (the video before, paused or played to its end) goes back to
         // where the item should start; one that ended would otherwise never be READY again.
-        if (i != onScreen && (p.playbackState == Player.STATE_ENDED || kotlin.math.abs(p.currentPosition - positionMs) > SEEK_SLACK_MS)) {
+        if (i != onScreen && (p.state == SlideVideo.State.ENDED || kotlin.math.abs(p.positionMs - positionMs) > SEEK_SLACK_MS)) {
             p.seekTo(positionMs)
         }
-        if (p.playbackState == Player.STATE_IDLE && p.playerError == null) p.prepare()
+        if (p.state == SlideVideo.State.IDLE && p.error == null) p.prepare()
         while (true) {
             if (loaded[i] != path || i == onScreen) return null
-            p.playerError?.let { return it.errorCodeName }
-            if (p.playbackState == Player.STATE_READY) return null
+            p.error?.let { return it }
+            if (p.state == SlideVideo.State.READY) return null
             delay(POLL_MS)
         }
     }
@@ -75,29 +69,26 @@ class SlidePlayers(build: () -> ExoPlayer) {
      * The slide now shows [path] from [positionMs]. The spare becomes the slide's player when it
      * holds [path] (true); otherwise the on-screen player loads it, as with one player (false).
      */
-    fun show(uri: Uri, path: String, positionMs: Long): Boolean {
+    fun show(source: String, path: String, positionMs: Long): Boolean {
         val spare = 1 - onScreen
         // A spare that failed is not handed over: the slide's own player tries, and reports the error.
-        val prepared = loaded[spare] == path && players[spare].playerError == null
+        val prepared = loaded[spare] == path && players[spare].error == null
         if (prepared) {
             // Paused, not stopped: its slide shows the last frame while it fades out.
             players[onScreen].pause()
             onScreen = spare
             val p = players[onScreen]
-            if (kotlin.math.abs(p.currentPosition - positionMs) > SEEK_SLACK_MS) p.seekTo(positionMs)
+            if (kotlin.math.abs(p.positionMs - positionMs) > SEEK_SLACK_MS) p.seekTo(positionMs)
         } else {
             // A spare that failed with this video lets go of it, so its slide finds only this player.
             if (loaded[spare] == path) {
                 players[spare].stop()
                 loaded[spare] = null
             }
-            val p = players[onScreen]
-            p.setMediaItem(MediaItem.fromUri(uri))
-            p.prepare()
-            if (positionMs > 0) p.seekTo(positionMs)
+            players[onScreen].load(source, positionMs)
             loaded[onScreen] = path
         }
-        current.repeatMode = Player.REPEAT_MODE_OFF
+        current.loop = false
         current.playWhenReady = true
         version++
         return prepared
@@ -106,9 +97,8 @@ class SlidePlayers(build: () -> ExoPlayer) {
     /** The slide on screen is not a video: its player stops. The spare keeps a video it prepared. */
     fun stopCurrent() {
         val p = players[onScreen]
-        if (loaded[onScreen] == null && p.mediaItemCount == 0) return
+        if (loaded[onScreen] == null && !p.hasMedia) return
         p.stop()
-        p.clearMediaItems()
         loaded[onScreen] = null
         version++
     }

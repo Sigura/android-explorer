@@ -1,13 +1,11 @@
 package com.mediaviewer.ui.slideshow
 
-import android.graphics.Bitmap
 import com.mediaviewer.platform.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import com.mediaviewer.data.thumbs.GifCodec
 import com.mediaviewer.data.thumbs.GifFormatException
 import kotlinx.coroutines.CoroutineScope
@@ -26,10 +24,10 @@ import kotlin.coroutines.coroutineContext
 /**
  * Slideshow GIF playback (README §5.1) that can start at a position and pause on the current
  * frame: the platform's animated drawables can do neither, they always start at frame 0. Frames
- * are decoded with [GifCodec.FrameReader] off the main thread into two bitmaps used in turn.
+ * are decoded with [GifCodec.FrameReader] off the main thread into two bitmaps used in turn ([buffers]).
  */
 @Stable
-class SlideGif(val file: File, val startMs: Long) {
+class SlideGif(val file: File, val startMs: Long, private val buffers: GifFrames) {
     enum class State { LOADING, PLAYING, UNSUPPORTED, FAILED }
 
     var state by mutableStateOf(State.LOADING)
@@ -78,8 +76,6 @@ class SlideGif(val file: File, val startMs: Long) {
     }
 
     private suspend fun loop() {
-        val bitmaps = arrayOfNulls<Bitmap>(2)
-        val images = arrayOfNulls<ImageBitmap>(2)
         var which = 0
         var skipTo = startMs
         /** Time left for the frame on screen when the next one is ready. */
@@ -97,17 +93,13 @@ class SlideGif(val file: File, val startMs: Long) {
                     passMs += g.delayMs
                     // Frames before the start position are decoded, not shown.
                     if (passMs <= skipTo) continue
-                    val b = bitmaps[which] ?: Bitmap.createBitmap(g.width, g.height, Bitmap.Config.ARGB_8888).also {
-                        bitmaps[which] = it
-                        images[which] = it.asImageBitmap()
-                    }
-                    b.setPixels(g.canvas, 0, g.width, 0, 0, g.width, g.height)
+                    val image = buffers.put(which, g.canvas, g.width, g.height)
                     // Decoding this frame used up part of the previous frame's time.
                     if (running.value) leftMs -= SystemClock.uptimeMillis() - decodeStart
                     waitPlaying(leftMs)
                     val shownAt = maxOf(frameStart, skipTo)
                     withContext(Dispatchers.Main) {
-                        frame = images[which]
+                        frame = image
                         state = State.PLAYING
                     }
                     positionMs = shownAt
@@ -145,12 +137,12 @@ class SlideGif(val file: File, val startMs: Long) {
  * the slide moves in with its picture instead of an empty frame. The slide takes its GIF from here
  * ([take]); ones never shown are dropped, the oldest first. Main thread only.
  */
-class PreparedGifs(private val scope: CoroutineScope) {
+class PreparedGifs(private val scope: CoroutineScope, private val frames: () -> GifFrames) {
     private val gifs = LinkedHashMap<String, SlideGif>()
 
     /** Decodes [path] from [startMs] up to its first frame; returns once it is shown or can't be. */
     suspend fun prepare(path: String, file: File, startMs: Long) {
-        val gif = gifs[path]?.takeIf { it.file == file && it.startMs == startMs } ?: SlideGif(file, startMs).also { g ->
+        val gif = gifs[path]?.takeIf { it.file == file && it.startMs == startMs } ?: SlideGif(file, startMs, frames()).also { g ->
             gifs.remove(path)?.stop()
             g.running.value = false
             g.start(scope)

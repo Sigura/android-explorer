@@ -259,6 +259,8 @@ An item that can't be read is skipped. An item reached automatically that isn't 
 
 **Random order** shows every file once per cycle, in a pseudo-random order, then starts a new cycle that never begins with the item just shown. Going back walks through the items as they were shown. Files added during a cycle are put somewhere in the not-yet-shown part; deleted ones are skipped. Turning random order on starts a cycle from the current item; turning it off continues in name order from it. Favourite files come first in every cycle, shuffled among themselves, then the rest (after the item a cycle was started from).
 
+**On Linux** the slideshow makes the window full screen and puts it back as it was when the slideshow ends. While it runs, the screen is kept from blanking through GNOME's `gnome-session-inhibit`, or `systemd-inhibit` on other desktops. Videos play through GStreamer; without it they are skipped with a message. Minimising the window pauses the slideshow, as leaving the app does on Android.
+
 ## Desktops: Samsung DeX and Chromebooks
 
 In DeX the app opens full screen; on Chromebooks and in Android desktop windowing its first window fills the screen. Windows can be resized freely: the grid reflows, and thumbnails that became too small are decoded again once the window stops changing size.

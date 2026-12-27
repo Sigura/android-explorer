@@ -75,7 +75,9 @@ class GstVideo(private val maxWidth: Int, private val maxHeight: Int, private va
     private val sink = (bin.getElementByName("frames") as AppSink).apply {
         // Late frames are dropped by the sink (qos), which is what "dropped frames" counts.
         caps = Caps("video/x-raw, format=BGRx, pixel-aspect-ratio=1/1")
-        connect(AppSink.NEW_SAMPLE { s -> onSample(s) })
+        connect(AppSink.NEW_SAMPLE { s -> onSample(s.pullSample()) })
+        // While paused (just opened, or after a seek) the frame comes as the preroll, not as a sample.
+        connect(AppSink.NEW_PREROLL { s -> onSample(s.pullPreroll()) })
     }
 
     private val playbin = PlayBin("video").apply {
@@ -92,8 +94,8 @@ class GstVideo(private val maxWidth: Int, private val maxHeight: Int, private va
         })
     }
 
-    private fun onSample(appSink: AppSink): FlowReturn {
-        val sample = appSink.pullSample() ?: return FlowReturn.EOS
+    private fun onSample(pulled: Sample?): FlowReturn {
+        val sample = pulled ?: return FlowReturn.EOS
         try {
             val image = sample.toImage() ?: return FlowReturn.OK
             recent.addLast(image)
@@ -118,6 +120,13 @@ class GstVideo(private val maxWidth: Int, private val maxHeight: Int, private va
 
     fun play() = playbin.play()
     fun pause() = playbin.pause()
+
+    /** Lets go of the file; [open] starts again. */
+    fun stop() {
+        playbin.stop()
+        _ended.value = false
+        _error.value = null
+    }
 
     /** Accurate seeks are slower; scrubbing uses key frames. */
     fun seekTo(ms: Long, accurate: Boolean = true) {

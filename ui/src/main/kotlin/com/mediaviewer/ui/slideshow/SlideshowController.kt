@@ -1,6 +1,5 @@
 package com.mediaviewer.ui.slideshow
 
-import android.net.Uri
 import com.mediaviewer.platform.SystemClock
 import com.mediaviewer.platform.Log
 import androidx.compose.runtime.Stable
@@ -167,11 +166,14 @@ class SlideshowController(
         return withContext(Dispatchers.IO) { vm.mtp.mirror.fetch(e) } ?: throw IOException("Device disconnected")
     }
 
-    /** What the player opens: a local file, a device file streamed, or its mirror copy when the device can't stream. */
-    suspend fun videoUri(e: FileEntry): Uri = when {
-        !MtpPaths.isMtp(e.path) -> Uri.fromFile(File(e.path))
-        vm.mtp.streams(e.path) -> Uri.parse(e.path)
-        else -> Uri.fromFile(localFile(e))
+    /**
+     * What the player opens: a local file's path, a device file's own path when it streams, or its
+     * mirror copy's path when the device can't stream ([SlideVideo.load]).
+     */
+    suspend fun videoSource(e: FileEntry): String = when {
+        !MtpPaths.isMtp(e.path) -> e.path
+        vm.mtp.streams(e.path) -> e.path
+        else -> localFile(e).path
     }
 
     private fun placeholder(path: String): FileEntry {
