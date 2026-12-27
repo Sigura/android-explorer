@@ -54,8 +54,8 @@ import kotlin.math.roundToInt
 /**
  * Thumbnails on Linux: [ThumbnailEngine] with Skia, which Compose Desktop draws with. Stills, GIF,
  * animated WebP and APNG strips, SVG, text previews, covers inside documents and folder collages.
- * Video frames come from GStreamer ([GstFrames]). PDFs and pictures inside audio files keep their
- * icons until their libraries come (docs/LINUX_DESKTOP_SPEC.md milestone 5).
+ * Video frames come from GStreamer ([GstFrames]), PDF pages from PDFBox ([PdfBoxFile]). Pictures
+ * inside audio files and APK icons keep their icons.
  */
 class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
     ThumbnailEngine<Typeface>(meta, errors, FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)!!) {
@@ -297,9 +297,12 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         }
     }
 
-    // PDF pages, pictures inside audio files and APK icons: no library for them on Linux yet.
+    override fun pdf(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap> {
+        val (bmp, size, pages) = PdfBoxFile.firstPage(File(path), w, h)
+        return Thumb.Cover(Still(bmp.toComposeImageBitmap(), size.width, size.height), "$pages p.", fit = false)
+    }
 
-    override fun pdf(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? = null
+    // Pictures inside audio files and APK icons: no library for them on Linux yet.
 
     override fun audioArt(path: String): Pair<ByteArray?, Long> = null to 0L
 

@@ -1,14 +1,5 @@
 package com.mediaviewer.ui.pdf
 
-import com.mediaviewer.app
-import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animate
@@ -25,7 +16,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -120,7 +110,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -142,10 +131,8 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -157,12 +144,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.pdf.PdfError
 import com.mediaviewer.data.pdf.PagePoint
@@ -175,11 +156,11 @@ import com.mediaviewer.domain.PageSize
 import com.mediaviewer.domain.PdfAnchor
 import com.mediaviewer.domain.PdfLayout
 import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.common.TipIconButton
 import com.mediaviewer.ui.common.middleEllipsis
 import com.mediaviewer.ui.common.topInset
-import com.mediaviewer.ui.common.uriFor
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -193,11 +174,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** A rendered page or tile and the scale (px per point) it was rendered at. */
-private class Rendered(val bitmap: Bitmap, val scale: Float) {
-    val image: ImageBitmap = bitmap.asImageBitmap()
-}
 
 private data class TileKey(val page: Int, val scale: Float, val col: Int, val row: Int)
 
@@ -277,7 +253,8 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     val state = remember {
         (vm.pdfState as? PdfState)?.takeIf { it.screen.entry.path == screen.entry.path } ?: PdfState(vm, screen).also { vm.pdfState = it }
     }
-    val context = LocalContext.current
+    val platform = LocalPdfPlatform.current
+    val ui = LocalUiPlatform.current
     val apps = LocalOtherApps.current
     val scope = rememberCoroutineScope()
     val view = remember { PdfView() }
@@ -287,36 +264,28 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     val settings by vm.settings.collectAsState()
     val night = settings.pdfNight
 
-    // The renderer is open only while the screen is visible: closed on ON_STOP, opened again on ON_START.
-    // Closed right in the observer: no frame runs while stopped, so a stop and start can both pass
+    // The renderer is open only while the screen is visible: closed on stop, opened again on start.
+    // Closed right in the callback: no frame runs while stopped, so a stop and start can both pass
     // before the next recomposition sees them.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var started by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    val startedNow = platform.isStarted()
+    var started by remember { mutableStateOf(startedNow) }
     var starts by remember { mutableIntStateOf(0) }
-    val current = remember { arrayOfNulls<PdfSession>(1) }
-    DisposableEffect(lifecycle) {
-        // A new observer is replayed ON_START: only a start after a stop needs a new session.
-        var stopped = false
-        val obs = LifecycleEventObserver { _, e ->
-            when (e) {
-                Lifecycle.Event.ON_START -> {
-                    started = true
-                    if (stopped) starts++
-                    stopped = false
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    view.anchor()?.let(state::save)
-                    started = false
-                    stopped = true
-                    current[0]?.close()
-                }
-                else -> Unit
-            }
+    val current = remember { arrayOfNulls<PdfSession<*>>(1) }
+    // The first call says how things are now: only a start after a stop needs a new session.
+    var stopped by remember { mutableStateOf(false) }
+    platform.OnStartStop { on ->
+        if (on) {
+            started = true
+            if (stopped) starts++
+            stopped = false
+        } else {
+            view.anchor()?.let(state::save)
+            started = false
+            stopped = true
+            current[0]?.close()
         }
-        lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs) }
     }
-    val session = remember(started, starts, state.attempt) { if (started) PdfSession(vm.app.pdfRendering, state.file, state.password) else null }
+    val session: PdfSession<*>? = remember(started, starts, state.attempt) { if (started) PdfSession(platform, state.file, state.password) else null }
     SideEffect { current[0] = session }
     var sizes by remember(session) { mutableStateOf<List<PageSize>?>(null) }
     DisposableEffect(session) { onDispose { session?.close() } }
@@ -341,19 +310,14 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     fun openWith() {
         scope.launch { if (!apps.open(state.entry, chooser = true)) vm.errors.notify("No app can open ${state.entry.name}", state.entry.path, log = false) }
     }
-    fun edit() = sendForEditing(context, state.entry.path)
+    fun edit() = platform.edit(state.entry.path)
     fun copySelection() {
         val text = state.selection?.text ?: return
-        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(state.entry.name, text))
+        platform.copyText(state.entry.name, text)
     }
     fun shareSelection() {
         val text = state.selection?.text ?: return
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-        try {
-            context.startActivity(Intent.createChooser(send, null))
-        } catch (e: android.content.ActivityNotFoundException) {
-            vm.errors.notify("No app can share text", log = false)
-        }
+        if (!platform.shareText(text)) vm.errors.notify("No app can share text", log = false)
     }
     fun copyPage() {
         val s = session ?: return
@@ -363,7 +327,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
             } catch (e: PdfError) {
                 ""
             }
-            if (text.isNotBlank()) context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(state.entry.name, text))
+            if (text.isNotBlank()) platform.copyText(state.entry.name, text)
             else vm.errors.notify("No text on this page", log = false)
         }
     }
@@ -394,7 +358,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
         }
     }
 
-    BackHandler {
+    ui.BackHandler(true) {
         when {
             state.findOpen -> closeFind()
             state.selection != null -> state.selection = null
@@ -469,23 +433,13 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     ) {
         val compact = maxWidth < 600.dp
         val bars = !state.barsHidden || state.findOpen || state.pagesOpen || state.selection != null || state.error != null
-        // Reading: the status and navigation bars go too, and come back for a moment with a swipe from the edge.
-        val androidView = LocalView.current
-        DisposableEffect(bars) {
-            val window = (androidView.context as? Activity)?.window
-            val ctl = window?.let { WindowCompat.getInsetsController(it, androidView) }
-            if (ctl != null && !bars) {
-                ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                ctl.hide(WindowInsetsCompat.Type.systemBars())
-            }
-            onDispose { ctl?.show(WindowInsetsCompat.Type.systemBars()) }
-        }
+        platform.HideSystemBars(!bars)
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(bars, enter = expandVertically(), exit = shrinkVertically()) {
                 TopBar(
                     state, view, compact,
                     onBack = ::close, onFind = { if (state.findOpen) closeFind() else openFind() },
-                    onShare = { apps.share(listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = ::edit, onPrint = ::print,
+                    onShare = { apps.share(listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = if (platform.canEdit) ::edit else null, onPrint = ::print,
                     onCopy = ::copySelection, onCopyPage = ::copyPage,
                     night = night, onNight = { vm.settingsStore.update { it.copy(pdfNight = !it.pdfNight) } },
                 )
@@ -496,11 +450,12 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     val err = state.error
                     val sz = sizes
                     when {
-                        err != null -> Message(err, state, vm.app.pdfRendering.extendedSupported, onOpenWith = ::openWith)
+                        err != null -> Message(err, state, platform.rendering.extendedSupported, onOpenWith = ::openWith)
                         session != null && sz != null -> Pages(
-                            state, session, sz, view, viewFocus, context, night,
+                            state, session, sz, view, viewFocus, night,
+                            onLink = platform::openLink,
                             onCopy = { copySelection(); state.selection = null },
-                            onShare = { shareSelection(); state.selection = null },
+                            onShare = if (platform.canShareText) ({ shareSelection(); state.selection = null }) else null,
                         )
                         // Opening: a long file reads every page's size first.
                         else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -536,19 +491,6 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     }
 }
 
-/** `ACTION_EDIT` of the file as `application/pdf`, through the chooser, for a PDF editor to open (README §3.11). */
-private fun sendForEditing(context: Context, path: String) {
-    val uri = uriFor(context, path) ?: return
-    val edit = Intent(Intent.ACTION_EDIT)
-        .setDataAndType(uri, "application/pdf")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-    try {
-        context.startActivity(Intent.createChooser(edit, "Edit with"))
-    } catch (e: android.content.ActivityNotFoundException) {
-        // Nothing takes PDFs.
-    }
-}
-
 /**
  * A handle on the right edge for long files: it shows while the pages move, and dragging it goes
  * through the file with the page number beside it.
@@ -581,7 +523,7 @@ private fun BoxScope.ScrollHandle(view: PdfView, count: Int) {
                     .offset { IntOffset(0, offset.roundToInt()) }
                     .size(44.dp, thumbH)
                     // On the right edge, where gesture navigation's Back starts: a drag here moves the handle.
-                    .systemGestureExclusion()
+                    .let { with(LocalUiPlatform.current) { it.noBackSwipe() } }
                     .pointerInput(l, track) {
                         var at = 0f
                         detectVerticalDragGestures(
@@ -633,7 +575,7 @@ private fun TopBar(
     onFind: () -> Unit,
     onShare: () -> Unit,
     onOpenWith: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     onPrint: () -> Unit,
     onCopy: () -> Unit,
     onCopyPage: () -> Unit,
@@ -677,7 +619,7 @@ private fun TopBar(
                 }
                 TipIconButton("Share", onClick = onShare) { Icon(Icons.Rounded.Share, contentDescription = "Share") }
                 TipIconButton("Open with…", onClick = onOpenWith) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open with…") }
-                TipIconButton("Edit in another app", onClick = onEdit) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
+                if (onEdit != null) TipIconButton("Edit in another app", onClick = onEdit) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
                 TipIconButton("Print (Ctrl+P)", onClick = onPrint) { Icon(Icons.Rounded.Print, contentDescription = "Print") }
             }
             var menu by remember { mutableStateOf(false) }
@@ -700,7 +642,7 @@ private fun TopBar(
                     if (compact) {
                         Item("Share", action = onShare)
                         Item("Open with…", action = onOpenWith)
-                        Item("Edit in another app", action = onEdit)
+                        if (onEdit != null) Item("Edit in another app", action = onEdit)
                         Item("Print", action = onPrint)
                     }
                 }
@@ -806,14 +748,14 @@ private fun Message(kind: PdfError.Kind, state: PdfState, extendedSupported: Boo
 @OptIn(FlowPreview::class)
 private fun Pages(
     state: PdfState,
-    session: PdfSession,
+    session: PdfSession<*>,
     sizes: List<PageSize>,
     view: PdfView,
     focus: FocusRequester,
-    context: Context,
     night: Boolean,
+    onLink: (String) -> Unit,
     onCopy: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
 ) {
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.toPx() }
@@ -828,9 +770,8 @@ private fun Pages(
         snapshotFlow { pages.keys.toList() }.collect { keys ->
             for (p in keys) {
                 if (p in photos) continue
-                // Sampled here on the main thread, where the bitmap can't be recycled meanwhile.
-                val bmp = pages[p]?.bitmap?.takeUnless { it.isRecycled } ?: continue
-                val (px, sw, sh) = samplePixels(bmp)
+                // Sampled here on the main thread, where the bitmap can't be freed meanwhile.
+                val (px, sw, sh) = pages[p]?.let(::samplePixels) ?: continue
                 photos[p] = withContext(Dispatchers.Default) { NightPhotos.find(px, sw, sh) }
             }
         }
@@ -839,8 +780,8 @@ private fun Pages(
     var fling by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(session) {
         onDispose {
-            pages.values.forEach { BitmapRecycler.later(it.bitmap) }
-            tiles.values.forEach { BitmapRecycler.later(it.bitmap) }
+            pages.values.forEach { it.free() }
+            tiles.values.forEach { it.free() }
             pages.clear()
             tiles.clear()
         }
@@ -871,7 +812,7 @@ private fun Pages(
                 delay(RENDER_DELAY_MS)
                 val plan = layout.plan(x, y, z, budget)
                 val keep = plan.pages.mapTo(HashSet()) { it.page }
-                for (p in pages.keys.toList()) if (p !in keep) pages.remove(p)?.let { BitmapRecycler.later(it.bitmap) }
+                for (p in pages.keys.toList()) if (p !in keep) pages.remove(p)?.free()
                 val visible = layout.visiblePages(y, z)
                 try {
                     suspend fun page(j: com.mediaviewer.domain.PageJob) {
@@ -880,8 +821,7 @@ private fun Pages(
                         val size = sizes[j.page]
                         val bw = max(1, (size.width * j.scale).roundToInt())
                         val bh = max(1, (size.height * j.scale).roundToInt())
-                        val bmp = session.call { pdf -> Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { pdf.render(j.page, it, j.scale) } }
-                        pages.put(j.page, Rendered(bmp, j.scale))?.let { BitmapRecycler.later(it.bitmap) }
+                        pages.put(j.page, session.render(j.page, bw, bh, j.scale))?.free()
                     }
                     for (j in plan.pages) if (j.page in visible) page(j)
                     val wanted = plan.tiles.mapTo(HashSet()) { TileKey(it.page, it.scale, it.col, it.row) }
@@ -890,11 +830,10 @@ private fun Pages(
                         if (k in tiles) continue
                         val tw = max(1, t.rect.width.roundToInt())
                         val th = max(1, t.rect.height.roundToInt())
-                        val bmp = session.call { pdf -> Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888).also { pdf.render(t.page, it, t.scale, t.rect.left, t.rect.top) } }
-                        tiles[k] = Rendered(bmp, t.scale)
+                        tiles[k] = session.render(t.page, tw, th, t.scale, t.rect.left, t.rect.top)
                     }
                     // Tiles of another zoom stay until the new ones cover the page.
-                    for (k in tiles.keys.toList()) if (k !in wanted) tiles.remove(k)?.let { BitmapRecycler.later(it.bitmap) }
+                    for (k in tiles.keys.toList()) if (k !in wanted) tiles.remove(k)?.free()
                     for (j in plan.pages) if (j.page !in visible) page(j)
                     if (state.extended) for (p in visible) if (p !in links) links[p] = session.call { it.links(p) }
                 } catch (e: PdfError) {
@@ -968,15 +907,8 @@ private fun Pages(
             when (link) {
                 // The address comes from the file: only web and mail links leave the app (a file:// one would throw).
                 is PdfLink.Web -> {
-                    val uri = Uri.parse(link.uri)
-                    if (uri.scheme?.lowercase() in LINK_SCHEMES) {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
-                        } catch (e: android.content.ActivityNotFoundException) {
-                            state.selection = null
-                        } catch (e: SecurityException) {
-                            state.selection = null
-                        }
+                    if (link.uri.substringBefore(':', "").trim().lowercase() in LINK_SCHEMES) {
+                        onLink(link.uri)
                     }
                 }
                 is PdfLink.Page -> {
@@ -1111,7 +1043,7 @@ private fun Pages(
         }
 
         var handleDrag by remember { mutableStateOf<HandleDrag?>(null) }
-        val handles = rememberSelectionHandles()
+        val handles = LocalPdfPlatform.current.selectionHandles()
         val touch = with(density) { HANDLE_TOUCH.toPx() }
         val handleH = handles?.let { val ih = it.first.height.toFloat(); ih + max(0f, (touch - ih) / 2) } ?: 0f
         if (handles != null) state.selection?.takeIf { it.bounds.isNotEmpty() }?.let { sel ->
@@ -1167,7 +1099,7 @@ private fun Pages(
             ) {
                 Row(Modifier.height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onCopy) { Text("Copy") }
-                    TextButton(onClick = onShare) { Text("Share") }
+                    if (onShare != null) TextButton(onClick = onShare) { Text("Share") }
                 }
             }
         }
@@ -1196,31 +1128,6 @@ private fun Pages(
 private enum class Gesture { NONE, PAN, ZOOM, SELECT }
 
 private class HandleDrag(val start: Boolean, val page: Int, val fixed: PagePoint, var tip: Offset, val lift: Float)
-
-/** The theme's own TextView selection handles (`textSelectHandleLeft` / `Right`), so they look as elsewhere on the phone. */
-@Composable
-private fun rememberSelectionHandles(): Pair<ImageBitmap, ImageBitmap>? {
-    val context = LocalContext.current
-    return remember(context) {
-        fun load(attr: Int): ImageBitmap? {
-            val a = context.obtainStyledAttributes(intArrayOf(attr))
-            val d = try {
-                a.getDrawable(0)
-            } finally {
-                a.recycle()
-            } ?: return null
-            val w = max(1, d.intrinsicWidth)
-            val h = max(1, d.intrinsicHeight)
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            d.setBounds(0, 0, w, h)
-            d.draw(android.graphics.Canvas(bmp))
-            return bmp.asImageBitmap()
-        }
-        val l = load(android.R.attr.textSelectHandleLeft)
-        val r = load(android.R.attr.textSelectHandleRight)
-        if (l != null && r != null) l to r else null
-    }
-}
 
 /** Where the tip is inside the handle's touch box: as TextView places them, ¾ across the start image, ¼ across the end one, at its top. */
 private fun handleHotspot(img: ImageBitmap, start: Boolean, touch: Float): Pair<Float, Float> {
@@ -1323,8 +1230,8 @@ private fun DrawScope.drawPages(
                 val tl = PdfLayout.TILE * sf
                 val x0 = (left + k.col * tl).roundToInt()
                 val y0 = (top + k.row * tl).roundToInt()
-                val x1 = (left + k.col * tl + t.bitmap.width * sf).roundToInt()
-                val y1 = (top + k.row * tl + t.bitmap.height * sf).roundToInt()
+                val x1 = (left + k.col * tl + t.width * sf).roundToInt()
+                val y1 = (top + k.row * tl + t.height * sf).roundToInt()
                 drawImage(t.image, dstOffset = IntOffset(x0, y0), dstSize = IntSize(max(1, x1 - x0), max(1, y1 - y0)), filterQuality = FilterQuality.Low, colorFilter = f)
             }
         }
@@ -1343,14 +1250,14 @@ private fun DrawScope.drawPages(
 }
 
 /** Every [step]-th pixel of every [step]-th row, at most [NIGHT_SAMPLE_W] across: crisp text edges, unlike a scaled copy. */
-private fun samplePixels(b: Bitmap): Triple<IntArray, Int, Int> {
+private fun samplePixels(b: Rendered): Triple<IntArray, Int, Int>? {
     val step = max(1, (b.width + NIGHT_SAMPLE_W - 1) / NIGHT_SAMPLE_W)
     val sw = (b.width + step - 1) / step
     val sh = (b.height + step - 1) / step
     val row = IntArray(b.width)
     val out = IntArray(sw * sh)
     for (y in 0 until sh) {
-        b.getPixels(row, 0, b.width, 0, y * step, b.width, 1)
+        if (!b.row(y * step, row)) return null
         for (x in 0 until sw) out[y * sw + x] = row[x * step]
     }
     return Triple(out, sw, sh)
@@ -1358,13 +1265,13 @@ private fun samplePixels(b: Bitmap): Triple<IntArray, Int, Int> {
 
 /** Thumbnails of every page to jump to one; drawn small on the renderer's thread as they scroll in. */
 @Composable
-private fun PageGrid(session: PdfSession, sizes: List<PageSize>, current: Int, night: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
+private fun PageGrid(session: PdfSession<*>, sizes: List<PageSize>, current: Int, night: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
     val thumbs = remember(session) { mutableStateMapOf<Int, Rendered>() }
     val order = remember(session) { ArrayDeque<Int>() }
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = current)
     DisposableEffect(session) {
         onDispose {
-            thumbs.values.forEach { BitmapRecycler.later(it.bitmap) }
+            thumbs.values.forEach { it.free() }
             thumbs.clear()
         }
     }
@@ -1385,14 +1292,13 @@ private fun PageGrid(session: PdfSession, sizes: List<PageSize>, current: Int, n
                     val scale = thumbPx.toFloat() / max(1, size.width)
                     val bw = thumbPx
                     val bh = max(1, (size.height * scale).roundToInt())
-                    val bmp = try {
-                        session.call { pdf -> Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { pdf.render(p, it, scale) } }
+                    thumbs[p] = try {
+                        session.render(p, bw, bh, scale)
                     } catch (e: PdfError) {
                         return@LaunchedEffect
                     }
-                    thumbs[p] = Rendered(bmp, scale)
                     order.addLast(p)
-                    while (order.size > MAX_THUMBS) thumbs.remove(order.removeFirst())?.let { BitmapRecycler.later(it.bitmap) }
+                    while (order.size > MAX_THUMBS) thumbs.remove(order.removeFirst())?.free()
                 }
                 Column(
                     Modifier

@@ -27,6 +27,7 @@ dependencies {
     implementation(libs.sqlite.jdbc)
     implementation(libs.gst1.java.core)
     implementation(libs.jna)
+    implementation(libs.pdfbox)
 
     testImplementation(libs.junit)
 }
@@ -48,9 +49,32 @@ compose.desktop {
             linux {
                 menuGroup = "AudioVideo"
                 debMaintainer = "adudnik@gmail.com"
+                // Rendered from icon.svg by tools/desktop-icon.sh.
+                iconFile.set(project.file("icon.png"))
             }
         }
     }
+}
+
+// The package as jpackage leaves it, edited by deb/finish-deb.sh (docs/LINUX_DESKTOP_SPEC.md §7.3): the menu
+// entry lists the types the app opens, folders included, which the plugin's fileAssociation() can't register
+// (and it would redefine the system's types); the package depends on GStreamer, which jpackage can't see;
+// and the notices.
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>()
+    .matching { it.name == "packageDeb" || it.name == "packageReleaseDeb" }
+    .configureEach {
+        val templates = project.file("deb")
+        val out = destinationDir
+        inputs.dir(templates)
+        doLast {
+            val p = ProcessBuilder(File(templates, "finish-deb.sh").path, out.get().asFile.path).inheritIO().start()
+            check(p.waitFor() == 0) { "deb/finish-deb.sh failed" }
+        }
+    }
+
+// The window's own icon.
+tasks.named<ProcessResources>("processResources") {
+    from("icon.png") { rename { "media-viewer.png" } }
 }
 
 // The video measurement of docs/LINUX_DESKTOP_SPEC.md §4.2; tools/video-bench.sh passes the clips.

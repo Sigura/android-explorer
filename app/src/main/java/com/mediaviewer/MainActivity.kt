@@ -76,6 +76,8 @@ import com.mediaviewer.ui.common.CodeFonts
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.WaitIndicator
 import com.mediaviewer.ui.search.SearchScreen
+import com.mediaviewer.ui.pdf.AndroidPdfPlatform
+import com.mediaviewer.ui.pdf.LocalPdfPlatform
 import com.mediaviewer.ui.pdf.PdfScreen
 import com.mediaviewer.ui.editor.EditorScreen
 import com.mediaviewer.ui.playback.FULL_PLAYER_HEIGHT
@@ -125,6 +127,7 @@ class MainActivity : ComponentActivity() {
             val view = LocalView.current
             val platform = remember(view) { AndroidUiPlatform(this, view, vm.app.thumbnails) }
             val slideshow = remember { AndroidSlideshowPlatform(this, vm) }
+            val pdf = remember { AndroidPdfPlatform(this) }
             MediaViewerTheme(settings.theme, system = { systemColours(it) }) {
                 CompositionLocalProvider(
                     LocalThumbnails provides vm.thumbnails,
@@ -132,6 +135,7 @@ class MainActivity : ComponentActivity() {
                     LocalCodeFont provides CodeFonts::family,
                     LocalUiPlatform provides platform,
                     LocalSlideshowPlatform provides slideshow,
+                    LocalPdfPlatform provides pdf,
                 ) {
                     AppRoot(vm, onExit = ::finish)
                 }

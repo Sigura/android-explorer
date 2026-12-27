@@ -1,14 +1,12 @@
 package com.mediaviewer.ui.pdf
 
-import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import com.mediaviewer.data.pdf.PdfError
 import com.mediaviewer.data.pdf.PdfDocument
 import com.mediaviewer.data.pdf.PdfRendering
@@ -95,25 +93,44 @@ class PdfState(private val vm: AppViewModel, val screen: Screen.Pdf) {
     }
 }
 
+/** A rendered page or tile, the scale (px per point) it was rendered at, and the bitmap under it. */
+class Rendered(val image: ImageBitmap, val width: Int, val height: Int, val scale: Float, private val freeBitmap: () -> Unit, private val readRow: (Int, IntArray) -> Boolean) {
+    fun free() = freeBitmap()
+
+    /** Row [y] as `0xAARRGGBB` into [out]; false once freed. Main thread. */
+    fun row(y: Int, out: IntArray): Boolean = readRow(y, out)
+}
+
 /**
  * One open PDF for the viewer: the [PdfDocument] and the single thread every call on it runs on
- * (`PdfRenderer` is not thread-safe). Each call is under the thumbnails' decode watchdog, counted
+ * (`PdfRenderer` and PDFBox are not thread-safe). Each call is under the thumbnails' decode watchdog, counted
  * from when it starts; a call that times out leaves its thread behind and marks the session stuck,
  * so the screen shows the message instead of queueing more work behind it.
  */
-class PdfSession(private val rendering: PdfRendering<Bitmap>, private val file: File, private val password: String?) {
+class PdfSession<B>(private val platform: PdfPlatform<B>, private val file: File, private val password: String?) {
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "pdf-render").apply { isDaemon = true } }
     private val scope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
-    private var pdf: PdfDocument<Bitmap>? = null
+    private var pdf: PdfDocument<B>? = null
 
     @Volatile private var stuck = false
     private var closed = false
 
     /** Opens the file and reads each page's size here, on the renderer's thread (more time for long files). */
-    suspend fun open(): PdfDocument<Bitmap> = run(OPEN_MS) { rendering.open(file, password).also { pdf = it; it.sizes } }
+    suspend fun open(): PdfDocument<*> = run(OPEN_MS) { platform.rendering.open(file, password).also { pdf = it; it.sizes } }
 
-    suspend fun <T> call(block: (PdfDocument<Bitmap>) -> T): T = run(ThumbnailSource.DECODE_MS) { block(pdf ?: throw PdfError(PdfError.Kind.DAMAGED)) }
+    suspend fun <T> call(block: (PdfDocument<*>) -> T): T = run(ThumbnailSource.DECODE_MS) { block(doc()) }
 
+    /** The part of [page] at ([left], [top]) px, [width] × [height] px at [scale] px per point. */
+    suspend fun render(page: Int, width: Int, height: Int, scale: Float, left: Float = 0f, top: Float = 0f): Rendered {
+        val (b, image) = run(ThumbnailSource.DECODE_MS) {
+            val b = platform.bitmap(width, height)
+            doc().render(page, b, scale, left, top)
+            b to platform.image(b)
+        }
+        return Rendered(image, width, height, scale, { platform.free(b) }, { y, out -> platform.row(b, y, out) })
+    }
+
+    private fun doc(): PdfDocument<B> = pdf ?: throw PdfError(PdfError.Kind.DAMAGED)
     private suspend fun <T> run(ms: Long, block: () -> T): T {
         if (stuck) throw PdfError(PdfError.Kind.TIMEOUT)
         val started = CompletableDeferred<Unit>()
@@ -169,17 +186,5 @@ class PdfSession(private val rendering: PdfRendering<Bitmap>, private val file: 
 
     private companion object {
         const val OPEN_MS = ThumbnailSource.DECODE_MS * 3
-    }
-}
-
-/**
- * Bitmaps taken off the screen are recycled a little later, once the frame drawn without them
- * has reached the render thread (recycling one still in a display list would crash).
- */
-object BitmapRecycler {
-    private val main = Handler(Looper.getMainLooper())
-
-    fun later(b: Bitmap) {
-        main.postDelayed({ b.recycle() }, 500)
     }
 }

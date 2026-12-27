@@ -41,6 +41,11 @@ import com.mediaviewer.platform.Log
 import com.mediaviewer.platform.OtherApps
 import com.mediaviewer.ui.DroppedFiles
 import com.mediaviewer.ui.UiPlatform
+import com.mediaviewer.data.pdf.PdfRendering
+import com.mediaviewer.ui.pdf.PdfPlatform
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import java.awt.image.BufferedImage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -371,4 +376,55 @@ class DesktopOtherApps(private val errors: ErrorReporter) : OtherApps {
             false
         }
     }
+}
+
+/** The PDF viewer on Linux: PDFBox into AWT images, the AWT clipboard, and `xdg-open` for links. */
+object DesktopPdfPlatform : PdfPlatform<BufferedImage> {
+    override val rendering: PdfRendering<BufferedImage> = PdfBoxFile
+
+    override fun bitmap(width: Int, height: Int) = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+
+    override fun image(b: BufferedImage): ImageBitmap = b.toComposeImageBitmap()
+
+    override fun row(b: BufferedImage, y: Int, out: IntArray): Boolean {
+        b.getRGB(0, y, b.width, 1, out, 0, b.width)
+        return true
+    }
+
+    // The drawn copy is Skia's: the AWT image goes with the garbage collector.
+    override fun free(b: BufferedImage) = Unit
+
+    override fun copyText(label: String, text: String) {
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+    }
+
+    override val canShareText: Boolean get() = false
+
+    override fun shareText(text: String): Boolean = false
+
+    override fun openLink(uri: String) {
+        try {
+            ProcessBuilder("xdg-open", uri).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't open $uri", e)
+        }
+    }
+
+    // *Open with* lists the PDF editors too.
+    override val canEdit: Boolean get() = false
+
+    override fun edit(path: String) = Unit
+
+    // The window keeps the file open while minimised: nothing to give back.
+    @Composable
+    override fun OnStartStop(onChange: (Boolean) -> Unit) = Unit
+
+    @Composable
+    override fun isStarted(): Boolean = true
+
+    @Composable
+    override fun HideSystemBars(hidden: Boolean) = Unit
+
+    @Composable
+    override fun selectionHandles(): Pair<ImageBitmap, ImageBitmap>? = null
 }
