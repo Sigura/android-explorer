@@ -31,6 +31,9 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.mediaviewer.desktop.MainKt"
+        buildTypes.release.proguard {
+            configurationFiles.from(project.file("rules.pro"))
+        }
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
             // From suggestRuntimeModules: DataStore's protobuf uses sun.misc.Unsafe.
