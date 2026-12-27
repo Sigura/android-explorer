@@ -194,14 +194,26 @@ Each row is an interface in `core` (milestone 1), with the Android implementatio
 | GIF, APNG, animated WebP strips | Own codecs (`GifCodec`, `ApngAnim`, `WebpAnim`), already platform-free | The same code |
 | Text previews, document covers | `StaticLayout`, `TextPaint`, `Canvas` on a `Bitmap` | Skia paragraphs, or the tile drawn directly in Compose |
 | Video frames, duration, tags | `MediaMetadataRetriever`, `MediaExtractor` | The player library chosen below, or `ffprobe` / `ffmpeg` child processes under the watchdog |
-| Video in tiles and the slideshow | Media3 ExoPlayer on a `TextureView` (`SlideVideoView`, `TilePlayback`) | **Not chosen.** Media3 has no desktop build. Candidates: libVLC through vlcj, GStreamer through `gst1-java-core`, libmpv. All need the native library installed (a package dependency) and are LGPL or GPL, which must be checked against this project's licence (**verify**) |
+| Video in tiles and the slideshow | Media3 ExoPlayer on a `TextureView` (`SlideVideoView`, `TilePlayback`) | **Chosen (milestone 4): the system GStreamer through `gst1-java-core` 1.4.0** (LGPL-3.0, on JNA 5.19.1, Apache 2.0 / LGPL-2.1). `GstVideo` runs `playbin` with an `appsink`: GStreamer converts and scales each frame to the size asked for, and it becomes an immutable Skia image off the UI thread. Without GStreamer (`GstRuntime.available` false) videos keep their icons. The candidates, checked on 2026-12-27: vlcj is GPL-3.0+ (or a paid licence), so shipping it makes the whole app GPL; Ubuntu builds libmpv as GPL; gst1-java-core is LGPL and its jar ships unchanged (`rules.pro` keeps it), so the app's own licence is free. GStreamer is on every Ubuntu desktop (Videos uses it); H.264 needs `gstreamer1.0-libav`, and hardware decoding the `va` elements of `gstreamer1.0-plugins-bad` |
 | Listening (books, lectures) | `PlaybackService` + `BookPlayer` on Media3, media session, notification | The same player library, audio only. Media keys and the GNOME media widget need MPRIS over D-Bus (later, §5.2) |
 | PDF pages | Android's PDF renderer (`PdfFile`, `PdfGuard`) | Apache PDFBox (Apache 2.0) or PDFium bindings, in a child process if it can hang (**verify**) |
 | Databases | `SQLiteOpenHelper` (`MetaStore`, `HistoryStore`) | **Chosen: `org.xerial:sqlite-jdbc`** (Apache 2.0, SQLite and its native libraries in one jar, no required dependencies). The package runtime adds `java.sql`. `meta.db` (milestone 3) uses `MetaSchema` from `core`, which Android's `MetaStore` uses too, and keeps the schema version in `user_version` as `SQLiteOpenHelper` does. `history.db` (milestone 4) uses `HistorySchema` from `core` the same way: Android's tables, queries and migrations, never dropped. A database newer than the app is left alone and nothing is kept |
 | Settings | DataStore on a `Context` path | DataStore on the path in §3.5 |
 | MTP devices (phones, cameras) | `android.mtp` + USB host API behind `MtpDriver` | First: GNOME mounts MTP devices itself, and they are plain folders under `/run/user/$UID/gvfs/` (**verify** speed and the watchdog). Later, if needed: a `MtpDriver` on libmtp |
 
-**The video measurement (start of milestone 4).** A test window with 12 tiles playing 720p clips and one full-window 1080p video, on the reference machine, for each candidate. Pass: no dropped frames in the full-window video and under 150 % of one CPU core for the 12 tiles. If no candidate passes, the options are fewer playing tiles on Linux (first frame plus scrub strip only, which the tiles already do while a folder is listing) or the alternative in §10.
+**The video measurement (start of milestone 4).** A test window with 12 tiles playing 720p clips and one full-window 1080p video, on the reference machine. Pass: no dropped frames in the full-window video and under 150 % of one CPU core for the 12 tiles. If it fails, the options are fewer playing tiles on Linux (first frame plus scrub strip only, which the tiles already do while a folder is listing) or the alternative in §10.
+
+`tools/video-bench.sh [FOLDER]` runs it (`VideoBench.kt`, Gradle task `:desktop:videoBench`): without a folder it makes 20 s H.264 test clips (720p and 1080p, 30 fps) with ffmpeg; `COUNT=4` sets the number of tiles. It prints the process's CPU time in % of one core, the frames GStreamer delivered, the frames its sink dropped as late, and how often Compose redrew.
+
+Measured on 2026-12-28 in the build container (GStreamer 1.24.2, software decoding, Xvfb with software rendering, not the reference machine):
+
+| Phase | CPU (% of one core) | Delivered | Dropped |
+| --- | --- | --- | --- |
+| 12 tiles, 720p | 590 % | 355.9 fps of 360 | 0 |
+| 4 tiles, 720p | 226 % | 119.2 fps of 120 | 0 |
+| Full window, 1080p | 148–149 % | 29.8–29.9 fps of 30 | 0 |
+
+Decoding alone (`gst-launch-1.0` to a `fakesink`, same clips) took 445 % for the 12 tiles and 63 % for the 1080p video, so the 12-tile target fails here because of software decoding, not the app. The full-window video passes. The Android app plays at most 4 tiles at once (`MAX_LIVE` in `TilePlayback`), and the Linux tiles keep that cap. **To run on the reference machine** with GPU rendering and VA-API decoding before the tiles are judged.
 
 ---
 
@@ -477,7 +489,7 @@ Not checked, taken from the earlier plan or from general knowledge: everything m
 
 ## 10. Open questions
 
-1. **Video library** (§4.2): which candidate, and is its licence compatible with this project's? What is the project's licence? The repository has no `LICENSE` file.
+1. **Video library** (§4.2): decided, GStreamer through `gst1-java-core` (LGPL), because it leaves the project's licence open. Still open: the project's own licence; the repository has no `LICENSE` file.
 2. **If the video measurement fails:** fewer playing tiles on Linux, or go back to the native plan for the Linux app?
 3. **Source layout A or B** (§3.3): decided by the trial at the start of milestone 2.
 4. **A `media-viewer` command on `PATH`:** wanted? It needs a link in `/usr/bin`, which the plugin does not create.

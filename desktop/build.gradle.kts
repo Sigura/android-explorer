@@ -25,6 +25,8 @@ dependencies {
     // Android has org.json built in; SettingsStore keeps lists in it.
     implementation(libs.json)
     implementation(libs.sqlite.jdbc)
+    implementation(libs.gst1.java.core)
+    implementation(libs.jna)
 
     testImplementation(libs.junit)
 }
@@ -49,4 +51,12 @@ compose.desktop {
             }
         }
     }
+}
+
+// The video measurement of docs/LINUX_DESKTOP_SPEC.md §4.2; tools/video-bench.sh passes the clips.
+tasks.register<JavaExec>("videoBench") {
+    group = "verification"
+    description = "Plays 12 video tiles, then one full-window video, and prints CPU use and frame counts"
+    mainClass.set("com.mediaviewer.desktop.VideoBenchKt")
+    classpath = sourceSets["main"].runtimeClasspath
 }

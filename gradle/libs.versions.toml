@@ -21,6 +21,10 @@ junit = "4.13.2"
 json = "20240303"
 # meta.db on the Linux desktop (docs/LINUX_DESKTOP_SPEC.md §4.2).
 sqlite-jdbc = "3.55.0.0"
+# Video and audio on the Linux desktop through the system GStreamer (docs/LINUX_DESKTOP_SPEC.md §4.2): LGPL-3.0, kept out of ProGuard.
+gst1-java-core = "1.4.0"
+# gst1-java-core asks for [5.2.0,6.0); pinned so builds repeat.
+jna = "5.19.1"
 # SVG tiles (todo §10.10).
 androidsvg = "1.4"
 # JVM screenshot tests of the app's screens for the README.
@@ -66,6 +70,8 @@ androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg
 junit = { module = "junit:junit", version.ref = "junit" }
 json = { module = "org.json:json", version.ref = "json" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+gst1-java-core = { module = "org.freedesktop.gstreamer:gst1-java-core", version.ref = "gst1-java-core" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
