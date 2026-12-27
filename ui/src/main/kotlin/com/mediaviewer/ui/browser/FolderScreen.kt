@@ -433,6 +433,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     ev.key == Key.F5 -> vm.reload().let { true }
+                    ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
                     ctrl && ev.key == Key.H -> vm.toggleHidden().let { true }
                     shift && ev.key == Key.F4 && makeIn != null && !remote -> {
                         if (!platform.openTerminal(makeIn)) vm.errors.notify("No terminal app found", log = false)

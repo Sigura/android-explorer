@@ -10,6 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -27,8 +29,10 @@ val HOME_PANEL_WIDTH = 320.dp
  */
 @Composable
 fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> Unit) {
+    val shown by vm.settings.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth < HOME_PANEL_MIN_WIDTH || !(screen == Screen.Root || screen is Screen.Folder)) {
+        val hidden = !shown.homePanel && screen is Screen.Folder
+        if (maxWidth < HOME_PANEL_MIN_WIDTH || hidden || !(screen == Screen.Root || screen is Screen.Folder)) {
             content()
             return@BoxWithConstraints
         }

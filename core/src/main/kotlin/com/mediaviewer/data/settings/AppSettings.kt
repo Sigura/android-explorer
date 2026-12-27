@@ -30,6 +30,8 @@ data class AppSettings(
     val cropThresholdPct: Int = 10,
     val sort: SortSpec = SortSpec(),
     val showHidden: Boolean = false,
+    /** The home view as a panel beside the folder in wide windows (F9 hides it). */
+    val homePanel: Boolean = true,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val favourites: Set<String> = emptySet(),
     /** Files kept at the top of their folder, after its folders, and first in its slideshow (README §2, "Folder view"). */

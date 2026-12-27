@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.nio.file.ClosedWatchServiceException
@@ -109,18 +110,159 @@ class LocalFiles(private val paths: List<String>) : DroppedFiles {
         FileOps.transfer(paths, destDir, move = false, onProgress)
 }
 
-/** Drives: the home folder, and what is mounted under /media/$USER, /run/media/$USER and /mnt. */
+/**
+ * Drives, as Dolphin's *Devices*: the home folder, the file system, the partitions `lsblk` reports
+ * (USB drives and cards also when not mounted, so a click mounts them), and other mounts under
+ * /media/$USER, /run/media/$USER and /mnt. Mounting and unmounting go through `udisksctl`, which
+ * needs no root for the user's own drives.
+ */
 object LinuxVolumes : VolumeSource {
     private val user = System.getProperty("user.name")
     private val roots = listOf("/media/$user", "/run/media/$user", "/mnt")
 
+    /** A partition as `lsblk` lists it. */
+    data class Block(
+        val path: String,
+        val parent: String?,
+        val label: String?,
+        val mountpoint: String?,
+        val removable: Boolean,
+        val hotplug: Boolean,
+        val size: Long,
+        val fstype: String?,
+        val type: String,
+        val model: String?,
+    )
+
     override fun list(): List<Volume> {
         val home = File(System.getProperty("user.home"))
-        val mounted = mountPoints().filter { p -> roots.any { p.startsWith("$it/") } }.map(::File)
-        return listOf(volume(home, "Home", removable = false)) + mounted.filter { it.canRead() }.map { volume(it, it.name, removable = true) }
+        val blocks = blocks()
+        val fromBlocks = volumes(blocks) { File(it).let { f -> f.usableSpace to f.totalSpace } }
+        val known = fromBlocks.map { it.path }.toSet()
+        val mounted = mountPoints().filter { p -> p !in known && roots.any { p.startsWith("$it/") } }.map(::File)
+        return listOf(volume(home, "Home", removable = false), volume(File("/"), "File system", removable = false)) +
+            fromBlocks + mounted.filter { it.canRead() }.map { volume(it, it.name, removable = true) } + phones()
+    }
+
+    /** GNOME's gvfs folder, where it mounts phones and cameras (MTP, PTP) for every app. */
+    private val gvfs: File by lazy {
+        val runtime = System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.startsWith("/") }
+            ?: uid()?.let { "/run/user/$it" }
+        File(runtime ?: "/nonexistent", "gvfs")
+    }
+
+    private fun uid(): String? = try {
+        File("/proc/self/status").readLines().firstOrNull { it.startsWith("Uid:") }?.split(Regex("\\s+"))?.getOrNull(1)
+    } catch (e: IOException) {
+        null
+    }
+
+    /** Phones and cameras GNOME has mounted: plain folders, removed when unplugged, so no Unmount. */
+    private fun phones(): List<Volume> =
+        gvfs.listFiles().orEmpty().filter { it.isDirectory && phoneLabel(it.name) != null }.sortedBy { it.name }
+            .map { Volume(it.path, phoneLabel(it.name)!!, removable = true, freeBytes = 0, totalBytes = 0, device = true) }
+
+    /** `mtp:host=SAMSUNG_Android_R58M12345` → `SAMSUNG Android R58M12345`; null for other gvfs mounts (network shares). */
+    fun phoneLabel(dir: String): String? {
+        val scheme = dir.substringBefore(':')
+        if (scheme != "mtp" && scheme != "gphoto2") return null
+        val host = dir.substringAfter("host=", "").substringBefore(',')
+        val name = java.net.URLDecoder.decode(host, Charsets.UTF_8).replace('_', ' ').trim()
+        // Older gvfs names a camera by its USB port, `[usb:001,004]`.
+        return name.takeIf { it.isNotEmpty() && !it.startsWith("[") } ?: if (scheme == "mtp") "Phone" else "Camera"
     }
 
     private fun volume(f: File, label: String, removable: Boolean) = Volume(f.path, label, removable, f.usableSpace, f.totalSpace)
+
+    /**
+     * The partitions worth showing: file systems other than swap, outside the system's own mount
+     * points; unmounted ones only on removable drives. [space] gives free and total bytes of a folder.
+     */
+    fun volumes(blocks: List<Block>, space: (String) -> Pair<Long, Long>): List<Volume> {
+        val parents = blocks.associateBy { it.path }
+        return blocks.mapNotNull { b ->
+            if (b.fstype == null || b.fstype == "swap" || b.type == "loop") return@mapNotNull null
+            val drive = b.parent?.let(parents::get)
+            val removable = b.removable || b.hotplug || drive?.removable == true || drive?.hotplug == true
+            val label = b.label ?: drive?.model?.trim()?.takeIf { it.isNotEmpty() } ?: "${formatBytes(b.size)} drive"
+            val mp = b.mountpoint
+            when {
+                mp == null -> if (removable) Volume(b.path, label, true, 0, b.size, blockDevice = b.path, mounted = false, ejectable = removable) else null
+                isSystem(mp) -> null
+                else -> space(mp).let { (free, total) -> Volume(mp, label, removable, free, total, blockDevice = b.path, ejectable = removable) }
+            }
+        }
+    }
+
+    private fun isSystem(mp: String) =
+        mp == "/" || mp == "/home" || mp == "[SWAP]" || mp.startsWith("/boot") || mp == "/efi" || mp.startsWith("/snap") || mp.startsWith("/var/") || mp.startsWith("/usr")
+
+    private fun formatBytes(n: Long): String {
+        val gb = n / 1e9
+        return if (gb >= 1) "%.0f GB".format(gb) else "%.0f MB".format(n / 1e6)
+    }
+
+    /** `lsblk -J -l` output, as [Block]s. */
+    fun parseLsblk(json: String): List<Block> {
+        val arr = JSONObject(json).optJSONArray("blockdevices") ?: return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            fun str(k: String) = o.optString(k).takeIf { !o.isNull(k) && it.isNotEmpty() }
+            Block(
+                path = o.getString("path"),
+                parent = str("pkname")?.let { if (it.startsWith("/")) it else "/dev/$it" },
+                label = str("label"),
+                mountpoint = str("mountpoint"),
+                removable = o.optBoolean("rm"),
+                hotplug = o.optBoolean("hotplug"),
+                size = o.optLong("size"),
+                fstype = str("fstype"),
+                type = o.optString("type"),
+                model = str("model"),
+            )
+        }
+    }
+
+    private fun blocks(): List<Block> = try {
+        val p = ProcessBuilder("lsblk", "-J", "-l", "-b", "-o", "PATH,PKNAME,LABEL,MOUNTPOINT,RM,HOTPLUG,SIZE,FSTYPE,TYPE,MODEL").start()
+        val out = p.inputStream.bufferedReader().readText()
+        if (p.waitFor() == 0) parseLsblk(out) else emptyList()
+    } catch (e: IOException) {
+        Log.w(TAG, "No lsblk", e)
+        emptyList()
+    } catch (e: org.json.JSONException) {
+        Log.w(TAG, "lsblk output not understood", e)
+        emptyList()
+    }
+
+    override fun canUnmount(v: Volume): Boolean = v.blockDevice != null && v.mounted && v.removable
+
+    override fun mount(v: Volume): String {
+        val dev = v.blockDevice ?: throw IOException("${v.label} isn't a drive")
+        udisks("mount", "-b", dev)
+        return blocks().firstOrNull { it.path == dev }?.mountpoint ?: throw IOException("${v.label} was mounted, but its folder wasn't found")
+    }
+
+    override fun unmount(v: Volume) {
+        val dev = v.blockDevice ?: throw IOException("${v.label} isn't a drive")
+        udisks("unmount", "-b", dev)
+        if (!v.ejectable) return
+        // The drive itself, once none of its partitions is mounted.
+        val blocks = blocks()
+        val drive = blocks.firstOrNull { it.path == dev }?.parent ?: dev
+        if (blocks.none { it.parent == drive && it.mountpoint != null }) udisks("power-off", "-b", drive)
+    }
+
+    /** Runs `udisksctl`; its message on failure. */
+    private fun udisks(vararg args: String) {
+        val p = try {
+            ProcessBuilder(listOf("udisksctl") + args).redirectErrorStream(true).start()
+        } catch (e: IOException) {
+            throw IOException("this needs udisksctl (the udisks2 package)", e)
+        }
+        val out = p.inputStream.bufferedReader().readText().trim()
+        if (p.waitFor() != 0) throw IOException(out.lineSequence().lastOrNull { it.isNotBlank() }?.removePrefix("Error ")?.take(200) ?: "udisksctl failed")
+    }
 
     /** Mount points from /proc/self/mounts; spaces in them are written as `\040`. */
     private fun mountPoints(): List<String> = try {
@@ -130,17 +272,18 @@ object LinuxVolumes : VolumeSource {
         emptyList()
     }
 
-    /** Polls the mount table every 2 s: inotify doesn't report /proc changes. */
+    /** Polls the mount table, gvfs and the plugged-in disks every 2 s: inotify doesn't report /proc changes. */
     fun watch(onChange: () -> Unit): AutoCloseable {
         val worker = thread(isDaemon = true, name = "mounts") {
-            var last = mountPoints()
+            fun snapshot() = mountPoints() + phones().map { it.path } + File("/dev/disk/by-id").list().orEmpty().sorted()
+            var last = snapshot()
             while (true) {
                 try {
                     Thread.sleep(2_000)
                 } catch (e: InterruptedException) {
                     return@thread
                 }
-                val now = mountPoints()
+                val now = snapshot()
                 if (now != last) {
                     last = now
                     onChange()

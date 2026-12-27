@@ -1226,6 +1226,54 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         }
     }
 
+    /** F9: the home panel beside the folder in wide windows, shown or hidden. */
+    fun toggleHomePanel() {
+        settingsStore.update { it.copy(homePanel = !it.homePanel) }
+    }
+
+    fun canUnmount(v: Volume): Boolean = mv.volumes.canUnmount(v)
+
+    /** A drive plugged in but not mounted: mounted, then opened. */
+    fun mountAndOpen(v: Volume) {
+        var job: Job? = null
+        setBusy("Mounting ${v.label}…", onStop = { job?.cancel() }) {
+            job = viewModelScope.launch {
+                try {
+                    val path = withContext(Dispatchers.IO) { mv.volumes.mount(v) }
+                    refreshVolumes()
+                    openFolder(path)
+                } catch (e: java.io.IOException) {
+                    errors.notify("Couldn't mount ${v.label}: ${e.message}", log = false)
+                }
+            }
+            job?.join()
+        }
+    }
+
+    /** ⏏ on a drive: unmounted (and powered off when it can be), leaving its folders first. */
+    fun unmount(v: Volume) {
+        _listing.value?.let { l ->
+            if (l.path == v.path || l.path.startsWith(v.path + "/")) {
+                l.close()
+                _listing.value = null
+                _screen.value = Screen.Root
+            }
+        }
+        var job: Job? = null
+        setBusy("Unmounting ${v.label}…", onStop = { job?.cancel() }) {
+            job = viewModelScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { mv.volumes.unmount(v) }
+                    errors.notify(if (v.ejectable) "${v.label} can be removed" else "${v.label} unmounted", log = false)
+                } catch (e: java.io.IOException) {
+                    errors.notify("Couldn't unmount ${v.label}: ${e.message}", log = false)
+                }
+                refreshVolumes()
+            }
+            job?.join()
+        }
+    }
+
     /** Ctrl + H: hidden files shown or not, as the setting in Settings. */
     fun toggleHidden() {
         settingsStore.update { it.copy(showHidden = !it.showHidden) }
