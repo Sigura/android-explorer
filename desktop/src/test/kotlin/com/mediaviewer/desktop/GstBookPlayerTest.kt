@@ -1,6 +1,7 @@
 package com.mediaviewer.desktop
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.settings.SettingsStore
 import com.mediaviewer.data.ErrorReporter
@@ -106,6 +107,25 @@ class GstBookPlayerTest {
         assertTrue(history.files(dir.path)[File(dir, "02.wav").path]!!.finished)
         assertTrue(p.isFinished(dir.path))
         assertFalse(p.state.value!!.playing)
+        p.close()
+    }
+
+    /** A recent folder (todo §12) plays the files it lists, from two folders, not the tapped file's whole folder. */
+    @Test
+    fun aRecentFolderPlaysTheFilesItLists() = gst {
+        val music = book(1, 1, 1)
+        val notes = tmp.newFolder("Notes").also { wav(File(it, "memo.wav"), 1) }
+        val listed = listOf(File(notes, "memo.wav"), File(music, "02.wav"), File(music, "photo.jpg").apply { writeBytes(ByteArray(8)) })
+            .map { FolderScanner.entryFor(it, showHidden = false)!! }
+        val history = SqliteHistoryStore(File(tmp.root, "history.db"))
+        val p = player(history)
+        assertTrue(p.playFrom(listed[0].path, listed))
+        assertEquals(2, p.waitUntil { it != null && it.playing }!!.count)
+        p.waitUntil { it != null && it.index == 1 && it.path == listed[1].path }
+        withTimeout(10_000) { while (history.files(music.path)[listed[1].path]?.finished != true) delay(50) }
+        delay(500)
+        assertFalse(history.folder(music.path)?.finished == true)
+        assertFalse(history.folder(notes.path)?.finished == true)
         p.close()
     }
 

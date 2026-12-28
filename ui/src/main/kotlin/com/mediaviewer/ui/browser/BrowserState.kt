@@ -120,7 +120,7 @@ class BrowserState(
             e.isMedia -> vm.openSlideshow(e)
             e.type == MediaType.PARTIAL || selectionMode -> Unit
             // The book player (todo §4.1); other apps from the context menu.
-            e.type == MediaType.OTHER && e.other == OtherKind.AUDIO -> vm.playAudio(e, orElse = { openWith(e, chooser = false) })
+            e.type == MediaType.OTHER && e.other == OtherKind.AUDIO -> vm.playAudio(e, orElse = { openWith(e, chooser = false) }, listed = entries.takeIf { inRecent })
             // The viewer (README §3.11); other apps from the context menu.
             e.type == MediaType.OTHER && e.other == OtherKind.PDF -> vm.openPdf(e)
             canEdit(e) && vm.settings.value.textInApp -> edit(e)

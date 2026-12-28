@@ -225,6 +225,8 @@ class GstBookPlayer(
     override val extras: StateFlow<TrackExtras<ImageBitmap>?> = _extras.asStateFlow()
 
     private var folder: String? = null
+    /** The queue is a recent folder's files ([ResumePoint.listed]): its end marks no book finished. */
+    private var listed = false
     private var queue: List<FileEntry> = emptyList()
     private var index = 0
     private var speed = 1f
@@ -273,8 +275,10 @@ class GstBookPlayer(
         return point.queue.getOrNull(point.index)?.path
     }
 
-    override suspend fun playFrom(path: String): Boolean {
-        val point = withContext(Dispatchers.IO) { BookFolder.startAt(path, history, legacyCharset()) } ?: return false
+    override suspend fun playFrom(path: String, listed: List<FileEntry>?): Boolean {
+        val point = withContext(Dispatchers.IO) {
+            if (listed != null) BookFolder.startIn(path, listed, history) else BookFolder.startAt(path, history, legacyCharset())
+        } ?: return false
         withContext(thread) { start(point) }
         return true
     }
@@ -283,6 +287,7 @@ class GstBookPlayer(
         if (audio == null) return
         save()
         folder = point.folder
+        listed = point.listed
         queue = point.queue
         speed = point.speed
         music = point.music
@@ -568,7 +573,7 @@ class GstBookPlayer(
                 playing = false
                 ended = true
                 saveJob?.cancel()
-                folder?.let { f -> scope.launch(Dispatchers.IO) { history.markBookFinished(f, true) } }
+                folder?.takeIf { !listed }?.let { f -> scope.launch(Dispatchers.IO) { history.markBookFinished(f, true) } }
                 if (atEndOfFile) cancelSleepNow()
                 publish()
             }

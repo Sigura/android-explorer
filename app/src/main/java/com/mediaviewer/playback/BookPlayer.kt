@@ -101,8 +101,10 @@ class BookPlayer(private val app: MediaViewerApp) : BookPlayback<ImageBitmap> {
     }
 
     /** Plays [path]'s folder from that file (a tap on an audio file, todo §4.1). False when it can't be played. */
-    override suspend fun playFrom(path: String): Boolean {
-        val point = withContext(Dispatchers.IO) { BookFolder.startAt(path, app.history, app.legacyCharset()) } ?: return false
+    override suspend fun playFrom(path: String, listed: List<FileEntry>?): Boolean {
+        val point = withContext(Dispatchers.IO) {
+            if (listed != null) BookFolder.startIn(path, listed, app.history) else BookFolder.startAt(path, app.history, app.legacyCharset())
+        } ?: return false
         start(point)
         return true
     }
@@ -110,6 +112,7 @@ class BookPlayer(private val app: MediaViewerApp) : BookPlayback<ImageBitmap> {
     private fun start(point: ResumePoint) {
         val items = PlaybackService.mediaItems(point)
         setMusic(point.music)
+        PlaybackService.listedQueue = point.listed
         connect { c ->
             c.volume = 1f
             c.setMediaItems(items, point.index, point.positionMs)

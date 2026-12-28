@@ -352,6 +352,17 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (yes) viewModelScope.launch { startBook(s.folder, s.showPlayer) }
     }
 
+    /** A recent folder's *Listen* (todo §12): the files [listed] there, from the first. */
+    fun playListed(listed: List<FileEntry>, showPlayer: Boolean = false) {
+        val first = Book.listedQueue(listed).firstOrNull() ?: return errors.notify("Nothing to play here", _listing.value?.path ?: "", log = false)
+        viewModelScope.launch {
+            if (!bookPlayer.playFrom(first.path, listed)) return@launch errors.notify("Can't play ${first.name}", first.path, log = false)
+            _focusTarget.value = first.path
+            if (showPlayer) _overlay.value = Overlay.PLAYER
+            batteryHint()
+        }
+    }
+
     private suspend fun startBook(path: String, showPlayer: Boolean) {
         val first = bookPlayer.play(path)
         // The folder view focuses the file playing (README §2, "Listening").
@@ -382,10 +393,13 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         )
     }
 
-    /** A tap on an audio file: its folder plays from that file, and the player screen opens (todo §4.1). */
-    fun playAudio(entry: FileEntry, orElse: () -> Unit) {
+    /**
+     * A tap on an audio file: its folder plays from that file, and the player screen opens (todo §4.1).
+     * In a recent folder (todo §12) the files [listed] there play instead of the file's real folder.
+     */
+    fun playAudio(entry: FileEntry, orElse: () -> Unit, listed: List<FileEntry>? = null) {
         viewModelScope.launch {
-            if (bookPlayer.playFrom(entry.path)) {
+            if (bookPlayer.playFrom(entry.path, listed)) {
                 _overlay.value = Overlay.PLAYER
                 batteryHint()
             } else {

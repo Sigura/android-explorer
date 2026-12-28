@@ -210,7 +210,7 @@ class PlaybackService : MediaSessionService() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 currentPath?.let { write(it, 0, finished = true) }
-                val folder = currentPath?.let(BookFolder::parentOf)
+                val folder = currentPath?.let(BookFolder::parentOf)?.takeIf { !listedQueue }
                 if (folder != null) app.appScope.launch(Dispatchers.IO) { app.history.markBookFinished(folder, true) }
                 stopWhenIdle()
             }
@@ -326,6 +326,9 @@ class PlaybackService : MediaSessionService() {
          * [BookPlayer], which runs in the same process, when a book starts or shuffle changes.
          */
         @Volatile var musicMode = false
+
+        /** The queue is a recent folder's files ([ResumePoint.listed]): its end marks no book finished. */
+        @Volatile var listedQueue = false
 
         private const val SAVE_EVERY_MS = 5_000L
         private const val ARTWORK_PX = 512
