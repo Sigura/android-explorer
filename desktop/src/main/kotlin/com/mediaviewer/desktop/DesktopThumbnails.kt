@@ -7,6 +7,7 @@ import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.meta.MediaMeta
 import com.mediaviewer.data.meta.MetaStorage
 import com.mediaviewer.data.tags.FileSource
+import com.mediaviewer.data.tags.MediaTags
 import com.mediaviewer.data.thumbs.ApngAnim
 import com.mediaviewer.data.thumbs.ApngFrame
 import com.mediaviewer.data.thumbs.FrameOps
@@ -199,8 +200,6 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         out
     }
 
-    // Videos: no decoder on Linux yet (milestone 4). The tile keeps its icon; nothing is cached.
-
     override suspend fun videoMeta(entry: FileEntry): MediaMeta {
         if (!GstRuntime.available) return MediaMeta(0, 0, 0, 0)
         meta.get(entry.path, entry.size, entry.mtime)?.let { return it }
@@ -302,10 +301,12 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         return Thumb.Cover(Still(bmp.toComposeImageBitmap(), size.width, size.height), "$pages p.", fit = false)
     }
 
-    // Pictures inside audio files and APK icons: no library for them on Linux yet.
+    override fun audioArt(path: String): Pair<ByteArray?, Long> {
+        val file = File(path)
+        return MediaTags.tags(file).picture to (if (GstRuntime.available) GstAudio.durationOf(file) else 0L)
+    }
 
-    override fun audioArt(path: String): Pair<ByteArray?, Long> = null to 0L
-
+    // APK icons need Android's package parser: the tile keeps its icon.
     override fun apk(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? = null
 
     override fun svg(file: File, gzip: Boolean, w: Int, h: Int): Thumb.Cover<ImageBitmap>? {
