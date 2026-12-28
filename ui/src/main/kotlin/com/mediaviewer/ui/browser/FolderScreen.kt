@@ -80,6 +80,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -320,6 +321,14 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
     }
     platform.BackHandler(enabled = filtering || filterBar) { clearFilter() }
+    DisposableEffect(listing.path) {
+        onDispose { vm.leaveSelection(listing.path, browser.selection) }
+    }
+    LaunchedEffect(Unit) {
+        vm.folderFocus.collect {
+            if (!gridHasFocus) vm.setFocusTarget(grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: BACK_KEY)
+        }
+    }
     LaunchedEffect(Unit) {
         vm.folderTyping.collect { typed ->
             if (browser.placing || browser.arranging) return@collect
