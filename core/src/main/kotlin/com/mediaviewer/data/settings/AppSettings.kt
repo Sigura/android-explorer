@@ -38,6 +38,8 @@ data class AppSettings(
     val homeHidden: Set<String> = emptySet(),
     /** The information panel at the right of the folder in wide windows (F11). */
     val infoPanel: Boolean = false,
+    /** Its width in dp, dragged by its edge: from `SettingsStorage.INFO_PANEL_MIN_DP` to half the window. */
+    val infoPanelDp: Int = 340,
     /** The details view (a table) instead of tiles, in wide windows (Ctrl + 2; Ctrl + 1 back to tiles). */
     val detailsView: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,

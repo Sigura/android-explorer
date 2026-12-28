@@ -172,6 +172,12 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import com.mediaviewer.data.settings.SettingsStorage
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
 
 const val BACK_KEY = ".."
 
@@ -876,15 +882,36 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
     // Dolphin's information panel (F11), in windows wide enough for it beside the grid.
     if (settings.infoPanel && wide) {
+        // Its edge drags it wider or narrower, as the home panel's does (todo §14.6); saved when the drag ends.
+        val density = LocalDensity.current
+        val widest = with(density) { LocalWindowInfo.current.containerSize.width.toDp() } / 2
+        fun fit(w: Dp) = w.coerceIn(SettingsStorage.INFO_PANEL_MIN_DP.dp, widest.coerceAtLeast(SettingsStorage.INFO_PANEL_MIN_DP.dp))
+        var dragged by remember { mutableStateOf<Dp?>(null) }
+        val panelW = fit(dragged ?: settings.infoPanelDp.dp)
+        val drag = rememberDraggableState { px -> dragged = fit((dragged ?: panelW) - with(density) { px.toDp() }) }
         VerticalDivider()
-        InfoPanel(
-            browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
-            listing.path, entries, gate,
-            onPlay = { e ->
-                if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) })
-            },
-            modifier = Modifier.width(INFO_PANEL_WIDTH).fillMaxHeight(),
-        )
+        Box(Modifier.width(panelW).fillMaxHeight()) {
+            InfoPanel(
+                browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
+                listing.path, entries, gate, panelW,
+                onPlay = { e ->
+                    if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) })
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .width(8.dp)
+                    .fillMaxHeight()
+                    .pointerHoverIcon(platform.resizeCursor)
+                    .semantics { contentDescription = "Drag to resize the information panel" }
+                    .draggable(drag, Orientation.Horizontal, onDragStopped = {
+                        dragged?.let { w -> vm.settingsStore.update { it.copy(infoPanelDp = w.value.toInt()) } }
+                        dragged = null
+                    }),
+            )
+        }
     }
     }
 }
