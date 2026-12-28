@@ -7,6 +7,7 @@ import com.mediaviewer.data.UiMessage
 import com.mediaviewer.data.abandonable
 import com.mediaviewer.data.fs.Drafts
 import com.mediaviewer.data.fs.FileChanges
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.TextDoc
@@ -1254,48 +1255,65 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val listing = _listing.value
         val archiveName = Archives.split(destDir)?.first?.substringAfterLast('/') ?: destDir.substringAfterLast('/')
         var job: Job? = null
-        setBusy("Adding…", onStop = { job?.cancel() }) {
-            val id = _busy.value?.id ?: 0L
-            job = viewModelScope.launch(Dispatchers.IO) {
-                val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "adding-${System.nanoTime()}")
-                try {
-                    val files = local ?: run {
-                        staging.mkdirs()
-                        val r = stage!!(staging.path) { i, n, name -> viewModelScope.launch { updateBusy(id, "Copying ${i + 1} / $n: $name", i.toFloat() / n) } }
-                        r.failed.forEach { (p, why) -> errors.readError(p, why) }
-                        staging.listFiles()?.toList().orEmpty()
-                    }
-                    if (files.isEmpty()) return@launch
-                    viewModelScope.launch { updateBusy(id, "Writing $archiveName…", null) }
-                    val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
-                    val backup = Archives.add(destDir, files) { ensureActive() }
-                    if (move) {
-                        Archives.discard(backup)
-                        files.forEach { it.deleteRecursively() }
-                        FileChanges.changed(*files.map { it.path }.toTypedArray())
-                    }
-                    withContext(Dispatchers.Main) {
-                        val text = "${if (move) "Moved" else "Added"} ${files.size} to $archiveName"
-                        if (move) {
-                            files.forEach { listing?.remove(it.path) }
-                            errors.notify(text, log = false)
-                        } else if (replaced == 0) {
-                            Archives.discard(backup)
-                            errors.notify(text, log = false)
-                        } else {
-                            archiveUndo("$text, $replaced replaced", backup)
-                        }
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    errors.notify("Couldn't add to $archiveName: ${e.message}", destDir, important = true)
-                } finally {
-                    staging.deleteRecursively()
-                    withContext(NonCancellable + Dispatchers.Main) { after() }
+        val count = local?.size ?: 0
+        val op = FileOperations.start(
+            if (move) FileOperations.Kind.MOVE else FileOperations.Kind.ARCHIVE,
+            "${if (move) "Moving" else "Adding"} ${if (count == 0) "files" else if (count == 1) "1 item" else "$count items"} to $archiveName",
+            count = count,
+            onStop = { job?.cancel() },
+        )
+        job = FileOperations.scope.launch(FileOperations.Context(op)) {
+            val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "adding-${System.nanoTime()}")
+            try {
+                val files = local ?: run {
+                    staging.mkdirs()
+                    val r = stage!!(staging.path) { i, n, name -> op.progress(i, n, name) }
+                    r.failed.forEach { (p, why) -> errors.readError(p, why) }
+                    staging.listFiles()?.toList().orEmpty()
                 }
+                if (files.isEmpty()) return@launch
+                op.progress(0, 1, "writing $archiveName")
+                val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
+                val backup = Archives.add(destDir, files, archiveCheck(op))
+                if (move) {
+                    Archives.discard(backup)
+                    files.forEach { it.deleteRecursively() }
+                    FileChanges.changed(*files.map { it.path }.toTypedArray())
+                }
+                withContext(Dispatchers.Main) {
+                    val text = "${if (move) "Moved" else "Added"} ${files.size} to $archiveName"
+                    if (move) {
+                        files.forEach { listing?.remove(it.path) }
+                        errors.notify(text, log = false)
+                    } else if (replaced == 0) {
+                        Archives.discard(backup)
+                        errors.notify(text, log = false)
+                    } else {
+                        archiveUndo("$text, $replaced replaced", backup)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors.notify("Couldn't add to $archiveName: ${e.message}", destDir, important = true)
+            } finally {
+                op.finish()
+                staging.deleteRecursively()
+                withContext(NonCancellable + Dispatchers.Main) { after() }
             }
-            job?.join()
+        }
+    }
+
+    /**
+     * What an archive rewrite runs between entries for [op]: Stop throws, and a pause holds the
+     * writing thread until it continues (the rewrite itself doesn't suspend).
+     */
+    private suspend fun archiveCheck(op: FileOperations.Handle): () -> Unit {
+        val job = coroutineContext[Job]
+        return {
+            job?.ensureActive()
+            if (FileOperations.ops.value.any { it.id == op.id && it.state == FileOperations.State.PAUSED }) kotlinx.coroutines.runBlocking { op.awaitRunning() }
+            job?.ensureActive()
         }
     }
 
@@ -1323,7 +1341,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         }
         copyWithSummary(destDir, entries.size, move, after = {
             if (move) entries.forEach { e -> if (!File(e.path).exists()) listing?.remove(e.path) }
-        }) { progress -> FileOps.transfer(entries.map { it.path }, destDir, move, progress) }
+        }, bytesOf = entries.map { it.path }.takeIf { !move }) { progress -> FileOps.transfer(entries.map { it.path }, destDir, move, progress) }
     }
 
     /**
@@ -1352,8 +1370,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             }),
             undoDismissed = { backup?.let { b -> viewModelScope.launch(Dispatchers.IO) { Archives.discard(b) } } },
         ) { progress ->
-            val job = coroutineContext[Job]
-            val check = { job?.ensureActive(); Unit }
+            val check = archiveCheck(coroutineContext[FileOperations.Context]!!.handle)
             val r = Archives.unpack(entries.map { it.path }, File(destDir), progress) { s, t -> out += s to t }
             if (move && out.isNotEmpty()) {
                 try {
@@ -1411,8 +1428,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         moved: MutableList<String>,
         progress: (Int, Int, String) -> Unit,
     ): FileOps.Result {
-        val job = coroutineContext[Job]
-        val check = { job?.ensureActive(); Unit }
+        val check = coroutineContext[FileOperations.Context]?.handle?.let { archiveCheck(it) } ?: coroutineContext[Job].let { j -> { j?.ensureActive(); Unit } }
         if (!Archives.isWritable(destDir)) return FileOps.Result(0, entries.map { it.path to "the archive can't be changed" })
         if (move && from == Archives.split(destDir)?.first) {
             progress(0, 1, destDir.substringAfterLast('/'))
@@ -1457,7 +1473,6 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val listing = _listing.value
         val moved = java.util.Collections.synchronizedList(ArrayList<String>())
         copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }) { progress ->
-            val job = coroutineContext[Job]
             val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "sending-${System.nanoTime()}")
             try {
                 staging.mkdirs()
@@ -1471,7 +1486,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 val failed = sent.failed.map { (p, why) -> (sourceOf[p] ?: p) to why } + r.failed
                 if (!move || sent.failed.isNotEmpty()) return@copyWithSummary FileOps.Result(sent.done, failed)
                 try {
-                    Archives.discard(Archives.delete(out.map { it.first }) { job?.ensureActive() })
+                    Archives.discard(Archives.delete(out.map { it.first }, archiveCheck(coroutineContext[FileOperations.Context]!!.handle)))
                     moved += out.map { it.first }
                 } catch (e: java.io.IOException) {
                     return@copyWithSummary FileOps.Result(0, out.map { it.first to "copied, but it couldn't be taken out of its archive: ${e.message}" } + failed)
@@ -1768,32 +1783,40 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         /** Offered as *Undo* on the summary when everything went (a drop moved with Shift). */
         undo: (() -> Unit)? = null,
         undoDismissed: () -> Unit = {},
+        /** Local files whose sizes add up to all the bytes the work writes. */
+        bytesOf: List<String>? = null,
         work: suspend (onProgress: (index: Int, total: Int, name: String) -> Unit) -> FileOps.Result,
     ) {
         val verb = if (move) "Moving" else "Copying"
+        val name = destDir.substringAfterLast('/')
+        // In the list of operations (todo §14.18), in the app's scope: it goes on when this window closes.
         var job: Job? = null
-        setBusy("$verb…", onStop = { job?.cancel() }) {
-            val id = _busy.value?.id ?: 0L
-            job = viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val r = work { i, n, name -> viewModelScope.launch { updateBusy(id, "$verb ${i + 1} / $n: $name", i.toFloat() / n) } }
-                    withContext(Dispatchers.Main) {
-                        val name = destDir.substringAfterLast('/')
-                        when {
-                            r.failed.isEmpty() && undo != null && r.done > 0 ->
-                                errors.message(UiMessage("${if (move) "Moved" else "Copied"} ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, onDismiss = undoDismissed, important = true))
-                            r.failed.isEmpty() -> if (r.done > 0 || !quietIfNothing) errors.notify("${if (move) "Moved" else "Copied"} ${r.done} to $name", log = false)
-                            else -> {
-                                r.failed.forEach { (p, why) -> errors.readError(p, why) }
-                                errors.notify("${r.failed.size} of $total couldn't be ${if (move) "moved" else "copied"}: ${r.failed[0].second}", r.failed[0].first)
-                            }
+        val op = FileOperations.start(
+            if (move) FileOperations.Kind.MOVE else FileOperations.Kind.COPY,
+            "$verb ${if (total == 1) "1 item" else "$total items"} to $name",
+            count = total,
+            onStop = { job?.cancel() },
+        )
+        job = FileOperations.scope.launch(FileOperations.Context(op)) {
+            try {
+                // Bytes make the bar move inside large files; counted for plain copies, which write them all.
+                if (bytesOf != null) op.total(bytesOf.sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } })
+                val r = work { i, n, item -> op.progress(i, n, item) }
+                withContext(Dispatchers.Main) {
+                    when {
+                        r.failed.isEmpty() && undo != null && r.done > 0 ->
+                            errors.message(UiMessage("${if (move) "Moved" else "Copied"} ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, onDismiss = undoDismissed, important = true))
+                        r.failed.isEmpty() -> if (r.done > 0 || !quietIfNothing) errors.notify("${if (move) "Moved" else "Copied"} ${r.done} to $name", log = false)
+                        else -> {
+                            r.failed.forEach { (p, why) -> errors.readError(p, why) }
+                            errors.notify("${r.failed.size} of $total couldn't be ${if (move) "moved" else "copied"}: ${r.failed[0].second}", r.failed[0].first)
                         }
                     }
-                } finally {
-                    withContext(NonCancellable + Dispatchers.Main) { after() }
                 }
+            } finally {
+                op.finish()
+                withContext(NonCancellable + Dispatchers.Main) { after() }
             }
-            job?.join()
         }
     }
 

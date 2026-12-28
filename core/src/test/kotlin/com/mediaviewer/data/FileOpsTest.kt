@@ -1,7 +1,10 @@
 package com.mediaviewer.data
 
 import com.mediaviewer.data.fs.FileChanges
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FileOps
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,5 +81,47 @@ class FileOpsTest {
         } finally {
             FileChanges.listener = {}
         }
+    }
+
+    @Test
+    fun `a paused copy holds between chunks, counts its bytes and goes on when continued`() = runBlocking {
+        val src = tmp.newFolder("src")
+        java.io.File(src, "big.bin").writeBytes(ByteArray(5_000_000) { it.toByte() })
+        val dest = tmp.newFolder("dest")
+        var now = 0L
+        FileOperations.clock = { now }
+        val ops = FileOperations
+        val op = ops.start(FileOperations.Kind.COPY, "Copying 1 item to dest", count = 1, bytesTotal = 5_000_000L) {}
+        try {
+            ops.pause(op.id)
+            val job = launch(Dispatchers.IO + FileOperations.Context(op)) { FileOps.transfer(listOf(java.io.File(src, "big.bin").path), dest.path, move = false, { _, _, _ -> }) }
+            Thread.sleep(300)
+            // Held at the first pause point, before a byte is written.
+            assertEquals(0L, ops.ops.value.single { it.id == op.id }.bytesDone)
+            assertTrue(job.isActive)
+            now = 2_000
+            ops.resume(op.id)
+            job.join()
+            val done = ops.ops.value.single { it.id == op.id }
+            assertEquals(5_000_000L, done.bytesDone)
+            assertEquals(1f, done.fraction)
+            assertEquals(5_000_000L, java.io.File(dest, "big.bin").length())
+            // Paused time doesn't count: none of the 2 s passed while running.
+            assertEquals(0L, done.activeMs)
+        } finally {
+            op.finish()
+            ops.clock = { System.nanoTime() / 1_000_000 }
+        }
+    }
+
+    @Test
+    fun `time left and speed follow the running time`() {
+        val ops = FileOperations
+        val op = FileOperations.Op(1, FileOperations.Kind.COPY, "x", count = 10, index = 2, bytesDone = 40_000_000, bytesTotal = 100_000_000, activeMs = 20_000)
+        assertEquals(0.4f, op.fraction)
+        assertEquals(2_000_000L, op.speed)
+        assertEquals(30_000L, op.leftMs)
+        // Files count when the bytes aren't known.
+        assertEquals(0.2f, op.copy(bytesTotal = null).fraction)
     }
 }

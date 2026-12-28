@@ -1,0 +1,134 @@
+package com.mediaviewer.data.fs
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+
+/**
+ * The file operations running in the app (todo §14.18): one list for every window, shown in the
+ * information panel, or as one bar in the status line when the panel is hidden.
+ */
+object FileOperations {
+    enum class Kind { COPY, MOVE, DELETE, ARCHIVE, UNPACK }
+
+    enum class State { RUNNING, PAUSED }
+
+    data class Op(
+        val id: Long,
+        val kind: Kind,
+        val title: String,
+        val state: State = State.RUNNING,
+        /** The file being worked on. */
+        val item: String? = null,
+        val index: Int = 0,
+        val count: Int = 0,
+        val bytesDone: Long = 0,
+        /** Null while unknown: progress then counts files. */
+        val bytesTotal: Long? = null,
+        /** Time spent running so far, pauses left out, as of [sinceMs]. */
+        val activeMs: Long = 0,
+        val sinceMs: Long = 0,
+    ) {
+        /** 0..1, or null when nothing is known yet. */
+        val fraction: Float?
+            get() = when {
+                bytesTotal != null && bytesTotal > 0 -> (bytesDone.toFloat() / bytesTotal).coerceIn(0f, 1f)
+                count > 0 -> (index.toFloat() / count).coerceIn(0f, 1f)
+                else -> null
+            }
+
+        /** Bytes a second, once there was a second to measure. */
+        val speed: Long?
+            get() = if (activeMs >= 1000 && bytesDone > 0) bytesDone * 1000 / activeMs else null
+
+        /** Time left at the pace so far, once a little of it is done. */
+        val leftMs: Long?
+            get() {
+                val f = fraction ?: return null
+                if (f < 0.01f || activeMs < 1000) return null
+                return (activeMs * (1 - f) / f).toLong()
+            }
+    }
+
+    private val _ops = MutableStateFlow<List<Op>>(emptyList())
+    val ops: StateFlow<List<Op>> = _ops.asStateFlow()
+
+    private val stops = HashMap<Long, () -> Unit>()
+    private var ids = 0L
+
+    @Volatile var clock: () -> Long = { System.nanoTime() / 1_000_000 }
+
+    /** Operations run here, not in a window's scope: closing the window they started in doesn't stop them. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * The operation a coroutine works for: [FileOps] waits at its pause points and counts the bytes it
+     * writes through it.
+     */
+    class Context(val handle: Handle) : AbstractCoroutineContextElement(Context) {
+        companion object Key : CoroutineContext.Key<Context>
+    }
+
+    /** Waits while the operation this coroutine works for is paused; nothing outside one. */
+    suspend fun pausePoint() {
+        coroutineContext[Context]?.handle?.awaitRunning()
+    }
+
+    /** [n] more bytes written for the operation this coroutine works for. */
+    suspend fun wrote(n: Int) {
+        coroutineContext[Context]?.handle?.addBytes(n.toLong())
+    }
+
+    /** A new operation in the list; [onStop] is what its ✕ does. [Handle.finish] takes it out. */
+    fun start(kind: Kind, title: String, count: Int = 0, bytesTotal: Long? = null, onStop: () -> Unit): Handle {
+        val id = synchronized(stops) { (++ids).also { stops[it] = onStop } }
+        _ops.update { it + Op(id, kind, title, count = count, bytesTotal = bytesTotal, sinceMs = clock()) }
+        return Handle(id)
+    }
+
+    fun pause(id: Long) = change(id) { if (it.state == State.RUNNING) it.copy(state = State.PAUSED, activeMs = it.activeMs + clock() - it.sinceMs) else it }
+
+    fun resume(id: Long) = change(id) { if (it.state == State.PAUSED) it.copy(state = State.RUNNING, sinceMs = clock()) else it }
+
+    fun stop(id: Long) {
+        val s = synchronized(stops) { stops[id] } ?: return
+        resume(id)
+        s()
+    }
+
+    private fun change(id: Long, f: (Op) -> Op) = _ops.update { list -> list.map { if (it.id == id) f(it) else it } }
+
+    class Handle internal constructor(val id: Long) {
+        fun progress(index: Int, count: Int, item: String?, bytesDone: Long? = null) = change(id) {
+            val now = clock()
+            val active = if (it.state == State.RUNNING) it.activeMs + now - it.sinceMs else it.activeMs
+            it.copy(index = index, count = count, item = item, bytesDone = bytesDone ?: it.bytesDone, activeMs = active, sinceMs = now)
+        }
+
+        fun addBytes(n: Long) = change(id) {
+            val now = clock()
+            val active = if (it.state == State.RUNNING) it.activeMs + now - it.sinceMs else it.activeMs
+            it.copy(bytesDone = it.bytesDone + n, activeMs = active, sinceMs = now)
+        }
+
+        fun total(bytes: Long?) = change(id) { it.copy(bytesTotal = bytes) }
+
+        /** Waits while the operation is paused; workers call it between files. */
+        suspend fun awaitRunning() {
+            ops.first { list -> list.none { it.id == id && it.state == State.PAUSED } }
+        }
+
+        fun finish() {
+            synchronized(stops) { stops.remove(id) }
+            _ops.update { list -> list.filter { it.id != id } }
+        }
+    }
+}

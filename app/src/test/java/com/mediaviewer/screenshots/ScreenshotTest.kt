@@ -519,6 +519,45 @@ class ScreenshotTest {
         }
     }
 
+    /** File operations under the information panel, and as one bar in the status line without it (todo §14.18). Images go to build/. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun operationsShowInThePanelOrTheStatusLine() {
+        val root = File(storage, "Trip").apply { mkdirs() }
+        repeat(8) { landscape(File(root, "IMG_%04d.png".format(it)), seed = it) }
+        var now = 0L
+        com.mediaviewer.data.fs.FileOperations.clock = { now }
+        val ops = com.mediaviewer.data.fs.FileOperations
+        val copy = ops.start(com.mediaviewer.data.fs.FileOperations.Kind.COPY, "Copying 120 files to Photos", count = 120, bytesTotal = 1_288_490_188L) {}
+        val move = ops.start(com.mediaviewer.data.fs.FileOperations.Kind.MOVE, "Moving 3 folders to Backup", count = 940) {}
+        val pack = ops.start(com.mediaviewer.data.fs.FileOperations.Kind.ARCHIVE, "Writing trip.zip", count = 1) {}
+        now = 20_000
+        copy.progress(41, 120, "IMG_0042.jpg", bytesDone = 327_155_712L)
+        move.progress(212, 940, "DSC_1188.ARW")
+        ops.pause(move.id)
+        pack.progress(0, 1, "trip.zip")
+        try {
+            lateinit var model: AppViewModel
+            launch { vm ->
+                model = vm
+                vm.settingsStore.update { it.copy(homePanel = false, infoPanel = true) }
+                vm.openFolder(root.path)
+            }
+            compose.runOnUiThread { model.setFocusTarget(File(root, "IMG_0003.png").path) }
+            settle()
+            compose.onNodeWithText("3 operations").assertExists()
+            compose.onRoot().captureRoboImage(File("build/operations-panel.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            compose.runOnUiThread { model.settingsStore.update { it.copy(infoPanel = false) } }
+            settle()
+            compose.onNodeWithText("3 operations", substring = true).assertExists()
+            compose.onRoot().captureRoboImage(File("build/operations-status.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        } finally {
+            listOf(copy, move, pack).forEach { it.finish() }
+            com.mediaviewer.data.fs.FileOperations.clock = { System.nanoTime() / 1_000_000 }
+        }
+    }
+
     /** Not a screenshot: Settings has tabs, and its Folder view tab turns details view columns off (todo §14.5). */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

@@ -20,6 +20,8 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -136,6 +138,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
@@ -504,6 +507,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 
     // The information panel needs the room of a desktop window (Material's "expanded" width).
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
+    val operations by FileOperations.ops.collectAsState()
     val statusTop = topInset()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -737,20 +741,42 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
 
         if (statusH > 0.dp) {
-            Text(
-                TextFormat.folderStatus(entries, browser.selection, listed.size),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
+            Row(
+                Modifier
                     .align(Alignment.BottomStart)
                     .padding(bottom = navBottom + miniHeight)
                     .fillMaxWidth()
                     .height(STATUS_HEIGHT)
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            )
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    TextFormat.folderStatus(entries, browser.selection, listed.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                )
+                // Operations show in the information panel; without it, as one bar here (todo §14.18).
+                if (operations.isNotEmpty() && !(settings.infoPanel && wide)) {
+                    OperationsSummary(operations, onClick = { vm.settingsStore.update { it.copy(infoPanel = true) } })
+                }
+            }
+        }
+        // No status line (phones, TV): a strip of its own, and a tap opens the list over the folder.
+        if (statusH == 0.dp && operations.isNotEmpty()) {
+            var open by remember { mutableStateOf(false) }
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = navBottom + miniHeight)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                if (open) OperationsList(operations, Modifier.fillMaxWidth().heightIn(max = 320.dp))
+                OperationsSummary(operations, onClick = { open = !open }, modifier = Modifier.fillMaxWidth().height(STATUS_HEIGHT + 8.dp))
+            }
         }
 
         folderMenuAt?.let { at ->
@@ -920,14 +946,20 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val drag = rememberDraggableState { px -> dragged = fit((dragged ?: panelW) - with(density) { px.toDp() }) }
         VerticalDivider()
         Box(Modifier.width(panelW).fillMaxHeight()) {
+          Column(Modifier.fillMaxSize()) {
             InfoPanel(
                 browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
                 listing.path, entries, gate, panelW,
                 onPlay = { e ->
                     if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) }, listed = entries.takeIf { inRecent })
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
             )
+            if (operations.isNotEmpty()) {
+                HorizontalDivider()
+                OperationsList(operations, Modifier.fillMaxWidth().heightIn(max = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.4f).background(MaterialTheme.colorScheme.surfaceContainerLow))
+            }
+          }
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
