@@ -1237,14 +1237,17 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /**
      * Files into the folder [destDir] of an archive: [local] files as they are, or what [stage] copies into a
      * temporary folder (files dropped from other apps). An entry of the same name is replaced, and then the
-     * message offers *Undo*.
+     * message offers *Undo*. A [move] deletes the [local] files once they are in, and offers no Undo, which
+     * couldn't bring them back.
      */
     private fun addToArchive(
         destDir: String,
         local: List<File>?,
         stage: (suspend (String, (Int, Int, String) -> Unit) -> FileOps.Result)? = null,
+        move: Boolean = false,
         after: () -> Unit = {},
     ) {
+        val listing = _listing.value
         val archiveName = Archives.split(destDir)?.first?.substringAfterLast('/') ?: destDir.substringAfterLast('/')
         var job: Job? = null
         setBusy("Adding…", onStop = { job?.cancel() }) {
@@ -1262,9 +1265,17 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     viewModelScope.launch { updateBusy(id, "Writing $archiveName…", null) }
                     val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
                     val backup = Archives.add(destDir, files)
+                    if (move) {
+                        Archives.discard(backup)
+                        files.forEach { it.deleteRecursively() }
+                        FileChanges.changed(*files.map { it.path }.toTypedArray())
+                    }
                     withContext(Dispatchers.Main) {
-                        val text = "Added ${files.size} to $archiveName"
-                        if (replaced == 0) {
+                        val text = "${if (move) "Moved" else "Added"} ${files.size} to $archiveName"
+                        if (move) {
+                            files.forEach { listing?.remove(it.path) }
+                            errors.notify(text, log = false)
+                        } else if (replaced == 0) {
                             Archives.discard(backup)
                             errors.notify(text, log = false)
                         } else {
@@ -1295,17 +1306,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val listing = _listing.value
         if (Archives.isKnown(destDir) && entries.none { MtpPaths.isMtp(it.path) || Archives.isInside(it.path) }) {
             // Into an archive (todo §14.12): a move takes the files away once they are in it.
-            val files = entries.map { File(it.path) }
-            return addToArchive(destDir, files, after = {
-                if (move) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        val written = files.filter { Archives.stat("$destDir/${it.name}") != null }
-                        written.forEach { it.deleteRecursively() }
-                        FileChanges.changed(*written.map { it.path }.toTypedArray())
-                        withContext(Dispatchers.Main) { written.forEach { listing?.remove(it.path) } }
-                    }
-                }
-            })
+            return addToArchive(destDir, entries.map { File(it.path) }, move = move)
         }
         if (MtpPaths.isMtp(destDir) || entries.any { MtpPaths.isMtp(it.path) }) {
             // A device on either side (todo §9.5, §9.8 item 2); moved files leave the listing.

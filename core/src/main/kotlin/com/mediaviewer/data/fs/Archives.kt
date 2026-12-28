@@ -430,7 +430,14 @@ object Archives {
     fun restore(b: Backup): Boolean {
         if (!backups.remove(b.archive, b) || !b.file.isFile) return false
         val f = File(b.archive)
-        if (!f.delete() || !b.file.renameTo(f)) return false
+        // The current archive goes aside first, so a failed rename leaves one of the two in place.
+        val aside = File(f.parentFile, ".${f.name.take(200)}.${System.nanoTime()}.part")
+        if (!f.renameTo(aside)) return false
+        if (!b.file.renameTo(f)) {
+            aside.renameTo(f)
+            return false
+        }
+        aside.delete()
         synchronized(indexes) { indexes.remove(b.archive) }
         FileChanges.changed(b.archive)
         onChanged.forEach { it(b.archive) }
