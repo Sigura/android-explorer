@@ -242,6 +242,7 @@ Tiles of other files show a picture when the file has one (todo §1.0), with a b
 | EPUB | the OPF's `cover-image` item, the item `<meta name="cover">` points at, an image named *cover*, else the first image | `EPUB` |
 | FB2, FB2.ZIP | the `coverpage` image (base64 inside the book) | `FB2` |
 | CBZ | the first image in natural order | `CBZ` |
+| CBR | the same, read by `Archives` (RAR 4, or a ZIP or 7z named `.cbr`); RAR 5 keeps the icon | `CBR` |
 | ODT / ODS / ODP | `Thumbnails/thumbnail.png` | the format |
 | DOCX / XLSX / PPTX | `docProps/thumbnail.*` when the app saved one; a DOCX without one shows its paragraphs as a text preview | the format |
 | APK | the app's icon (`getPackageArchiveInfo`, with the archive as its source) | the app's name |
@@ -249,7 +250,7 @@ Tiles of other files show a picture when the file has one (todo §1.0), with a b
 | CSV / TSV | the first lines as an aligned table (`CsvPreview`: tab, `;`, `,` or `|` sniffed, quotes kept, cells cut at 18 characters) | `CSV` |
 
 - **Reading ZIPs** (`ZipIndex`, pure Kotlin): the central directory from the end record, then one entry, stored or deflated (`Inflater`). Every size is checked against the file and a cap (24 MB per entry, 16 MB of directory) before anything is allocated; ZIP64 and encrypted entries are left out. `DocCovers` finds the cover entry and the DOCX text with small tag and attribute matching, no XML parser. FB2 is read as Latin-1: its tags and base64 are ASCII whatever the book's encoding.
-- **Kinds:** `svg svgz` are drawings (`VECTOR`); `epub fb2 cbz cbr mobi azw3 djvu` (and `.fb2.zip`) are books, with a book icon; `xls xlsx ods ppt pptx odp odg` are documents. CBR, MOBI, AZW3 and DjVu keep the icon.
+- **Kinds:** `svg svgz` are drawings (`VECTOR`); `epub fb2 cbz cbr mobi azw3 djvu` (and `.fb2.zip`) are books, with a book icon; `xls xlsx ods ppt pptx odp odg` are documents. MOBI, AZW3 and DjVu keep the icon.
 - **Folders without media:** when the collage scan finds no images or videos, it takes these instead — books, PDFs, documents, the first audio file (an album's files share one picture), then text and code, which go into the collage as dark ink on a light page. The item count shows when there is nothing, or nothing could be drawn.
 
 ## 3.16 Slideshow steps

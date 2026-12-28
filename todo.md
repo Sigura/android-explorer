@@ -62,7 +62,7 @@ All of these use the platform or small pure-Java code; no large native libraries
 | **Audio cover art** | `MediaMetadataRetriever.getEmbeddedPicture()`; fallback `cover.jpg` / `folder.jpg` / `front.jpg` / `AlbumArt*.jpg` / the only image in the folder | none | Needed for §3/§4 anyway. Tile badge: duration. |
 | **EPUB** | ZIP → `META-INF/container.xml` → OPF → `<meta name="cover">` or a manifest item with `properties="cover-image"` | small (`ZipFile` + `XmlPullParser`) | No cover → first `<img>` in the first spine item, or a text preview of the first chapter. |
 | **FB2 / FB2.ZIP** | `<coverpage><image l:href="#id">` → `<binary id="id">` base64 | small | Common format for Russian-language e-books. |
-| **CBZ (comics)** | First image in the ZIP by natural order | small | CBR (RAR) needs `junrar` (RAR4 only); skip unless asked. |
+| **CBZ (comics)** | First image in the ZIP by natural order | small | CBR done 2026-12-28 (PR #30) through `Archives` (RAR 4, ZIP or 7z inside). |
 | **APK** | `PackageManager.getPackageArchiveInfo()`; set `applicationInfo.sourceDir` / `publicSourceDir` to the path, then `loadIcon()` | none | Also shows the app label and version as the tile name. |
 | **ODT / ODS / ODP** | `Thumbnails/thumbnail.png` inside the ZIP | small | Almost always present. |
 | **DOCX / XLSX / PPTX** | `docProps/thumbnail.jpeg` if saved; otherwise text extracted from `word/document.xml` → text preview (README §3.10) | small | XLSX/PPTX without a thumbnail → icon. |

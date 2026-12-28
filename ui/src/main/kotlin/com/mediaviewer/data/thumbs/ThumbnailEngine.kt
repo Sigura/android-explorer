@@ -542,6 +542,11 @@ abstract class ThumbnailEngine<F>(
             } ?: return null
             return Thumb.Cover(still, badge, fit = true)
         }
+        // CBR comics are RAR or ZIP archives inside (todo §1.0); the reader tells them by their first bytes.
+        if (name.endsWith(".cbr")) {
+            val still = watchdog(DECODE_MS) { Archives.comicCover(entry.path)?.let { decodeBytes(it, w, h) } } ?: return null
+            return Thumb.Cover(still, badge, fit = true)
+        }
         if (!(name.endsWith(".epub") || name.endsWith(".cbz") || name.endsWith(".fb2.zip") || FileTypes.extension(name) in OFFICE_ZIPS)) return null
         var docxText: String? = null
         val still = watchdog(DECODE_MS) {

@@ -34,7 +34,7 @@
 | Video tiles start with MediaStore's own thumbnail (Android 10+) while the strip decodes                                                               | ✅ (§3.4)                    |
 | Icons for other files (text, code, document, PDF, book, audio, archive, APK, unknown), partial downloads and broken files                                   | ✅                           |
 | Text previews: first lines of text, code, subtitles and extensionless text files; UTF-8/16 and Cyrillic code pages                                    | ✅                           |
-| Previews of other files: PDF page 1, album art, EPUB / FB2 / CBZ covers, Office thumbnails, DOCX text, APK icons, SVG; CSV as a table                 | ✅ (§3.15)                   |
+| Previews of other files: PDF page 1, album art, EPUB / FB2 / CBZ / CBR covers, Office thumbnails, DOCX text, APK icons, SVG; CSV as a table           | ✅ (§3.15)                   |
 | Folders without photos or videos: a collage of those previews instead of the item count                                                               | ✅ (§3.15)                   |
 | Junk names: double extensions (`a.mp4.gif`), junk extensions (`a.webm'`, `a.php?id=1`), magic-byte sniffing                                           | ✅                           |
 | Hidden files (`.`-prefixed, `.nomedia` folders) hidden by default                                                                                     | ✅                           |

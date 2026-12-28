@@ -23,6 +23,8 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import com.mediaviewer.data.thumbs.DocCovers
+import com.mediaviewer.domain.NaturalOrder
 
 /**
  * Archives open like folders (todo §14.1), read-only. A path inside one is the archive's own path
@@ -240,6 +242,18 @@ object Archives {
         val pictures = items.asSequence().filter { !it.dir && it.size in 1..PREVIEW_MAX }
             .map { entryOf(archive, it) }.filter { it.type == MediaType.IMAGE }.take(8).toList()
         return pictures to items.size
+    }
+
+    /**
+     * A comic book's cover (CBR, or a CBZ that is really a RAR or 7z): the first picture in natural order,
+     * folders inside counting by their full path, as [com.mediaviewer.data.thumbs.DocCovers.cbzCover]. Null when there is none.
+     */
+    fun comicCover(archive: String): ByteArray? {
+        if (split(archive)?.second != "") return null
+        val first = index(archive).items.values
+            .filter { !it.dir && it.size in 1..PREVIEW_MAX && DocCovers.isImage(it.name) && !it.name.startsWith("__MACOSX/") && !it.name.substringAfterLast('/').startsWith(".") }
+            .minWithOrNull { a, b -> NaturalOrder.compare(a.name, b.name) } ?: return null
+        return read("$archive/${first.name}")
     }
 
     /** The bytes of a file in an archive, if it is at most [max] bytes; null otherwise. */
