@@ -63,6 +63,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import com.mediaviewer.data.fs.Archives
 
 /** Makers whose battery savers are known to stop background playback (dontkillmyapp.com). */
 private val AGGRESSIVE_BATTERY_SAVERS = setOf("samsung", "xiaomi", "huawei", "honor", "oppo", "vivo", "oneplus", "realme", "meizu", "asus")
@@ -177,6 +178,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
         // The crash screen's own process needs nothing else (README §3.5).
         if (CrashHandler.isCrashProcess(this)) return
         CrashHandler.install(this)
+        Archives.cacheDir = cacheDir
         PdfGuard.init(filesDir, lastExitNativeCrash(), android.os.Process.myPid())
         MediaScan.install(this)
         // Books on a camera or phone over USB (todo §11.4): their folders come from the device.

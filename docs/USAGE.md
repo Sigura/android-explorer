@@ -91,6 +91,7 @@ Names of media tiles show on focus, hover and in selection mode, or always with 
 - **Compress…** (⋮ menu and right-click menu) packs the items into a `.zip` or `.tar.gz` in the same folder; the name starts as the item's (or the folder's for several), and the wait indicator shows each file with Stop, which leaves no partial archive.
 - **Move to trash**, in the ⋮ menu and the right-click menu, puts it where other apps can restore it: the system trash on Linux (with *Undo*, then *Trash* under *Storage*, Files or Dolphin), and on Android 11 and later the system's media trash, after Android asks (Files by Google or Photos restore it for 30 days; folders and files Android hasn't indexed can't go there).
 - **Move / Copy to…** opens a folder picker (current folder, volumes, connected devices, favourites, recent). Moves within a volume are instant renames. Copies show progress and can be stopped; a half-copied file is removed. Existing files are never overwritten: the copy gets a `name (1).ext` name.
+- **In an archive** (see *Archives* below) nothing can be changed: there is no **Move**, **Copy to…**, **Delete**, **Move to trash**, **New** or **Paste**.
 - **On a device folder** (camera or phone over USB, §3.14) the same bar has no **Share**; delete, move and copy work in both directions, and the top bar's `+` makes a new folder there (no text files).
 
 ## Search files
@@ -127,6 +128,14 @@ A tap (or `Enter`) on a PDF opens it in the app; *Open with…* in the context m
 ## Printing
 
 *Print* in the PDF viewer, in the editor's ⋮ (unsaved text included), in a file's context menu, in the selection bar's ⋮ for one selected file, and `Ctrl` + P on the focused or selected file, open the system print dialog (printer, *Save as PDF*, pages, copies, paper). PDFs print as they are; text and code are laid out on pages (code in monospace) with the name and page number at the foot; an image fills one page.
+
+## Archives
+
+A tap (on Linux, a double-click) on a ZIP, 7z, RAR or tar archive (also `.tar.gz`, `.tar.xz`, `.tar.bz2`) opens it like a folder. Its first bytes decide, not the name: a ZIP named `photos.bin` opens too, and a `.gz` that holds a single file opens with other apps. Inside, the breadcrumbs go on from the archive's name, Back and Up leave it, and its folders open as any other.
+
+The archive's tile, and each folder in it, shows a collage of its first pictures. Pictures up to 24 MB get a thumbnail; other files keep their icon. A tap on a picture or video starts the slideshow over that folder of the archive. Each slide is unpacked as it comes up, the first one with the wait indicator and Stop. Other files open with other apps from an unpacked copy. Unpacked files stay in the app's cache for the 8 archives used last.
+
+Archives are read-only for now: nothing can be added, renamed, moved or deleted inside. RAR 5 archives (made by WinRAR 5 and later) can't be read yet.
 
 ## Text editor
 

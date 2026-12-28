@@ -96,6 +96,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import com.mediaviewer.data.fs.Archives
 
 private object StderrLog : LogSink {
     override fun d(tag: String, msg: String, t: Throwable?) = Unit
@@ -137,6 +138,7 @@ fun main(args: Array<String>) {
     Log.sink = StderrLog
     // PDFBox's list of system fonts, built on first use; it would go to ~/.pdfbox.cache.
     System.setProperty("pdfbox.fontcache", DesktopPaths.cache.apply { mkdirs() }.path)
+    Archives.cacheDir = DesktopPaths.cache
     DesktopCrash.install()
     DesktopCrash.takePending()?.let(::crashWindow)
     val services = DesktopServices()

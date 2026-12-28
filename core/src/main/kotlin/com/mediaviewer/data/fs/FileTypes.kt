@@ -47,7 +47,7 @@ object FileTypes {
         put("pdf", other(OtherKind.PDF))
         listOf("mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "wav", "wma", "mka", "aiff", "aif", "ape", "wv", "amr", "mpc")
             .forEach { put(it, other(OtherKind.AUDIO)) }
-        listOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst").forEach { put(it, other(OtherKind.ARCHIVE)) }
+        listOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "tgz", "txz", "tbz", "tbz2").forEach { put(it, other(OtherKind.ARCHIVE)) }
         listOf("apk", "apks", "xapk").forEach { put(it, other(OtherKind.APK)) }
     }
 
@@ -112,6 +112,12 @@ object FileTypes {
             at(0, "%PDF") -> other(OtherKind.PDF)
             at(0, "<") || at(0, "{") -> other(OtherKind.TEXT)
             at(0, "PK") -> other(OtherKind.ARCHIVE)
+            // 7z, RAR, xz, gzip and bzip2: whether one holds a folder [Archives.formatOf] decides on opening.
+            at(0, "7z") && u(2) == 0xBC && u(3) == 0xAF -> other(OtherKind.ARCHIVE)
+            at(0, "Rar!") -> other(OtherKind.ARCHIVE)
+            u(0) == 0xFD && at(1, "7zXZ") -> other(OtherKind.ARCHIVE)
+            u(0) == 0x1F && u(1) == 0x8B -> other(OtherKind.ARCHIVE)
+            at(0, "BZh") && n > 3 && u(3) in '1'.code..'9'.code -> other(OtherKind.ARCHIVE)
             at(0, "ID3") || at(0, "fLaC") || at(0, "OggS") -> other(OtherKind.AUDIO)
             else -> other(OtherKind.UNKNOWN)
         }

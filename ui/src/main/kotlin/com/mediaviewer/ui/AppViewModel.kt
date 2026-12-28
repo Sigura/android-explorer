@@ -69,6 +69,7 @@ import java.nio.charset.Charset
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.mediaviewer.data.fs.Archives
 
 sealed interface Screen {
     data object Loading : Screen
@@ -535,14 +536,17 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 .copy(favourites = settings.value.favouriteFiles, favouriteOrder = settingsStore.favouriteOrders.value[path].orEmpty())
             val remote = MtpPaths.isMtp(path)
             val recent = RecentPaths.isRecent(path)
+            // A folder in an archive (todo §14.1); the check reads the disk only for a path that isn't a folder.
+            val archive = !remote && !recent && Archives.split(path) != null
             FolderListing(
                 path, viewModelScope, Sorting.comparator(spec), settings.value.showHidden,
                 scanner = when {
                     remote -> mtp::scan
                     recent -> { p, _ -> recentFiles.scan(p) }
+                    archive -> Archives::scan
                     else -> com.mediaviewer.data.fs.FolderScanner::scan
                 },
-                watcher = if (!remote && !recent) mv.folderWatcher else null,
+                watcher = if (!remote && !recent && !archive) mv.folderWatcher else null,
                 live = when {
                     remote -> mtp.watch(path, settings.value.showHidden)
                     recent -> recentFiles.watch(path)
@@ -662,6 +666,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun openSlideshow(entry: FileEntry) {
         val l = _listing.value ?: return
         if (MtpPaths.isMtp(entry.path)) return openDeviceSlideshow(l, entry)
+        if (Archives.isInside(entry.path)) return openArchiveSlideshow(l, entry)
         thumbnails.clearFailure(entry.path)
         _screen.value = Screen.Slideshow(l.path, entry.path)
     }
@@ -1535,6 +1540,30 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         }
     }
 
+    /**
+     * Media in an archive (todo §14.1): the slideshow runs over the folder in the archive; each slide is
+     * unpacked as it comes up ([com.mediaviewer.ui.slideshow.SlideshowController.localFile]). The tapped
+     * one is unpacked first, with the wait indicator.
+     */
+    private fun openArchiveSlideshow(l: FolderListing, entry: FileEntry) {
+        var job: Job? = null
+        setBusy("Unpacking ${entry.name}…", onStop = { job?.cancel() }) {
+            job = viewModelScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { Archives.extract(entry.path) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    errors.notify("Can't unpack ${entry.name}: ${e.message}", entry.path)
+                    return@launch
+                }
+                thumbnails.clearFailure(entry.path)
+                _screen.value = Screen.Slideshow(l.path, entry.path)
+            }
+            job?.join()
+        }
+    }
+
     private fun startDeviceSlideshow(l: FolderListing, entry: FileEntry) {
         thumbnails.clearFailure(entry.path)
         _screen.value = Screen.Slideshow(l.path, entry.path)
@@ -1579,14 +1608,15 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     }
 
     /**
-     * Files other than media on a device open with other apps (README §3.11) from a local copy.
+     * Files other than media on a device, or in an archive (todo §14.1), open with other apps (README §3.11)
+     * from a local copy.
      */
     fun openDeviceFileWith(entry: FileEntry, open: suspend (FileEntry) -> Boolean) {
         var job: Job? = null
         setBusy("Loading ${entry.name}…", onStop = { job?.cancel() }) {
             job = viewModelScope.launch {
                 val local = try {
-                    withContext(Dispatchers.IO) { mtp.mirror.fetch(entry) }
+                    withContext(Dispatchers.IO) { if (Archives.isInside(entry.path)) Archives.extract(entry.path) else mtp.mirror.fetch(entry) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

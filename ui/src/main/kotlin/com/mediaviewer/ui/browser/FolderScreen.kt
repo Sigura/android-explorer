@@ -179,6 +179,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.draggable
+import com.mediaviewer.data.fs.Archives
 
 const val BACK_KEY = ".."
 
@@ -233,13 +234,19 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val focusTarget by vm.focusTarget.collectAsState()
     val volumes by vm.volumes.collectAsState()
     val devices by vm.devices.collectAsState()
-    val remote = MtpPaths.isMtp(listing.path)
+    // In an archive (todo §14.1) files are unpacked before they open, as device files are fetched, and nothing can be made there.
+    val inArchive = remember(listing.path) { Archives.isKnown(listing.path) }
+    val remote = MtpPaths.isMtp(listing.path) || inArchive
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
     val realFolder = remember(listing.path, entries) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
     // Books play from their own folder: a recent source folder listens when all its files are right in its real folder.
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
-    val makeIn = if (inRecent) realFolder else listing.path
+    val makeIn = when {
+        inArchive -> null
+        inRecent -> realFolder
+        else -> listing.path
+    }
     val bookFolder = if (!inRecent) listing.path else remember(realFolder, entries) { realFolder?.takeIf { r -> entries.all { File(it.path).parent == r } } }
     val sort by vm.folderSort.collectAsState()
     val nowPlaying by vm.bookPlayer.state.collectAsState()
@@ -1048,6 +1055,8 @@ private fun TopBar(
     panelButton: Boolean = false,
 ) {
     val statusTop = topInset()
+    // Inside an archive (todo §14.1).
+    val readOnly = remember(path) { Archives.isKnown(path) }
     // Breadcrumbs below the volume root (or the file-system root); the root itself is an icon, since
     // a volume name like "Internal storage" can take half a phone's width in some languages.
     val base = volume?.path ?: "/"
@@ -1171,7 +1180,7 @@ private fun TopBar(
                         Item("Search files", Icons.Rounded.Search) { vm.showOverlay(Overlay.SEARCH) }
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
                         if (!remote && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
-                        if (!recent || realFolder != null) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
+                        if ((!recent || realFolder != null) && !readOnly) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                         if (realFolder != null) Item("Open folder", Icons.Rounded.FolderOpen) { vm.openFolder(realFolder) }
                         if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(favPath) }
                         Item("Settings", Icons.Rounded.Settings) { vm.showOverlay(Overlay.SETTINGS) }
@@ -1206,9 +1215,11 @@ private fun TopBar(
                 }
                 TipIconButton("Settings (Ctrl+Shift+,)", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else {
-                // Device folders (todo §9.8 item 2): only folders can be made there.
-                TipIconButton("New folder (F10)", onClick = { onNew(NewItem.FOLDER) }) {
-                    Icon(Icons.Rounded.CreateNewFolder, contentDescription = "New folder")
+                // Device folders (todo §9.8 item 2): only folders can be made there; nothing in an archive.
+                if (!readOnly) {
+                    TipIconButton("New folder (F10)", onClick = { onNew(NewItem.FOLDER) }) {
+                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = "New folder")
+                    }
                 }
                 if (canFav) TipIconButton(favLabel, onClick = { vm.toggleFavourite(path) }) { Icon(favIcon, contentDescription = favLabel) }
                 TipIconButton("Settings (Ctrl+Shift+,)", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
@@ -1378,15 +1389,15 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                     if (recent && single != null) DropdownMenuItem(text = { Text("Open folder") }, onClick = { menu = false; browser.openFolderOf(single) })
                     // Device folders (todo §9): no share, the files aren't on this phone.
                     if (!remote && LocalUiPlatform.current.canShare) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; browser.share(browser.selectedEntries()) })
-                    DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })
-                    DropdownMenuItem(text = { Text("Copy to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), false) })
+                    if (!browser.inArchive) DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })
+                    if (!browser.inArchive) DropdownMenuItem(text = { Text("Copy to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), false) })
                     val platform = LocalUiPlatform.current
                     if (!remote) DropdownMenuItem(text = { Text("Copy path") }, onClick = { menu = false; browser.copyPaths(browser.selectedEntries(), platform); browser.clearSelection() })
                     if (browser.canCompress) DropdownMenuItem(text = { Text("Compress…") }, onClick = { menu = false; browser.compressing = browser.selectedEntries() })
                     if (browser.canTrash(browser.selectedEntries(), platform)) {
                         DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; browser.trash(browser.selectedEntries(), platform) })
                     }
-                    DropdownMenuItem(text = { Text("Delete (Del)") }, onClick = { menu = false; browser.delete(browser.selectedEntries()) })
+                    if (!browser.inArchive) DropdownMenuItem(text = { Text("Delete (Del)") }, onClick = { menu = false; browser.delete(browser.selectedEntries()) })
                 }
             }
         }
