@@ -1,6 +1,7 @@
 package com.mediaviewer.ui.root
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,7 +85,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
@@ -260,10 +264,12 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                 val shown = recent.take(settings.recentCount)
                 if (inPanel) {
                     items(shown, key = { "p:" + it.path }) { r ->
+                        val name = r.path.substringAfterLast('/').ifEmpty { r.path }
                         RootRow(
-                            Icons.Rounded.Folder, r.path.substringAfterLast('/').ifEmpty { r.path }, where(r.path, r.path.substringBeforeLast('/')),
+                            Icons.Rounded.Folder, name, where(r.path, r.path.substringBeforeLast('/')),
                             onClick = { vm.openRemembered(r.path, focus = r.lastViewed) }, onLongClick = { vm.removeRecent(r.path) },
                             onDrop = dropInto(vm, r.path), dimmed = absent(r.path),
+                            leading = { FolderPreview(r.path, name, Icons.Rounded.Folder) },
                         )
                     }
                 } else {
@@ -297,6 +303,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                         RootRow(
                             Icons.Rounded.Star, p.substringAfterLast('/'), where(p, p),
                             onClick = { vm.openRemembered(p) }, onLongClick = { vm.toggleFavourite(p) }, onDrop = dropInto(vm, p), dimmed = absent(p),
+                            leading = if (inPanel) ({ FolderPreview(p, p.substringAfterLast('/'), Icons.Rounded.Star) }) else null,
                         )
                     }
                 }
@@ -513,6 +520,8 @@ private fun RootRow(
     dimmed: Boolean = false,
     /** A button at the end of the row (⏏ on drives). */
     action: (@Composable () -> Unit)? = null,
+    /** Drawn in place of [icon], same height. */
+    leading: (@Composable () -> Unit)? = null,
     extra: @Composable () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -529,7 +538,7 @@ private fun RootRow(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
+        if (leading != null) leading() else Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
         Column(Modifier.padding(start = 16.dp).weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -543,19 +552,7 @@ private fun RootRow(
 @Composable
 private fun BigFolderTile(path: String, name: String, subtitle: String, onClick: () -> Unit, onLongClick: (() -> Unit)?, onDrop: DropTarget?, dimmed: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
-    // The same cheap-first collage as folder tiles (README §4.1, §7.2).
-    val thumbs = LocalThumbnails.current
-    val sizePx = with(LocalDensity.current) { IntSize(152.dp.roundToPx(), 96.dp.roundToPx()) }
-    var stills by remember(path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
-    LaunchedEffect(path) {
-        try {
-            thumbs.load(FileEntry(path, name, MediaType.FOLDER, 0, 0), sizePx.width, sizePx.height).collect { t ->
-                if (t is Thumb.Folder) stills = t.groups[0] ?: thumbs.loadFolderGroup(t, 0, sizePx.width, sizePx.height)
-            }
-        } catch (e: ThumbnailSource.DecodeFailed) {
-            // Unreadable folder: plain icon.
-        }
-    }
+    val stills = folderStills(path, name, 152.dp, 96.dp)
     Column(
         Modifier
             .width(168.dp)
@@ -576,3 +573,49 @@ private fun BigFolderTile(path: String, name: String, subtitle: String, onClick:
         Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** The same cheap-first stills as folder tiles (README §4.1, §7.2), empty while loading and for unreadable folders. */
+@Composable
+private fun folderStills(path: String, name: String, width: Dp, height: Dp): List<Still<ImageBitmap>> {
+    val thumbs = LocalThumbnails.current
+    val sizePx = with(LocalDensity.current) { IntSize(width.roundToPx(), height.roundToPx()) }
+    var stills by remember(path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
+    LaunchedEffect(path) {
+        try {
+            thumbs.load(FileEntry(path, name, MediaType.FOLDER, 0, 0), sizePx.width, sizePx.height).collect { t ->
+                if (t is Thumb.Folder) stills = t.groups[0] ?: thumbs.loadFolderGroup(t, 0, sizePx.width, sizePx.height)
+            }
+        } catch (e: ThumbnailSource.DecodeFailed) {
+            // Unreadable folder: plain icon.
+        }
+    }
+    return stills
+}
+
+/**
+ * A folder's preview small enough for a row of the side panel: [icon] until stills load, then one
+ * picture, or four in a 2×2 grid. The tiles' tilted collage doesn't read at this size.
+ */
+@Composable
+private fun FolderPreview(path: String, name: String, icon: ImageVector) {
+    val stills = folderStills(path, name, PREVIEW_W, PREVIEW_H)
+    Box(
+        Modifier.size(PREVIEW_W, PREVIEW_H).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            stills.isEmpty() -> Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.secondary)
+            stills.size < 4 -> Image(stills[0].image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                for (row in 0..1) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    for (col in 0..1) {
+                        Image(stills[row * 2 + col].image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val PREVIEW_W = 56.dp
+private val PREVIEW_H = 40.dp

@@ -54,6 +54,23 @@ class ScreenshotTest {
         capture("folder.png")
     }
 
+    /** The home panel beside a folder on a wide window, with recent and favourite folders' previews. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun homePanel() {
+        val root = File(storage, "Pictures").apply { mkdirs() }
+        val dirs = listOf("Lisbon 2026" to 4, "Alps" to 1, "Coast" to 4, "Empty" to 0).mapIndexed { i, (name, count) ->
+            File(root, name).apply { mkdirs() }.also { dir -> repeat(count) { j -> landscape(File(dir, "IMG_%04d.png".format(i * 10 + j)), seed = i * 4 + j) } }
+        }
+        launch { vm ->
+            dirs.forEach { vm.openFolder(it.path) }
+            vm.toggleFavourite(dirs[2].path)
+            vm.openFolder(dirs[0].path)
+        }
+        compose.onNodeWithText("Choose a folder").assertDoesNotExist()
+        capture("home-panel.png")
+    }
+
     /** The editor's Kotlin colouring, on one of the app's own files. */
     @Test
     fun editor() {
