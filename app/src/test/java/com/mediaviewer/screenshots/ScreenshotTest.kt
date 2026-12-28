@@ -42,6 +42,7 @@ import com.mediaviewer.data.settings.MouseMode
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.ui.AppViewModel
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -290,7 +291,44 @@ class ScreenshotTest {
         compose.onRoot().performMouseInput { rightClick(Offset(width * 0.4f, height * 0.8f)) }
         settle()
         compose.onNodeWithText("Sort…").assertExists()
-        compose.onNodeWithText("New folder (F10)").assertDoesNotExist()
+        // A ZIP takes changes (todo §14.12); only RAR stays read-only.
+        compose.onNodeWithText("New folder (F10)").assertExists()
+    }
+
+    /** Not a screenshot: Delete in a ZIP writes it again without the entry, and Undo puts it back (todo §14.12). */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun archiveTakesChanges() {
+        val root = File(storage, "Changes").apply { mkdirs() }
+        val zip = File(root, "trip.zip")
+        java.util.zip.ZipOutputStream(zip.outputStream()).use { z ->
+            for (n in listOf("notes.txt", "readme.txt")) {
+                z.putNextEntry(java.util.zip.ZipEntry(n))
+                z.write(n.toByteArray())
+                z.closeEntry()
+            }
+        }
+        fun names() = java.util.zip.ZipFile(zip).use { z -> z.entries().asSequence().map { it.name }.toSet() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(mouseMode = MouseMode.DESKTOP, homePanel = false, infoPanel = false) }
+            vm.openFolder(zip.path)
+        }
+        compose.onNodeWithText("readme.txt").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Delete (Del)").performClick()
+        // Well within the 5 s of the Undo message.
+        repeat(10) {
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(200)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("readme.txt").assertDoesNotExist()
+        assertEquals(setOf("notes.txt"), names())
+        compose.onNodeWithText("Undo").performClick()
+        settle()
+        compose.onNodeWithText("readme.txt").assertExists()
+        assertEquals(setOf("notes.txt", "readme.txt"), names())
     }
 
     /** Not a screenshot: a ZIP named `.jpg` fails as a picture, so its first bytes are read and it opens as a folder (todo §14.13). */

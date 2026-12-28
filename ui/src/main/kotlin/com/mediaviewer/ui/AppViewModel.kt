@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.mediaviewer.data.UiMessage
 import com.mediaviewer.data.abandonable
 import com.mediaviewer.data.fs.Drafts
+import com.mediaviewer.data.fs.FileChanges
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.TextDoc
@@ -196,9 +197,15 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** Mounting and removal of USB drives and SD cards refresh [volumes]. */
     private var mounts: AutoCloseable? = null
 
+    /** A change written into an archive (todo §14.12): a folder of it that is open is listed again. */
+    private val archiveChanged: (String) -> Unit = { archive ->
+        viewModelScope.launch { if (_listing.value?.path?.let { it == archive || it.startsWith("$archive/") } == true) reload() }
+    }
+
     init {
         // Before anything lists a folder: the first previews may fail already.
         thumbnails.onRetype = { e -> _listing.value?.replace(e) }
+        Archives.onChanged += archiveChanged
         viewModelScope.launch {
             settingsStore.load()
             thumbnails.largeGifBytes = settings.value.largeGifMb * 1024L * 1024L
@@ -1026,7 +1033,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      * only removed for good when it closes (README §6, item 3).
      */
     fun delete(all: List<FileEntry>, onRestored: (List<FileEntry>) -> Unit = {}) {
-        val (onDevice, entries) = all.partition { MtpPaths.isMtp(it.path) || mtp.isMirror(it.path) }
+        val (archived, rest) = all.partition { Archives.isInside(it.path) }
+        if (archived.isNotEmpty()) deleteInArchive(archived, onRestored)
+        val (onDevice, entries) = rest.partition { MtpPaths.isMtp(it.path) || mtp.isMirror(it.path) }
         if (onDevice.isNotEmpty()) deleteOnDevice(onDevice, onRestored)
         if (entries.isNotEmpty()) removeWithUndo(entries, mv.trash, onRestored)
     }
@@ -1191,6 +1200,90 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         )
     }
 
+    // ------------------------------------------------------------------ changes in archives (todo §14.12)
+
+    /** Entries of one archive: it is written again without them at once, and *Undo* puts the old archive back. */
+    private fun deleteInArchive(entries: List<FileEntry>, onRestored: (List<FileEntry>) -> Unit) {
+        setBusy("Deleting…", onStop = {}) {
+            val backup = try {
+                withContext(Dispatchers.IO) { Archives.delete(entries.map { it.path }) }
+            } catch (e: java.io.IOException) {
+                errors.notify("Couldn't delete: ${e.message}", entries[0].path, important = true)
+                return@setBusy
+            }
+            archiveUndo(if (entries.size == 1) "Deleted ${entries[0].name}" else "Deleted ${entries.size} items", backup) { onRestored(entries) }
+        }
+    }
+
+    /** The message after a change in an archive: *Undo* within 5 s restores it as it was. */
+    private fun archiveUndo(text: String, backup: Archives.Backup, onRestored: () -> Unit = {}) {
+        errors.message(
+            UiMessage(
+                text,
+                actionLabel = "Undo",
+                durationMs = 5000,
+                important = true,
+                onAction = {
+                    viewModelScope.launch {
+                        if (withContext(Dispatchers.IO) { Archives.restore(backup) }) onRestored()
+                        else errors.notify("Can't undo: the archive changed since", backup.archive, log = false)
+                    }
+                },
+                onDismiss = { viewModelScope.launch(Dispatchers.IO) { Archives.discard(backup) } },
+            ),
+        )
+    }
+
+    /**
+     * Files into the folder [destDir] of an archive: [local] files as they are, or what [stage] copies into a
+     * temporary folder (files dropped from other apps). An entry of the same name is replaced, and then the
+     * message offers *Undo*.
+     */
+    private fun addToArchive(
+        destDir: String,
+        local: List<File>?,
+        stage: (suspend (String, (Int, Int, String) -> Unit) -> FileOps.Result)? = null,
+        after: () -> Unit = {},
+    ) {
+        val archiveName = Archives.split(destDir)?.first?.substringAfterLast('/') ?: destDir.substringAfterLast('/')
+        var job: Job? = null
+        setBusy("Adding…", onStop = { job?.cancel() }) {
+            val id = _busy.value?.id ?: 0L
+            job = viewModelScope.launch(Dispatchers.IO) {
+                val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "adding-${System.nanoTime()}")
+                try {
+                    val files = local ?: run {
+                        staging.mkdirs()
+                        val r = stage!!(staging.path) { i, n, name -> viewModelScope.launch { updateBusy(id, "Copying ${i + 1} / $n: $name", i.toFloat() / n) } }
+                        r.failed.forEach { (p, why) -> errors.readError(p, why) }
+                        staging.listFiles()?.toList().orEmpty()
+                    }
+                    if (files.isEmpty()) return@launch
+                    viewModelScope.launch { updateBusy(id, "Writing $archiveName…", null) }
+                    val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
+                    val backup = Archives.add(destDir, files)
+                    withContext(Dispatchers.Main) {
+                        val text = "Added ${files.size} to $archiveName"
+                        if (replaced == 0) {
+                            Archives.discard(backup)
+                            errors.notify(text, log = false)
+                        } else {
+                            archiveUndo("$text, $replaced replaced", backup)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    errors.notify("Couldn't add to $archiveName: ${e.message}", destDir, important = true)
+                } finally {
+                    staging.deleteRecursively()
+                    withContext(NonCancellable + Dispatchers.Main) { after() }
+                }
+            }
+            job?.join()
+        }
+    }
+
     // ------------------------------------------------------------------ move / copy
 
     /**
@@ -1200,6 +1293,20 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun transfer(entries: List<FileEntry>, destDir: String, move: Boolean) {
         if (entries.isEmpty()) return
         val listing = _listing.value
+        if (Archives.isKnown(destDir) && entries.none { MtpPaths.isMtp(it.path) || Archives.isInside(it.path) }) {
+            // Into an archive (todo §14.12): a move takes the files away once they are in it.
+            val files = entries.map { File(it.path) }
+            return addToArchive(destDir, files, after = {
+                if (move) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        val written = files.filter { Archives.stat("$destDir/${it.name}") != null }
+                        written.forEach { it.deleteRecursively() }
+                        FileChanges.changed(*written.map { it.path }.toTypedArray())
+                        withContext(Dispatchers.Main) { written.forEach { listing?.remove(it.path) } }
+                    }
+                }
+            })
+        }
         if (MtpPaths.isMtp(destDir) || entries.any { MtpPaths.isMtp(it.path) }) {
             // A device on either side (todo §9.5, §9.8 item 2); moved files leave the listing.
             val moved = java.util.Collections.synchronizedList(ArrayList<String>())
@@ -1221,6 +1328,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      */
     fun importDropped(files: DroppedFiles, destDir: String, shift: Boolean, release: () -> Unit) {
         if (files.count == 0) return release()
+        // Into an archive (todo §14.12): always copied in.
+        if (Archives.isKnown(destDir)) return addToArchive(destDir, null, stage = { dir, progress -> files.copyIn(dir, progress) }, after = release)
         val own = if (shift) files.ownPaths() else null
         val plan = DropRules.plan(own, destDir, MtpPaths.isMtp(destDir), shift)
         when (plan.action) {
@@ -1647,6 +1756,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     }
 
     override fun onCleared() {
+        Archives.onChanged -= archiveChanged
         mounts?.close()
         _listing.value?.close()
         prefetchJob?.cancel()

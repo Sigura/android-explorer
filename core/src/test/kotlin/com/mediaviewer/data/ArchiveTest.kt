@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.toList
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.Archives
+import com.mediaviewer.data.fs.TextFile
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -166,5 +167,77 @@ class ArchiveTest {
             }
         }
         assertEquals("p2.png", String(Archives.comicCover(cbr.path)!!))
+    }
+
+    // ------------------------------------------------------------------ writing (todo §14.12)
+
+    /** Every change on [archive]: add and replace, a new folder, rename and delete folders, Undo, the editor's save. */
+    private fun checkWrites(archive: File) {
+        val root = archive.path
+        names(root) // lists it, as the folder view does
+        val news = tmp.newFolder("news-${archive.name}")
+        File(news, "note.txt").writeText("new")
+        File(news, "Shots").apply { mkdir() }.also { File(it, "s.txt").writeText("shot") }
+        File(news, "a.txt").writeText("replaced")
+        Archives.discard(Archives.add("$root/Album", listOf(File(news, "note.txt"), File(news, "Shots"), File(news, "a.txt"))))
+        assertEquals("new", String(Archives.read("$root/Album/note.txt")!!))
+        assertEquals("shot", String(Archives.read("$root/Album/Shots/s.txt")!!))
+        assertEquals("replaced", String(Archives.read("$root/Album/a.txt")!!))
+        assertEquals(1, names("$root/Album").count { it.first == "a.txt" })
+        // The 3 MB file is copied over, not lost.
+        assertEquals(3_000_001L, Archives.stat("$root/big.bin")!!.size)
+
+        Archives.discard(Archives.mkdir("$root/Empty one"))
+        assertTrue("Empty one" to MediaType.FOLDER in names(root))
+
+        Archives.discard(Archives.rename("$root/Album", "Photos"))
+        assertEquals(setOf("Photos", "big.bin", "Empty one"), names(root).map { it.first }.toSet())
+        assertEquals("shot", String(Archives.read("$root/Photos/Shots/s.txt")!!))
+        assertEquals(longName to MediaType.OTHER in names("$root/Photos"), true)
+
+        // Delete with Undo: the old archive comes back.
+        val undo = Archives.delete(listOf("$root/Photos/Shots", "$root/big.bin"))
+        assertEquals(setOf("Photos", "Empty one"), names(root).map { it.first }.toSet())
+        assertTrue(Archives.restore(undo))
+        assertEquals(setOf("Photos", "big.bin", "Empty one"), names(root).map { it.first }.toSet())
+        assertTrue("Shots" to MediaType.FOLDER in names("$root/Photos"))
+        // No .part or .undo left beside it.
+        assertEquals(listOf(archive.name), archive.parentFile.list()!!.filter { it.contains(archive.name) })
+
+        // The editor: open, change, save; a second save from the old copy sees the change.
+        val doc = (TextFile.load(File("$root/Photos/note.txt"), Charsets.UTF_8, null) as TextFile.Load.Ok).doc
+        assertTrue(!doc.readOnly)
+        assertTrue(TextFile.save(doc, "edited") is TextFile.Save.Ok)
+        assertEquals("edited", String(Archives.read("$root/Photos/note.txt")!!))
+        Thread.sleep(1100) // tar and 7z keep times to the second
+        assertTrue(TextFile.save(doc, "again") is TextFile.Save.Changed)
+        assertNull(TextFile.create(File("$root/Photos/blank.txt")))
+        assertEquals(0L, Archives.stat("$root/Photos/blank.txt")!!.size)
+        assertEquals("note.txt already exists", TextFile.create(File("$root/Photos/note.txt")))
+    }
+
+    @Test
+    fun `zip, tar gz and 7z take changes`() = runBlocking {
+        Archives.cacheDir = tmp.newFolder("cache")
+        val (dir, sources) = tree()
+        val zip = File(tmp.newFolder("z"), "album.zip").also { Archive.create(sources, it, ArchiveFormat.ZIP) }
+        checkWrites(zip)
+        val tgz = File(tmp.newFolder("t"), "album.tar.gz").also { Archive.create(sources, it, ArchiveFormat.TAR_GZ) }
+        checkWrites(tgz)
+        assertEquals(Archives.Format.TAR_GZ, Archives.formatOf(tgz))
+        // GNU tar still reads it.
+        val p = ProcessBuilder("tar", "-tzf", tgz.path).redirectErrorStream(true).start()
+        val listing = p.inputStream.bufferedReader().readText()
+        assertEquals(listing, 0, p.waitFor())
+        assertTrue(listing, "Photos/note.txt" in listing)
+        val seven = File(tmp.newFolder("s"), "album.7z")
+        SevenZOutputFile(seven).use { z ->
+            for (f in dir.walkTopDown().filter { it != dir }) {
+                z.putArchiveEntry(z.createArchiveEntry(f, f.relativeTo(dir).invariantSeparatorsPath))
+                if (f.isFile) z.write(f.readBytes())
+                z.closeArchiveEntry()
+            }
+        }
+        checkWrites(seven)
     }
 }

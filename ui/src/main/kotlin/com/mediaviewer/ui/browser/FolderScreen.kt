@@ -242,13 +242,17 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     // In an archive (todo §14.1) files are unpacked before they open, as device files are fetched, and nothing can be made there.
     val inArchive = remember(listing.path) { Archives.isKnown(listing.path) }
     val remote = MtpPaths.isMtp(listing.path) || inArchive
+    // Archives other than RAR take new, pasted, dropped, renamed and deleted entries (todo §14.12).
+    val archiveWritable by produceState(false, listing.path) { if (inArchive) value = withContext(Dispatchers.IO) { Archives.isWritable(listing.path) } }
+    // Where files can be made and dropped: any local folder, or an archive that can be written.
+    val writable = !remote || archiveWritable
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
     val realFolder = remember(listing.path, entries) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
     // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
     val makeIn = when {
-        inArchive -> null
+        inArchive -> listing.path.takeIf { archiveWritable }
         inRecent -> realFolder
         else -> listing.path
     }
@@ -292,6 +296,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         if (inRecent && bookKind != null) vm.playListed(entries, show) else vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = show)
     }
     browser.entries = entries
+    browser.archiveWritable = archiveWritable
     browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
     val gate = remember { ScrollGate(grid) }
     val isTv = platform.isTelevision
@@ -542,12 +547,12 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     (ev.key == Key.F10 || ctrl && shift && ev.key == Key.N) && canMake -> { newItem = NewItem.FOLDER; true }
-                    ctrl && alt && ev.key == Key.N && canMake && !remote -> { newItem = NewItem.FILE; true }
+                    ctrl && alt && ev.key == Key.N && canMake && writable -> { newItem = NewItem.FILE; true }
                     ctrl && ev.key == Key.N -> {
-                        if (!platform.newWindow(listing.path) && canMake && !remote) newItem = NewItem.FILE
+                        if (!platform.newWindow(listing.path) && canMake && writable) newItem = NewItem.FILE
                         true
                     }
-                    ev.key == Key.F2 && !remote && !inRecent -> {
+                    ev.key == Key.F2 && writable && !inRecent -> {
                         browser.keyTargets().singleOrNull()?.let { renaming = it }
                         true
                     }
@@ -580,7 +585,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     ctrl && ev.key == Key.X && !remote && !inRecent -> vm.cut(browser.keyTargets()).let { true }
-                    ctrl && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
+                    ctrl && ev.key == Key.V && writable && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     // Shift + Delete too: Delete already removes for good, with Undo instead of a question.
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
@@ -691,7 +696,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
                     .emptySpaceMenu { folderMenuAt = it }
                     .rubberBand(cfg.desktopClicks, browser, MaterialTheme.colorScheme.primary)
-                    .dragAndDropTarget(shouldStartDragAndDrop = { !remote && makeIn != null && platform.acceptsDrop(it) }, target = drop)
+                    .dragAndDropTarget(shouldStartDragAndDrop = { writable && makeIn != null && platform.acceptsDrop(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
                 item(key = BACK_KEY, contentType = "back") {
@@ -707,7 +712,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         e, browser, gate, requestFocus = e.path == focusTarget, playing = e.path == playingPath,
                         listen = if (e.type == MediaType.FOLDER) listenStatus(e.path, nowPlaying, books) else null,
                         // Files dragged from other apps onto a folder tile go into that folder (todo §10.10).
-                        onDropInto = (if (inRecent) browser.realFolderOf(e) else e.path)?.takeIf { e.type == MediaType.FOLDER && !remote }?.let { dir ->
+                        onDropInto = (if (inRecent) browser.realFolderOf(e) else e.path)?.takeIf { e.type == MediaType.FOLDER && writable }?.let { dir ->
                             { files, shift, release -> vm.importDropped(files, dir, shift, release) }
                         },
                         onPlay = if (e.type == MediaType.FOLDER && !remote && !inRecent) { show ->
@@ -748,8 +753,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 FolderMenu(
                     onDismiss = { folderMenuAt = null },
                     canMake = makeIn != null && !browser.selectionMode,
-                    remote = remote,
-                    canPaste = !remote && makeIn != null && !browser.selectionMode,
+                    remote = !writable,
+                    canPaste = writable && makeIn != null && !browser.selectionMode,
                     favourite = (realFolder ?: listing.path).takeIf { !remote && (!inRecent || realFolder != null) }?.let { it to (it in settings.favourites) },
                     onNew = { newItem = it },
                     onPaste = { makeIn?.let(vm::pasteInto) },
@@ -788,6 +793,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     if (remote) devices.firstNotNullOfOrNull { d -> d.storages.firstOrNull { it.path == MtpPaths.rootOf(listing.path) } }
                     else Volumes.rootOf(listing.path, volumes),
                     settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent, realFolder = realFolder,
+                    writableArchive = archiveWritable,
                     play = if (canPlay) ({ listen(false) }) else null,
                     playAndShow = if (canPlay && bookKind != null) ({ listen(true) }) else null,
                     playLabel = if (bookKind != null) "Listen" else "Slideshow",
@@ -1084,6 +1090,8 @@ private fun TopBar(
     recent: Boolean,
     /** The real folder a recent source folder stands for: *Open folder*, its favourite star and new items there. */
     realFolder: String?,
+    /** An archive that takes changes (todo §14.12): new files and folders can be made in it. */
+    writableArchive: Boolean,
     /** Folder Play button (todo §3.7); null hides it. */
     play: (() -> Unit)?,
     /** Long press on the Listen button: play and open the player screen (todo §4.1). */
@@ -1100,8 +1108,8 @@ private fun TopBar(
     panelButton: Boolean = false,
 ) {
     val statusTop = topInset()
-    // Inside an archive (todo §14.1).
-    val readOnly = remember(path) { Archives.isKnown(path) }
+    // Inside an archive (todo §14.1) that can't be changed: RAR (todo §14.12).
+    val readOnly = remember(path) { Archives.isKnown(path) } && !writableArchive
     // Breadcrumbs below the volume root (or the file-system root); the root itself is an icon, since
     // a volume name like "Internal storage" can take half a phone's width in some languages.
     val base = volume?.path ?: "/"
@@ -1224,7 +1232,7 @@ private fun TopBar(
                         Item("Filter names", Icons.Rounded.FilterList, onFilter)
                         Item("Search files", Icons.Rounded.Search) { vm.showOverlay(Overlay.SEARCH) }
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
-                        if (!remote && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
+                        if ((!remote || writableArchive) && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
                         if ((!recent || realFolder != null) && !readOnly) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                         if (realFolder != null) Item("Open folder", Icons.Rounded.FolderOpen) { vm.openFolder(realFolder) }
                         if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(favPath) }
@@ -1260,7 +1268,12 @@ private fun TopBar(
                 }
                 TipIconButton("Settings (Ctrl+Shift+,)", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else {
-                // Device folders (todo §9.8 item 2): only folders can be made there; nothing in an archive.
+                // Device folders (todo §9.8 item 2): only folders can be made there; nothing in a RAR.
+                if (writableArchive) {
+                    TipIconButton("New text file (Ctrl+Alt+N)", onClick = { onNew(NewItem.FILE) }) {
+                        Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = "New text file")
+                    }
+                }
                 if (!readOnly) {
                     TipIconButton("New folder (F10)", onClick = { onNew(NewItem.FOLDER) }) {
                         Icon(Icons.Rounded.CreateNewFolder, contentDescription = "New folder")
@@ -1442,7 +1455,7 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                     if (browser.canTrash(browser.selectedEntries(), platform)) {
                         DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; browser.trash(browser.selectedEntries(), platform) })
                     }
-                    if (!browser.inArchive) DropdownMenuItem(text = { Text("Delete (Del)") }, onClick = { menu = false; browser.delete(browser.selectedEntries()) })
+                    if (browser.canDelete) DropdownMenuItem(text = { Text("Delete (Del)") }, onClick = { menu = false; browser.delete(browser.selectedEntries()) })
                 }
             }
         }
