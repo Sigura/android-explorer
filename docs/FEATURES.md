@@ -46,6 +46,7 @@
 | Every video plays in the slideshow; long ones (> 3 min, configurable) start where they were left                                                      | ✅                           |
 | ▶ Play in the folder top bar (`Ctrl` + `Shift` + P): listen to audio, mixed and lecture folders; slideshow from the first item elsewhere                               | ✅                           |
 | Background listening: lock screen, notification, Bluetooth and headset controls; resumes after the app is killed                                      | ✅                           |
+| The player screen's cover in the notification, on the lock screen, Bluetooth car displays and watches                                                | ✅ (untested on a device)    |
 | Books: position saved per file and folder, smart rewind, `.m3u` / `.m3u8` play order, natural name order otherwise                                    | ✅                           |
 | Lecture folders: long videos played as audio only (the picture is never decoded)                                                                      | ✅                           |
 | Player at the bottom of the root and folder screens: seek bar, book progress, speed, sleep timer, collapsible; the playing file's tile is marked and takes the focus                          | ✅                           |

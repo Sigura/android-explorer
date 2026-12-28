@@ -2,6 +2,7 @@ package com.mediaviewer.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -25,7 +26,9 @@ import com.mediaviewer.data.history.BookFolder
 import com.mediaviewer.data.history.ResumePoint
 import com.mediaviewer.data.mtp.MediaSources
 import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.data.tags.TrackExtrasLoader
 import com.mediaviewer.domain.Book
+import com.mediaviewer.platform.Log
 import com.mediaviewer.domain.Skip
 import com.mediaviewer.domain.model.FileEntry
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +64,7 @@ class PlaybackService : MediaSessionService() {
     private var pausedAt = 0L
     private var saveJob: Job? = null
     private var idleJob: Job? = null
+    private var artworkJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -180,6 +184,7 @@ class PlaybackService : MediaSessionService() {
                 write(previous, 0, finished = true)
             }
             save()
+            if (previous != currentPath) loadArtwork()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -216,6 +221,48 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) save()
+        }
+    }
+
+    /**
+     * The player screen's cover (todo §13.2) for the notification, the lock screen, Bluetooth,
+     * cars and watches: scaled to at most [ARTWORK_PX] into a JPEG in the cache, set as the
+     * playing item's `artworkUri`. A file rather than `artworkData`, so the queue sent to every
+     * controller doesn't carry the pictures. Replacing an item with the same URI doesn't
+     * prepare it again (`MediaSource.canUpdateMediaItem`).
+     */
+    private fun loadArtwork() {
+        artworkJob?.cancel()
+        val item = player.currentMediaItem ?: return
+        // Set earlier in this queue, and its file not yet dropped from the cache.
+        if (item.mediaMetadata.artworkUri?.path?.let { File(it).exists() } == true) return
+        val path = item.mediaId
+        artworkJob = scope.launch {
+            val uri = withContext(Dispatchers.IO) { writeArtwork(path) } ?: return@launch
+            val now = player.currentMediaItem ?: return@launch
+            if (now.mediaId != path || now.mediaMetadata.artworkUri == uri) return@launch
+            val meta = now.mediaMetadata.buildUpon().setArtworkUri(uri).build()
+            player.replaceMediaItem(player.currentMediaItemIndex, now.buildUpon().setMediaMetadata(meta).build())
+        }
+    }
+
+    private suspend fun writeArtwork(path: String): Uri? {
+        val cover = TrackExtrasLoader.cover(path, ARTWORK_PX) ?: return null
+        val s = ARTWORK_PX.toFloat() / maxOf(cover.width, cover.height)
+        val small = if (s < 1f) Bitmap.createScaledBitmap(cover, maxOf(1, (cover.width * s).toInt()), maxOf(1, (cover.height * s).toInt()), true) else cover
+        val dir = File(cacheDir, "artwork").apply { mkdirs() }
+        // One file per track, named by a hash of its path; only the newest few are kept.
+        val file = File(dir, "%08x.jpg".format(path.hashCode()))
+        return try {
+            file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(KEEP_ARTWORK)?.forEach { it.delete() }
+            Uri.fromFile(file)
+        } catch (e: java.io.IOException) {
+            Log.w("MediaViewer", "Can't write the artwork of $path", e)
+            null
+        } finally {
+            if (small !== cover) small.recycle()
+            cover.recycle()
         }
     }
 
@@ -281,6 +328,8 @@ class PlaybackService : MediaSessionService() {
         @Volatile var musicMode = false
 
         private const val SAVE_EVERY_MS = 5_000L
+        private const val ARTWORK_PX = 512
+        private const val KEEP_ARTWORK = 20
         private const val IDLE_STOP_MS = 30 * 60_000L
 
         /** Media items for [point]'s queue. The media ID is the file path. */

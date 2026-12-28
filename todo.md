@@ -164,7 +164,7 @@ Built as planned (README §2 *Listening*, §3.11, §3.12): the lecture override,
   - Per-folder override in ⋮: *Listen as audio* / *Not a lecture folder* — **done** (§3.0b).
 - **A tap on a video still watches it** (slideshow, or the external player for long videos). Listening starts only from the Play button.
 - **Shared position** — **done** (§3.0b), except reading the external player's position back.
-- **Cover:** a frame of the video — **done** for the player screen and *Continue listening* (§3.0b); the lock screen and notification are open.
+- **Cover:** a frame of the video — **done** for the player screen and *Continue listening* (§3.0b); the lock screen and notification too (§13.2).
 - **Subtitles:** `.vtt` / `.srt` companions and embedded text tracks (MKV / MP4) — **done** (§3.0b).
 - **No video in the player** (decided): the player never shows the picture, it only plays the sound. Watching stays in the folder view (tap the video).
 - Videos without an audio track are skipped.
@@ -187,7 +187,7 @@ There is no Play button in the folder view today: a slideshow starts by tapping 
 
 - ~~Repeat, skip silence, settable skip lengths~~ — done (§3.0).
 - ~~CC, embedded subtitles, seek bubble, file info, Share~~ — done (§3.0b).
-- **Artwork in the notification and on the lock screen** (the cover the player screen shows).
+- ~~Artwork in the notification and on the lock screen~~ — done (§13.2).
 - **Accessibility:** check TalkBack order and the seek bar's volume-key adjustment on a device.
 
 ---
@@ -449,9 +449,11 @@ Built as planned; tests: `ApngAnimTest` (timeline, resume from a key frame), `Ap
 
 **Verify on a device:** an APNG sticker set, a large APNG, pause and Back / Next resume; that `BitmapFactory` decodes every rebuilt frame of ffmpeg and apngasm files.
 
-### 13.2 Artwork in the notification and on the lock screen (§4.6)
+### 13.2 Artwork in the notification and on the lock screen (§4.6) — done (README §1 *Listening*, §2 *Listening*, §3.12)
 
-- The player screen's cover (`TrackExtras.cover`) scaled to ≤ 512 px into `MediaMetadata.artworkData` (`PICTURE_TYPE_FRONT_COVER`) when the file changes.
+Built with `artworkUri` to a ≤ 512 px JPEG in the cache rather than `artworkData`: the bytes would travel with the queue to every controller.
+
+**Verify on a device:** the cover in the notification and on the lock screen on Android 13+ and on Samsung, on a car display and a watch; no gap in the sound when the item is replaced; a book on a device once §13.3 reads its covers.
 
 ### 13.3 Books on a device (§9.8 item 3)
 
