@@ -110,7 +110,10 @@ internal class FileTransfers(private val vm: AppViewModel) {
             try {
                 val files = local ?: run {
                     // Copied into the staging folder, then copied again into the archive with what it holds.
-                    if (stagedBytes != null) op.total(bytesOrUnknown { stagedBytes()?.let { 2 * it + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) } })
+                    if (stagedBytes != null) {
+                        op.progress(0, 0, "counting the size")
+                        op.total(bytesOrUnknown { stagedBytes()?.let { 2 * it + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) } })
+                    }
                     staging.mkdirs()
                     val r = stage!!(staging.path) { i, n, name -> op.progress(i, n, name) }
                     r.failed.forEach { (p, why) -> errors.readError(p, why) }
@@ -530,7 +533,11 @@ internal class FileTransfers(private val vm: AppViewModel) {
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             try {
                 // Bytes make the bar move inside large files; counted for plain copies, which write them all.
-                if (bytes != null) op.total(bytesOrUnknown { bytes() })
+                if (bytes != null) {
+                    // A device folder or a provider's folder can take a while to list.
+                    op.progress(0, total, "counting the size")
+                    op.total(bytesOrUnknown { bytes() })
+                }
                 val r = work { i, n, item -> op.progress(i, n, item) }
                 withContext(Dispatchers.Main) {
                     when {

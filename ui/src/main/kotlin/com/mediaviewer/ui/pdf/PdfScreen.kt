@@ -450,7 +450,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
             if (state.findOpen) FindBar(state, findFocus, onStep = ::findStep, onClose = ::closeFind)
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 // The operations' strip, when there is one, sits above the navigation bar instead.
-                Box(Modifier.weight(1f).fillMaxHeight().then(if (operations.isEmpty()) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)) {
+                Box(Modifier.weight(1f).fillMaxHeight().then(if (operations.isEmpty() || !bars) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)) {
                     val err = state.error
                     val sz = sizes
                     when {
@@ -490,8 +490,9 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     )
                 }
             }
+            // Reading with the bars hidden, as in the slideshow: they come back with the bars.
             OperationsBar(
-                operations,
+                if (bars) operations else emptyList(),
                 Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).windowInsetsPadding(WindowInsets.navigationBars),
             )
         }
