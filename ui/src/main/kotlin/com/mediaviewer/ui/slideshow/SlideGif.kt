@@ -6,6 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.mediaviewer.data.tags.FileSource
+import com.mediaviewer.data.thumbs.ApngAnim
+import com.mediaviewer.data.thumbs.ApngFrame
+import com.mediaviewer.data.thumbs.ApngInfo
+import com.mediaviewer.data.thumbs.FrameOps
 import com.mediaviewer.data.thumbs.GifCodec
 import com.mediaviewer.data.thumbs.GifFormatException
 import kotlinx.coroutines.CoroutineScope
@@ -21,13 +26,111 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.coroutines.coroutineContext
 
+/** One pass over the frames of an animation [SlideGif] plays: a GIF ([GifReaderFrames]) or an APNG ([ApngReaderFrames]). */
+interface AnimFrames : java.io.Closeable {
+    val width: Int
+    val height: Int
+
+    /** How many times it plays; 0 = forever. */
+    val plays: Int get() = 0
+
+    /** Decodes the next frame; false at the end of the pass. */
+    fun next(): Boolean
+
+    /** How long the frame decoded last stays. */
+    val delayMs: Int
+
+    /** The frame decoded last, copied into buffer [which]. */
+    fun show(which: Int, buffers: GifFrames): ImageBitmap
+
+    /**
+     * Before the first [next]: skips the frames that [positionMs] doesn't need decoded, and returns
+     * where the first frame [next] decodes starts. A GIF has to decode them all.
+     */
+    fun skipBefore(positionMs: Long): Long = 0
+}
+
+class GifReaderFrames(file: File) : AnimFrames {
+    private val g = GifCodec.FrameReader(file)
+    override val width get() = g.width
+    override val height get() = g.height
+    override fun next() = g.next()
+    override val delayMs get() = g.delayMs
+    override fun show(which: Int, buffers: GifFrames) = buffers.put(which, g.canvas, g.width, g.height)
+    override fun close() = g.close()
+}
+
 /**
- * Slideshow GIF playback (README §5.1) that can start at a position and pause on the current
- * frame: the platform's animated drawables can do neither, they always start at frame 0. Frames
- * are decoded with [GifCodec.FrameReader] off the main thread into two bitmaps used in turn ([buffers]).
+ * An APNG composited frame by frame on a platform [ApngCanvas] (todo §13.1), made on the first
+ * [next], so one too big to play is turned down before its canvas is allocated. A start position
+ * composites from the key frame before it ([ApngAnim.keyBefore]), not from frame 0.
+ */
+class ApngReaderFrames(file: File, private val newCanvas: (Int, Int) -> ApngCanvas) : AnimFrames {
+    private val src = FileSource(file)
+    private val info: ApngInfo = try {
+        ApngAnim.scan(src) ?: throw GifFormatException("not an APNG")
+    } catch (e: Throwable) {
+        src.close()
+        throw e
+    }
+    private var canvas: ApngCanvas? = null
+    private var compositor: ApngAnim.Compositor? = null
+    private var from = 0
+    private var index = -1
+
+    override val width get() = info.width
+    override val height get() = info.height
+    override val plays get() = info.plays
+    override val delayMs get() = info.frames[index.coerceAtLeast(0)].delayMs
+
+    override fun skipBefore(positionMs: Long): Long {
+        // Past the end (left in a later pass): the caller wraps it around after one pass.
+        if (positionMs <= 0 || positionMs >= info.durationMs) return 0
+        from = ApngAnim.keyBefore(info, info.frameAt(positionMs))
+        return info.startOf(from)
+    }
+
+    override fun next(): Boolean {
+        val i = if (index < 0) from else index + 1
+        if (i >= info.frames.size) return false
+        val comp = compositor ?: run {
+            val c = newCanvas(info.width, info.height).also { canvas = it }
+            ApngAnim.Compositor(info, object : FrameOps {
+                override fun reset() = c.reset()
+                override fun clear(x: Int, y: Int, w: Int, h: Int) = c.clear(x, y, w, h)
+                override fun save() = c.save()
+                override fun restore() = c.restore()
+                override fun draw(index: Int, frame: ApngFrame, replace: Boolean) =
+                    c.draw(ApngAnim.standalone(src, info, frame), frame.x, frame.y, replace)
+                override fun emit(index: Int) = Unit
+            }).also { compositor = it }
+        }
+        // The first frame of a pass is a key frame: it starts on a cleared canvas.
+        comp.step(i, reset = index < 0, emit = false)
+        index = i
+        return true
+    }
+
+    override fun show(which: Int, buffers: GifFrames) = buffers.put(which, canvas!!.pixels(), info.width, info.height)
+
+    override fun close() {
+        canvas?.close()
+        src.close()
+    }
+}
+
+/**
+ * Slideshow GIF and APNG playback (README §5.1) that can start at a position and pause on the
+ * current frame: the platform's animated drawables can do neither, they always start at frame 0.
+ * Frames are decoded with [open] off the main thread into two bitmaps used in turn ([buffers]).
  */
 @Stable
-class SlideGif(val file: File, val startMs: Long, private val buffers: GifFrames) {
+class SlideGif(
+    val file: File,
+    val startMs: Long,
+    private val buffers: GifFrames,
+    private val open: (File) -> AnimFrames = ::GifReaderFrames,
+) {
     enum class State { LOADING, PLAYING, UNSUPPORTED, FAILED }
 
     var state by mutableStateOf(State.LOADING)
@@ -80,11 +183,19 @@ class SlideGif(val file: File, val startMs: Long, private val buffers: GifFrames
         var skipTo = startMs
         /** Time left for the frame on screen when the next one is ready. */
         var leftMs = 0L
+        var passes = 0
         while (coroutineContext.isActive) {
             var passMs = 0L
             var frames = 0
-            GifCodec.FrameReader(file).use { g ->
+            var plays = 0
+            var skipped = 0L
+            open(file).use { g ->
                 if (g.width.toLong() * g.height > MAX_PIXELS) throw GifFormatException("too big to play here")
+                plays = g.plays
+                if (skipTo > 0) {
+                    skipped = g.skipBefore(skipTo)
+                    passMs = skipped
+                }
                 while (coroutineContext.isActive) {
                     val decodeStart = SystemClock.uptimeMillis()
                     if (!g.next()) break
@@ -93,7 +204,7 @@ class SlideGif(val file: File, val startMs: Long, private val buffers: GifFrames
                     passMs += g.delayMs
                     // Frames before the start position are decoded, not shown.
                     if (passMs <= skipTo) continue
-                    val image = buffers.put(which, g.canvas, g.width, g.height)
+                    val image = g.show(which, buffers)
                     // Decoding this frame used up part of the previous frame's time.
                     if (running.value) leftMs -= SystemClock.uptimeMillis() - decodeStart
                     waitPlaying(leftMs)
@@ -109,7 +220,9 @@ class SlideGif(val file: File, val startMs: Long, private val buffers: GifFrames
                 }
             }
             // A still GIF has nothing more to show.
-            if (passMs == 0L || (frames == 1 && skipTo == 0L)) return
+            if (passMs == 0L || (frames == 1 && skipped == 0L && skipTo == 0L)) return
+            // An APNG that plays a set number of times stays on its last frame.
+            if (skipTo == 0L && plays > 0 && ++passes >= plays) return
             // A start position past the end (the GIF was left in a later loop) wraps around.
             if (skipTo > 0) skipTo %= passMs
         }
@@ -133,7 +246,7 @@ class SlideGif(val file: File, val startMs: Long, private val buffers: GifFrames
 }
 
 /**
- * GIFs got ready for a step (todo §11.1): decoded up to the frame they start on and held there, so
+ * GIFs and APNGs got ready for a step (todo §11.1): decoded up to the frame they start on and held there, so
  * the slide moves in with its picture instead of an empty frame. The slide takes its GIF from here
  * ([take]); ones never shown are dropped, the oldest first. Main thread only.
  */
@@ -141,8 +254,8 @@ class PreparedGifs(private val scope: CoroutineScope, private val frames: () -> 
     private val gifs = LinkedHashMap<String, SlideGif>()
 
     /** Decodes [path] from [startMs] up to its first frame; returns once it is shown or can't be. */
-    suspend fun prepare(path: String, file: File, startMs: Long) {
-        val gif = gifs[path]?.takeIf { it.file == file && it.startMs == startMs } ?: SlideGif(file, startMs, frames()).also { g ->
+    suspend fun prepare(path: String, file: File, startMs: Long, open: (File) -> AnimFrames = ::GifReaderFrames) {
+        val gif = gifs[path]?.takeIf { it.file == file && it.startMs == startMs } ?: SlideGif(file, startMs, frames(), open).also { g ->
             gifs.remove(path)?.stop()
             g.running.value = false
             g.start(scope)

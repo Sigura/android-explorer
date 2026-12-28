@@ -67,6 +67,7 @@ import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.settings.SlideshowSession
 import com.mediaviewer.data.settings.Transition
+import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.domain.SlideTiming
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
@@ -102,7 +103,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
         c.positionOf = { e ->
             when (e.type) {
                 MediaType.VIDEO -> players.playerFor(e.path)?.positionMs ?: 0L
-                MediaType.ANIMATED -> gifs[e.path]?.positionMs ?: 0L
+                MediaType.ANIMATED, MediaType.IMAGE -> gifs[e.path]?.positionMs ?: 0L
                 else -> 0L
             }
         }
@@ -113,8 +114,16 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
                 MediaType.IMAGE -> {
                     val file = c.localFile(e)
                     val size = slideSize
-                    if (size == IntSize.Zero) null
-                    else platform.preloadImage(file, size)
+                    // An APNG (todo §13.1): its chunk scan, then up to the frame it starts on, like a GIF.
+                    val apng = if (ThumbnailSource.mayBeApng(e)) vm.thumbnails.apngMeta(e.copy(path = file.path)) else null
+                    when {
+                        apng != null && e.size <= vm.thumbnails.largeGifBytes -> {
+                            gifsAhead.prepare(e.path, file, positionMs) { ApngReaderFrames(it, platform::apngCanvas) }
+                            null
+                        }
+                        size == IntSize.Zero -> null
+                        else -> platform.preloadImage(file, size)
+                    }
                 }
                 // The block scan reads the whole file; then the GIF is decoded up to the frame it
                 // starts on, so its slide doesn't move in empty. A file that isn't a GIF inside
@@ -478,14 +487,22 @@ private fun Slide(
                 }
             }
             val f = file ?: return
-            // GIFs play with the app's own decoder, which can start where the GIF was left and pause
-            // on a frame; very large ones, and files that aren't GIFs inside, use the platform's.
-            // A GIF got ready for the step is already on its first frame.
-            val gif = remember(e.path, f) {
-                if (e.type == MediaType.ANIMATED && e.size <= largeGifBytes) {
-                    gifsAhead.take(e.path, f, c.resumePositionMs) ?: SlideGif(f, c.resumePositionMs, platform.gifFrames())
-                } else {
-                    null
+            // A PNG may be an APNG: its chunk scan decides, usually cached by the step's preparation.
+            val maybeApng = ThumbnailSource.mayBeApng(e) && e.size <= largeGifBytes
+            val apng by produceState<Boolean?>(if (maybeApng) null else false, e.path, f) {
+                if (maybeApng) value = c.isApng(e, f)
+            }
+            val isApng = apng ?: return
+            // GIFs and APNGs play with the app's own decoder, which can start where they were left
+            // and pause on a frame; very large ones, and files that aren't GIFs inside, use the
+            // platform's. One got ready for the step is already on its first frame.
+            val gif = remember(e.path, f, isApng) {
+                when {
+                    e.type == MediaType.ANIMATED && e.size <= largeGifBytes ->
+                        gifsAhead.take(e.path, f, c.resumePositionMs) ?: SlideGif(f, c.resumePositionMs, platform.gifFrames())
+                    isApng -> gifsAhead.take(e.path, f, c.resumePositionMs)
+                        ?: SlideGif(f, c.resumePositionMs, platform.gifFrames()) { ApngReaderFrames(it, platform::apngCanvas) }
+                    else -> null
                 }
             }
             if (gif != null && gif.state != SlideGif.State.UNSUPPORTED) {

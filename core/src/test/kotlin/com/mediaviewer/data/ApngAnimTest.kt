@@ -50,11 +50,11 @@ class ApngAnimTest {
     )
 
     /** An APNG of [frames] on a [w]×[h] canvas; the first frame is the default image (IDAT), the rest fdAT. */
-    private fun apng(w: Int, h: Int, vararg frames: F, defaultOutside: Boolean = false): ByteArray {
+    private fun apng(w: Int, h: Int, vararg frames: F, defaultOutside: Boolean = false, plays: Int = 0): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A))
         out.write(ihdr(w, h))
-        out.write(chunk("acTL", be32(frames.size.toLong()) + be32(0)))
+        out.write(chunk("acTL", be32(frames.size.toLong()) + be32(plays.toLong())))
         out.write(chunk("gAMA", be32(45455)))
         var seq = 0
         if (defaultOutside) out.write(chunk("IDAT", pixels(w, h, 0x000000FF)))
@@ -236,5 +236,52 @@ class ApngAnimTest {
         val r = Recorder()
         ApngAnim.render(info, intArrayOf(3), r)
         assertEquals(listOf("reset", "draw 2 src", "draw 3 over", "emit 3"), r.log)
+    }
+
+    // ------------------------------------------------------------------ slideshow timeline
+
+    @Test fun timelineWithZeroDelaysAndWrap() {
+        val info = ApngAnim.scan(
+            ArraySource(apng(4, 4, F(0, 0, 4, 4, red, delayMs = 50), F(0, 0, 4, 4, green, delayMs = 0), F(0, 0, 4, 4, blue, delayMs = 200), plays = 3)),
+        )!!
+        // A delay of 0 shows for 100 ms, as in browsers.
+        assertEquals(listOf(50, 100, 200), info.frames.map { it.delayMs })
+        assertEquals(350L, info.durationMs)
+        assertEquals(3, info.plays)
+        assertEquals(listOf(0L, 50L, 150L), (0..2).map { info.startOf(it) })
+        assertEquals(listOf(0, 0, 1, 1, 2, 2), listOf(0L, 49L, 50L, 149L, 150L, 349L).map { info.frameAt(it) })
+        // A position left in a later pass wraps around.
+        assertEquals(1, info.frameAt(350L + 60))
+        assertEquals(0, ApngAnim.scan(ArraySource(apng(4, 4, F(0, 0, 4, 4, red))))!!.plays)
+    }
+
+    @Test fun resumeCompositesFromTheLastKeyFrame() {
+        val info = ApngAnim.scan(
+            ArraySource(
+                apng(
+                    8, 8,
+                    F(0, 0, 8, 8, red),
+                    F(1, 1, 2, 2, green, over = true),
+                    F(0, 0, 8, 8, blue), // a key frame
+                    F(1, 1, 2, 2, green, over = true),
+                    F(2, 2, 2, 2, red, over = true),
+                ),
+            ),
+        )!!
+        assertEquals(listOf(0, 0, 2, 2, 2), (0..4).map { ApngAnim.keyBefore(info, it) })
+        // Resume on frame 4: frames 2 and 3 are composited, only 4 is shown; then the next frames
+        // go on from the canvas as it is, and the loop starts over on a cleared canvas.
+        val r = Recorder()
+        val c = ApngAnim.Compositor(info, r)
+        for (i in ApngAnim.keyBefore(info, 4)..4) c.step(i, reset = i == 2, emit = i == 4)
+        c.step(0, reset = true, emit = true)
+        c.step(1, reset = false, emit = true)
+        assertEquals(
+            listOf(
+                "reset", "draw 2 src", "draw 3 over", "draw 4 over", "emit 4",
+                "reset", "draw 0 src", "emit 0", "draw 1 over", "emit 1",
+            ),
+            r.log,
+        )
     }
 }

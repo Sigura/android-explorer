@@ -20,6 +20,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.platform.Log
+import com.mediaviewer.ui.slideshow.ApngCanvas
 import com.mediaviewer.ui.slideshow.GifFrames
 import com.mediaviewer.ui.slideshow.SlideVideo
 import com.mediaviewer.ui.slideshow.SlideshowPlatform
@@ -122,6 +123,17 @@ class DesktopSlideshowPlatform(private val window: WindowState) : SlideshowPlatf
         }
         synchronized(decoded) { decoded[key(file, size)] = bitmap }
         return bitmap
+    }
+
+    override fun apngCanvas(width: Int, height: Int): ApngCanvas = object : ApngCanvas {
+        private val fc = DesktopThumbnails.FrameCanvas(width, height)
+        override fun reset() = fc.reset()
+        override fun clear(x: Int, y: Int, w: Int, h: Int) = fc.clear(x, y, w, h)
+        override fun save() = fc.save()
+        override fun restore() = fc.restore()
+        override fun draw(png: ByteArray, x: Int, y: Int, replace: Boolean) = fc.draw(png, x, y, replace, "an APNG frame")
+        override fun pixels() = fc.pixels()
+        override fun close() = fc.close()
     }
 
     override fun gifFrames(): GifFrames = object : GifFrames {
