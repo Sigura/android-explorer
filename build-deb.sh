@@ -536,7 +536,20 @@ if $DO_INSTALL; then
              !/^E: Sub-process \/usr\/bin\/dpkg returned/ { print "    " $0; if (++n == 20) exit }' "$APT_LOG"
         PKG_STATE=$(dpkg-query -W -f='${db:Status-Abbrev}' "$PKG_NAME" 2>/dev/null) || PKG_STATE="not installed"
         echo "    State of ${PKG_NAME} now: ${PKG_STATE} (ii = installed, rc = removed; anything else = left half-done)"
-        if grep -q 'xdg-desktop-menu' "$APT_LOG"; then
+        # Read from dpkg's database, not apt's output: dpkg's messages follow the system language.
+        OTHER_BROKEN=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null |
+            awk -v me="$PKG_NAME" '$2 != me && (substr($1, 2, 1) !~ /[inc]/ || substr($1, 3, 1) == "R") { print $2 }')
+        INSTALLED_VERSION=$(dpkg-query -W -f='${Version}' "$PKG_NAME" 2>/dev/null) || INSTALLED_VERSION=""
+        ONLY_OTHERS_FAILED=false
+        [[ "$PKG_STATE" == ii* && "$INSTALLED_VERSION" == "$PKG_VERSION" && -n "$OTHER_BROKEN" ]] && ONLY_OTHERS_FAILED=true
+        if $ONLY_OTHERS_FAILED; then
+            warn "${PKG_NAME} itself installed fine. apt failed on other packages of this system, left half-configured:"
+            echo "$OTHER_BROKEN" | sed 's/^/        /'
+            fix "Not caused by ${PKG_NAME}: apt fails like this on every install until those packages configure.
+           See their error with:  sudo dpkg --configure -a
+           (kernel headers that fail usually mean a DKMS module, e.g. the NVIDIA driver, does not build
+           for that kernel: the log is in /var/lib/dkms/<module>/<version>/build/make.log)"
+        elif grep -q 'xdg-desktop-menu' "$APT_LOG"; then
             fix "The package's menu-entry script (xdg-desktop-menu) failed; its message is above. Clear the
            half-done package, then run this script again:
                sudo dpkg --remove --force-remove-reinstreq ${PKG_NAME}"
@@ -549,7 +562,7 @@ if $DO_INSTALL; then
                rebuild it here, or on the oldest release you support
            • Inspect the package:  dpkg-deb --info ${DEB_DST}"
         fi
-        exit 1
+        $ONLY_OTHERS_FAILED || exit 1
     fi
     success "${PKG_NAME} ${PKG_VERSION} installed: start it from the applications menu or with ${LAUNCHER#.}"
 fi
