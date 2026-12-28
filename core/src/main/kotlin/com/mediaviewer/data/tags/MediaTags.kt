@@ -137,6 +137,36 @@ object MediaTags {
         emptyList()
     }
 
+    /**
+     * The file's text tags, labelled as *File info* shows them ([LABELS] order), and its embedded
+     * picture (the front cover when it says which): ID3v2 `APIC`, FLAC `PICTURE`, Vorbis / Opus
+     * `METADATA_BLOCK_PICTURE`, MP4 `covr`. The picture is the encoded image (JPEG, PNG).
+     */
+    fun tags(file: File): FileTags = try {
+        FileSource(file).use { tags(it) }
+    } catch (e: Exception) {
+        FileTags.NONE
+    }
+
+    fun tags(src: ByteSource): FileTags = try {
+        val k = kind(src)
+        val (fields, picture) = when (k) {
+            Kind.ID3 -> Id3.read(src).let { it.fields to it.picture }
+            Kind.MP4 -> Mp4.tags(src)
+            Kind.FLAC, Kind.OGG -> VorbisComments.read(src, k == Kind.FLAC).let { c ->
+                VorbisComments.fields(c) to ((if (k == Kind.FLAC) VorbisComments.flacPicture(src) else null) ?: VorbisComments.picture(c))
+            }
+            else -> emptyList<Pair<String, String>>() to null
+        }
+        val clean = fields.map { (l, v) -> l to v.trim() }.filter { it.second.isNotEmpty() }.distinctBy { it.first }
+        FileTags(clean.sortedBy { LABELS.indexOf(it.first) }, picture)
+    } catch (e: Exception) {
+        FileTags.NONE
+    }
+
+    /** The labels [tags] gives, in the order *File info* lists them (Android's retriever keys). */
+    val LABELS = listOf("Title", "Artist", "Album artist", "Album", "Track", "Disc", "Year", "Genre", "Composer", "Writer")
+
     /** `en` matches `eng` and `en-US`; three-letter codes match their two-letter forms for the common languages. */
     internal fun languageMatches(track: String, wanted: String): Boolean {
         if (wanted.isEmpty() || track.isEmpty()) return false
@@ -151,6 +181,9 @@ object MediaTags {
     )
 
     private enum class Kind { ID3, MP4, MATROSKA, FLAC, OGG }
+
+    /** The picture type ID3 and FLAC give a front cover. */
+    private const val FRONT_COVER = 3
 
     private fun kind(src: ByteSource): Kind? {
         val h = ByteArray(12)
@@ -182,7 +215,12 @@ object MediaTags {
 
     // ------------------------------------------------------------------ ID3v2 (MP3)
 
-    internal class Id3Result(val chapters: List<Chapter>, val lyrics: String?)
+    internal class Id3Result(
+        val chapters: List<Chapter>,
+        val lyrics: String?,
+        val fields: List<Pair<String, String>> = emptyList(),
+        val picture: ByteArray? = null,
+    )
 
     internal object Id3 {
         fun read(src: ByteSource): Id3Result {
@@ -201,15 +239,41 @@ object MediaTags {
             val chapters = ArrayList<Chapter>()
             var lyrics: String? = null
             var synced: String? = null
+            val fields = ArrayList<Pair<String, String>>()
+            var front: ByteArray? = null
+            var other: ByteArray? = null
             forEachFrame(tag, pos, tag.size, major) { id, body ->
                 when (id) {
                     "CHAP" -> chap(body, major)?.let { chapters.add(it) }
                     "USLT" -> if (lyrics == null) lyrics = uslt(body)
                     "SYLT" -> if (synced == null) synced = sylt(body)
+                    "APIC" -> apic(body)?.let { (type, data) -> if (type == FRONT_COVER) { if (front == null) front = data } else if (other == null) other = data }
+                    else -> TEXT_FRAMES[id]?.let { label -> text(body)?.let { fields.add(label to if (id == "TCON") genre(it) else it) } }
                 }
             }
             // Synced lyrics win over plain ones.
-            return Id3Result(chapters.sortedBy { it.startMs }, synced ?: lyrics)
+            return Id3Result(chapters.sortedBy { it.startMs }, synced ?: lyrics, fields, front ?: other)
+        }
+
+        private val TEXT_FRAMES = mapOf(
+            "TIT2" to "Title", "TPE1" to "Artist", "TPE2" to "Album artist", "TALB" to "Album", "TRCK" to "Track", "TPOS" to "Disc",
+            "TDRC" to "Year", "TYER" to "Year", "TCON" to "Genre", "TCOM" to "Composer", "TEXT" to "Writer",
+        )
+
+        /** `(17)Rock` → `Rock`; a bare `(17)` stays, as the number is all the file says. */
+        private fun genre(s: String): String = Regex("^\\(\\d+\\)(.+)$").find(s)?.groupValues?.get(1) ?: s
+
+        /** `APIC`: encoding, MIME type, picture type, a description, then the image. */
+        private fun apic(b: ByteArray): Pair<Int, ByteArray>? {
+            if (b.size < 4) return null
+            val enc = b[0].toInt()
+            val mimeEnd = (1 until b.size).firstOrNull { b[it].toInt() == 0 } ?: return null
+            if (mimeEnd + 2 >= b.size) return null
+            val type = b[mimeEnd + 1].toInt() and 0xFF
+            val descEnd = terminator(b, mimeEnd + 2, enc)
+            if (descEnd < 0) return null
+            val start = descEnd + if (enc == 1 || enc == 2) 2 else 1
+            return if (start < b.size) type to b.copyOfRange(start, b.size) else null
         }
 
         private inline fun forEachFrame(tag: ByteArray, from: Int, to: Int, major: Int, onFrame: (String, ByteArray) -> Unit) {
@@ -351,17 +415,72 @@ object MediaTags {
         }
 
         /** FLAC: metadata blocks after `fLaC`; type 4 is the Vorbis comment block. */
-        private fun flacBlock(src: ByteSource): ByteArray? {
+        private fun flacBlock(src: ByteSource): ByteArray? = flacBlocks(src, 4).firstOrNull()
+
+        /** The metadata blocks of [type], in file order. */
+        private fun flacBlocks(src: ByteSource, type: Int): List<ByteArray> {
+            val out = ArrayList<ByteArray>()
             var pos = 4L
             repeat(128) {
-                val h = bytes(src, pos, 4) ?: return null
-                val type = h[0].toInt() and 0x7F
+                val h = bytes(src, pos, 4) ?: return out
                 val len = (u32(h, 0) and 0xFFFFFF)
-                if (type == 4) return bytes(src, pos + 4, len)
-                if (h[0].toInt() and 0x80 != 0) return null // the last block
+                if (h[0].toInt() and 0x7F == type) out.add(bytes(src, pos + 4, len) ?: return out)
+                if (h[0].toInt() and 0x80 != 0) return out // the last block
                 pos += 4 + len
             }
-            return null
+            return out
+        }
+
+        /** FLAC `PICTURE` blocks: the front cover, else the first. */
+        fun flacPicture(src: ByteSource): ByteArray? = best(flacBlocks(src, 6).mapNotNull(::pictureBlock))
+
+        /** Vorbis / Opus `METADATA_BLOCK_PICTURE`: a FLAC picture block in base64. */
+        fun picture(comments: List<Pair<String, String>>): ByteArray? = best(
+            comments.filter { it.first == "METADATA_BLOCK_PICTURE" }.mapNotNull { (_, v) ->
+                try {
+                    pictureBlock(java.util.Base64.getMimeDecoder().decode(v))
+                } catch (e: IllegalArgumentException) {
+                    null
+                }
+            },
+        )
+
+        private fun best(pictures: List<Pair<Int, ByteArray>>): ByteArray? =
+            (pictures.firstOrNull { it.first == FRONT_COVER } ?: pictures.firstOrNull())?.second
+
+        /** Picture type, MIME and description lengths with their text, size and colours, then the image (all big-endian). */
+        private fun pictureBlock(b: ByteArray): Pair<Int, ByteArray>? {
+            if (b.size < 32) return null
+            val type = u32(b, 0).toInt()
+            var p = 4L
+            p += 4 + u32(b, p.toInt())
+            if (p + 4 > b.size) return null
+            p += 4 + u32(b, p.toInt())
+            p += 16
+            if (p + 4 > b.size) return null
+            val len = u32(b, p.toInt())
+            p += 4
+            if (len <= 0 || p + len > b.size) return null
+            return type to b.copyOfRange(p.toInt(), (p + len).toInt())
+        }
+
+        private val FIELDS = mapOf(
+            "TITLE" to "Title", "ARTIST" to "Artist", "ALBUMARTIST" to "Album artist", "ALBUM ARTIST" to "Album artist", "ALBUM" to "Album",
+            "TRACKNUMBER" to "Track", "DISCNUMBER" to "Disc", "DATE" to "Year", "YEAR" to "Year", "GENRE" to "Genre",
+            "COMPOSER" to "Composer", "LYRICIST" to "Writer",
+        )
+
+        fun fields(comments: List<Pair<String, String>>): List<Pair<String, String>> {
+            val out = comments.mapNotNull { (k, v) -> FIELDS[k]?.let { it to v } }.toMutableList()
+            // `TRACKNUMBER=3` with `TRACKTOTAL=12` reads as 3/12, as ID3 writes it.
+            fun total(label: String, key: String) {
+                val i = out.indexOfFirst { it.first == label }
+                val t = comments.firstOrNull { it.first == key }?.second?.trim()
+                if (i >= 0 && !t.isNullOrEmpty() && '/' !in out[i].second) out[i] = label to "${out[i].second.trim()}/$t"
+            }
+            total("Track", "TRACKTOTAL")
+            total("Disc", "DISCTOTAL")
+            return out
         }
 
         /**
@@ -697,12 +816,43 @@ object MediaTags {
             return String(b, 2, len, Charsets.UTF_8)
         }
 
-        /** iTunes lyrics: `moov/udta/meta/ilst/©lyr/data`. */
-        fun lyrics(src: ByteSource): String? {
+        private fun ilst(src: ByteSource): Box? {
             val moov = moov(src) ?: return null
             val meta = path(src, moov, "udta", "meta") ?: return null
             // `meta` is a full box: 4 bytes of version and flags before its children.
-            val ilst = children(src, meta.dataStart + 4, meta.end).firstOrNull { it.type == "ilst" } ?: return null
+            return children(src, meta.dataStart + 4, meta.end).firstOrNull { it.type == "ilst" }
+        }
+
+        private val ITEMS = mapOf(
+            "©nam" to "Title", "©ART" to "Artist", "aART" to "Album artist", "©alb" to "Album", "©day" to "Year",
+            "©gen" to "Genre", "©wrt" to "Composer",
+        )
+
+        /** iTunes items in `ilst`: text in a `data` box after its 8-byte type and locale; `trkn` / `disk` as numbers; `covr` the image. */
+        fun tags(src: ByteSource): Pair<List<Pair<String, String>>, ByteArray?> {
+            val ilst = ilst(src) ?: return emptyList<Pair<String, String>>() to null
+            val fields = ArrayList<Pair<String, String>>()
+            var cover: ByteArray? = null
+            for (item in children(src, ilst.dataStart, ilst.end)) {
+                val data = child(src, item, "data") ?: continue
+                val b = bytes(src, data.dataStart, data.end - data.dataStart) ?: continue
+                if (b.size <= 8) continue
+                when (item.type) {
+                    "covr" -> if (cover == null) cover = b.copyOfRange(8, b.size)
+                    "trkn", "disk" -> if (b.size >= 14) {
+                        val n = u16(b, 10)
+                        val total = u16(b, 12)
+                        if (n > 0) fields.add((if (item.type == "trkn") "Track" else "Disc") to if (total > 0) "$n/$total" else "$n")
+                    }
+                    else -> ITEMS[item.type]?.let { fields.add(it to String(b, 8, b.size - 8, Charsets.UTF_8)) }
+                }
+            }
+            return fields to cover
+        }
+
+        /** iTunes lyrics: `moov/udta/meta/ilst/©lyr/data`. */
+        fun lyrics(src: ByteSource): String? {
+            val ilst = ilst(src) ?: return null
             val lyr = children(src, ilst.dataStart, ilst.end).firstOrNull { it.type == "©lyr" } ?: return null
             val data = child(src, lyr, "data") ?: return null
             val b = bytes(src, data.dataStart, data.end - data.dataStart) ?: return null
@@ -928,5 +1078,14 @@ object MediaTags {
             }
             return out.sortedBy { it.startMs }
         }
+    }
+}
+
+/** What [MediaTags.tags] read: labelled text tags and the encoded picture. */
+class FileTags(val fields: List<Pair<String, String>>, val picture: ByteArray?) {
+    val title: String? get() = fields.firstOrNull { it.first == "Title" }?.second
+
+    companion object {
+        val NONE = FileTags(emptyList(), null)
     }
 }

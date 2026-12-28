@@ -32,6 +32,8 @@ import androidx.compose.ui.draganddrop.DragData
 import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.ui.input.key.KeyEvent
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.abandonable
+import com.mediaviewer.data.tags.MediaTags
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.settings.MouseMode
@@ -175,17 +177,17 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
 
     override val canBlur = true
 
-    /** Name, folder, size and date; tags and stream details aren't read on Linux yet. */
-    override suspend fun fileInfo(path: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    /** Name, folder, size and date, the stream from GStreamer, then the file's tags ([MediaTags]). */
+    override suspend fun fileInfo(path: String): List<Pair<String, String>> {
         val f = File(path)
-        buildList {
-            add("Name" to f.name)
-            add("Folder" to (f.parent ?: ""))
-            if (f.exists()) {
-                add("Size" to formatSize(f.length()))
-                add("Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.lastModified())))
-            }
+        val out = mutableListOf("Name" to f.name, "Folder" to (f.parent ?: ""))
+        abandonable(READ_MS) { if (f.exists()) f.length() to f.lastModified() else null }?.let { (size, time) ->
+            out += "Size" to formatSize(size)
+            out += "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
         }
+        abandonable(READ_MS) { GstAudio.streamInfo(f) }?.let { out += it }
+        abandonable(READ_MS) { MediaTags.tags(f).fields }?.let { out += it }
+        return out
     }
 
     override val resizeCursor = PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR))
@@ -241,6 +243,7 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
     companion object {
         /** As on Android (`TilePlayback`): decoders are the limit (docs/LINUX_DESKTOP_SPEC.md §4.2). */
         const val MAX_LIVE = 4
+        private const val READ_MS = 8_000L
 
         val MONO: Typeface = FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL)
             ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)!!

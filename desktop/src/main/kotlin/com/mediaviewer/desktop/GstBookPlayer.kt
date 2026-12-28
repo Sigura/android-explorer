@@ -7,6 +7,7 @@ import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.history.ResumePoint
 import com.mediaviewer.data.settings.SettingsStorage
+import com.mediaviewer.data.tags.MediaTags
 import com.mediaviewer.data.tags.TrackExtras
 import com.mediaviewer.data.tags.TrackExtrasReader
 import com.mediaviewer.data.tags.TrackPictures
@@ -135,6 +136,50 @@ class GstAudio(audioSink: String? = null) : AutoCloseable {
 
         /** Under the thumbnail scan's 3 s limit, as `GstFrames`' waits are. */
         private const val PROBE_MS = 2_500L
+
+        /**
+         * *File info*'s stream lines for an audio or video file (Android's retriever and extractor
+         * give the same): duration, codec, bitrate, sample rate and channels, from the first audio
+         * stream's tags and caps once paused. Empty without GStreamer; blocking, at most [PROBE_MS].
+         */
+        fun streamInfo(file: File): List<Pair<String, String>> {
+            if (!GstRuntime.available) return emptyList()
+            val p = PlayBin("info")
+            return try {
+                p.set("flags", 0x2)
+                p.setAudioSink(ElementFactory.make("fakesink", "out"))
+                p.setURI(file.toURI())
+                p.pause()
+                if (p.getState(ClockTime.fromMillis(PROBE_MS)) != State.PAUSED) return emptyList()
+                val out = ArrayList<Pair<String, String>>()
+                p.queryDuration(Format.TIME).takeIf { it > 0 }?.let { out += "Duration" to durationText(TimeUnit.NANOSECONDS.toMillis(it)) }
+                val tags = if (p.nAudio > 0) p.getAudioTags(0) else null
+                fun string(tag: String) = tags?.takeIf { it.getValueCount(tag) > 0 }?.getString(tag, 0)?.trim()?.takeIf { it.isNotEmpty() }
+                fun number(tag: String) = tags?.takeIf { it.getValueCount(tag) > 0 }?.getNumber(tag, 0)?.toLong()?.takeIf { it > 0 }
+                (string("audio-codec") ?: string("container-format"))?.let { out += "Codec" to it }
+                (number("bitrate") ?: number("nominal-bitrate"))?.let { out += "Bitrate" to "${it / 1000} kbit/s" }
+                val caps = if (p.nAudio > 0) p.getAudioPad(0)?.currentCaps?.takeIf { it.size() > 0 }?.getStructure(0) else null
+                if (caps != null) {
+                    if (caps.hasField("rate")) out += "Sample rate" to "${caps.getInteger("rate")} Hz"
+                    if (caps.hasField("channels")) {
+                        out += "Channels" to when (val n = caps.getInteger("channels")) {
+                            1 -> "mono"
+                            2 -> "stereo"
+                            else -> "$n"
+                        }
+                    }
+                }
+                out
+            } finally {
+                p.setState(State.NULL)
+                p.dispose()
+            }
+        }
+
+        private fun durationText(ms: Long): String {
+            val s = ms / 1000
+            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+        }
 
         /** An audio file's length from GStreamer, or 0; blocking, at most [PROBE_MS]. */
         fun durationOf(file: File): Long {
@@ -683,7 +728,11 @@ class GstBookPlayer(
 /** Covers on Linux: image files through Skia, a video's frame at 10 % through GStreamer. Pictures inside audio files aren't read yet. */
 object DesktopTrackPictures : TrackPictures<ImageBitmap> {
     override fun tags(file: File, px: Int, frame: Boolean): TrackTags<ImageBitmap> {
-        if (!frame || px <= 0 || !GstRuntime.available) return TrackTags(null, null)
+        if (!frame) {
+            val tags = MediaTags.tags(file)
+            return TrackTags(tags.title, if (px > 0) tags.picture?.let { decode(it, px) } else null)
+        }
+        if (px <= 0 || !GstRuntime.available) return TrackTags(null, null)
         val image = try {
             GstFrames(file, px, px).use { g -> g.frameAt(g.meta.durationMs / 10) }
         } catch (e: IOException) {
@@ -693,7 +742,13 @@ object DesktopTrackPictures : TrackPictures<ImageBitmap> {
     }
 
     override fun decode(file: File, px: Int): ImageBitmap? = try {
-        SkImage.makeFromEncoded(file.readBytes()).use { image ->
+        decode(file.readBytes(), px)
+    } catch (e: IOException) {
+        null
+    }
+
+    private fun decode(bytes: ByteArray, px: Int): ImageBitmap? = try {
+        SkImage.makeFromEncoded(bytes).use { image ->
             val s = minOf(1f, px.toFloat() / maxOf(image.width, image.height))
             if (s >= 1f) return@use image.toComposeImageBitmap()
             val w = maxOf(1, (image.width * s).roundToInt())
@@ -704,8 +759,6 @@ object DesktopTrackPictures : TrackPictures<ImageBitmap> {
             }
         }
     } catch (e: IllegalArgumentException) {
-        null
-    } catch (e: IOException) {
         null
     }
 }
