@@ -180,21 +180,28 @@ class BrowserState(
     }
 
     /**
-     * Desktop mouse clicks (README §2, "Desktops"): `Ctrl` + click toggles, `Shift` + click adds the range
-     * from the last clicked tile, a plain click toggles only in selection mode (otherwise it just
-     * focuses the tile). Double-click opens.
+     * Desktop mouse clicks other than the plain one, which opens (README §2, "Desktops"): `Ctrl` + click
+     * toggles, `Shift` + click only focuses the tile and makes it where `Shift` + arrows start
+     * ([extendTo]), a click in selection mode toggles.
      */
     fun desktopClick(e: FileEntry, ctrl: Boolean, shift: Boolean) {
-        val idx = entries.indexOfFirst { it.path == e.path }
         when {
-            shift && clickAnchor >= 0 && idx >= 0 -> {
-                selection = selection + (minOf(clickAnchor, idx)..maxOf(clickAnchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }
-                return
-            }
-            ctrl || shift -> toggle(e)
+            ctrl -> toggle(e)
+            shift -> Unit
             selectionMode -> toggle(e)
         }
-        clickAnchor = idx
+        clickAnchor = entries.indexOfFirst { it.path == e.path }
+    }
+
+    /**
+     * `Shift` + arrows: the selection becomes the range from where it started (the last click, or the
+     * focused item when the range began) to [e], as in Dolphin.
+     */
+    fun extendTo(e: FileEntry) {
+        val idx = entries.indexOfFirst { it.path == e.path }
+        if (idx < 0) return
+        if (clickAnchor !in entries.indices) clickAnchor = focused?.let { f -> entries.indexOfFirst { it.path == f.path } }?.takeIf { it >= 0 } ?: idx
+        selection = (minOf(clickAnchor, idx)..maxOf(clickAnchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }.toSet()
     }
 
     /** What a context-menu action applies to: the selection if [e] is part of it, else [e] alone. */
