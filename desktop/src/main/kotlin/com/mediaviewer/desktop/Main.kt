@@ -80,11 +80,6 @@ import com.mediaviewer.ui.pdf.LocalPdfPlatform
 import com.mediaviewer.ui.pdf.PdfScreen
 import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.theme.MediaViewerTheme
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
-import com.mediaviewer.domain.model.MediaType
-import com.mediaviewer.domain.model.OtherKind
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -176,22 +171,7 @@ private fun raiseWindow() = java.awt.EventQueue.invokeLater {
 private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
     val vm = w.vm
     // `media-viewer PATH` (spec §5.1): a folder, or a file's folder with the file selected, once the start screen is chosen.
-    LaunchedEffect(Unit) {
-        val f = w.start ?: return@LaunchedEffect
-        vm.ready.first { it }
-        vm.openFolder(if (f.isDirectory) f.path else f.parent, focus = f.path.takeIf { f.isFile })
-        if (!f.isFile) return@LaunchedEffect
-        // Opened from the file manager (the package's file associations): a picture or video plays, a PDF opens.
-        val e = withTimeoutOrNull(START_FILE_MS) {
-            val l = vm.listing.filterNotNull().first { it.path == f.parent }
-            l.entries.first { list -> list.any { it.path == f.path } }.first { it.path == f.path }
-        } ?: return@LaunchedEffect
-        when {
-            e.isMedia -> vm.openSlideshow(e)
-            e.type == MediaType.OTHER && e.other == OtherKind.PDF -> vm.openPdf(e)
-            e.type == MediaType.OTHER && e.other == OtherKind.AUDIO -> vm.playAudio(e, orElse = {})
-        }
-    }
+    LaunchedEffect(Unit) { w.start?.let { vm.openGiven(it.path) } }
     val listing by vm.listing.collectAsState()
     val title = listing?.path?.let { File(it).name.ifEmpty { it } }
     val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
@@ -327,7 +307,6 @@ private fun keepDraft(vm: AppViewModel) {
 }
 
 /** How long a file given at start may take to show up in its folder's listing. */
-private const val START_FILE_MS = 10_000L
 
 private val appIcon: Painter? by lazy {
     AppWindow::class.java.getResourceAsStream("/media-viewer.png")?.use { BitmapPainter(Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) }
