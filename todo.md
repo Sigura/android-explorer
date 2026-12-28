@@ -472,9 +472,9 @@ Built as planned; `PlayerReturn` in `domain/`, tested in `PlayerReturnTest`. One
 Asked after trying PR #30 on Kubuntu. Items 3, 8 and 10 undo part of PR #30's desktop clicks (one click opens, `Shift` + click only focuses): §4.5, §4.6 of the spec and README §2 *Desktops* change with them.
 
 1. **Archives as folders.** ZIP and the other archive formats open like a folder: browsing, thumbnails, the slideshow. Detect them by their first bytes (magic numbers), not only by extension, so unknown files that are archives are found too. Previews must stay cheap: read only the entries a tile shows, no unpacking of the whole archive, limits on size and count.
-2. **Open with… in the context menu**, for one file and for several (see 9). The keyboard's context-menu key (and `Shift` + F10) opens the menu for the focused item, or the folder's own menu when nothing is focused or selected.
+2. **Open with… in the context menu**, for one file and for several (see 9). The keyboard's context-menu key (≣, beside the right `Ctrl`; confirmed by the owner) and `Shift` + F10 open the menu for the focused item, or the folder's own menu when nothing is focused or selected.
 3. **Clicks:** a click on a file, folder or thumbnail focuses it; a double-click or a long press opens it.
-4. **Details view when narrow:** first shorten names in the middle (`monere:fil…me.mp4` for `monere:filename.mp4`), keeping the extension. Only when the name column would show fewer than 50 characters, hide columns, in this order: Type, then Modified.
+4. **Details view when narrow:** first shorten names in the middle to at most 125 characters (`monere:fil…me.mp4` for `monere:filename.mp4`), keeping the extension. When the name column can't show 125 characters, hide columns, in this order: Type, then Modified. Only after that do names shorten further, still in the middle.
 5. **Columns in Settings:** choose which details-view columns show. Settings divided into tabs.
 6. **Resizable information panel:** the F11 panel's edge drags it wider or narrower, as the home panel's does; the width is kept.
 7. **Video in the information panel:** plays muted by default. On hover, controls appear: a timeline with a draggable handle, −10 s, pause / play, +10 s, unmute. Icons, not text.
