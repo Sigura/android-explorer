@@ -88,6 +88,18 @@ enum class DetailsColumn(val key: String, val title: String) {
     DURATION("duration", "Duration"),
     DATE("modified", "Modified"),
     TYPE("type", "Type"),
+    ;
+
+    companion object {
+        /**
+         * Columns that would stay empty in [entries] (owner, 2026-12-28): Dimensions without pictures or
+         * videos, Duration without videos or audio. They take no room, like ones turned off in Settings.
+         */
+        fun emptyIn(entries: List<FileEntry>): Set<String> = buildSet {
+            if (entries.none { it.type == MediaType.IMAGE || it.type == MediaType.ANIMATED || it.type == MediaType.VIDEO }) add(DIMENSIONS.key)
+            if (entries.none { it.type == MediaType.VIDEO || it.type == MediaType.OTHER && it.other == OtherKind.AUDIO }) add(DURATION.key)
+        }
+    }
 }
 
 /** How wide the details view's longest name is, shortened to [NAME_MAX] characters. */

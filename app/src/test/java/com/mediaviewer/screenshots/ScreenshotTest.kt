@@ -453,6 +453,29 @@ class ScreenshotTest {
         capture("details.png")
     }
 
+    /** Not a screenshot: Dimensions shows only with pictures or videos, Duration only with videos or audio (owner, 2026-12-28). */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun detailsColumnsFollowTheContent() {
+        val pictures = File(storage, "Shots").apply { mkdirs() }
+        landscape(File(pictures, "IMG_0001.png"), seed = 1)
+        val notes = File(storage, "Notes").apply { mkdirs() }
+        File(notes, "todo.txt").writeText("milk")
+        var model: AppViewModel? = null
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(detailsView = true, homePanel = false, infoPanel = false) }
+            vm.openFolder(pictures.path)
+        }
+        compose.onNodeWithText("Dimensions").assertExists()
+        compose.onNodeWithText("Duration").assertDoesNotExist()
+        compose.runOnUiThread { model!!.openFolder(notes.path) }
+        settle()
+        compose.onNodeWithText("todo.txt").assertExists()
+        compose.onNodeWithText("Dimensions").assertDoesNotExist()
+        compose.onNodeWithText("Modified").assertExists()
+    }
+
     /** Not a screenshot: beside the home and information panels, the details view drops columns before names lose their room. */
     @Test
     @Config(qualifiers = "w1200dp-h800dp-mdpi")
