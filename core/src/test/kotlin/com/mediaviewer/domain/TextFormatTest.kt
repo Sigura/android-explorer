@@ -53,4 +53,14 @@ class TextFormatTest {
         assertEquals(null, TextFormat.nextAgoChange(listOf(now - 30 * 86_400_000L), now))
         assertEquals(null, TextFormat.nextAgoChange(emptyList(), now))
     }
+
+    @Test fun timeLeft() {
+        assertEquals("1 s left", TextFormat.left(1))
+        assertEquals("59 s left", TextFormat.left(59_000))
+        assertEquals("2 min left", TextFormat.left(61_000))
+        // 59:59 rounds up to the hour.
+        assertEquals("1 h 0 min left", TextFormat.left(3_599_000))
+        assertEquals("1 h 0 min left", TextFormat.left(3_600_000))
+        assertEquals("2 h 0 min left", TextFormat.left(7_199_000))
+    }
 }

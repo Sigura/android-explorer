@@ -21,6 +21,17 @@ object TextFormat {
         else -> "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
     }
 
+    /** Time left of an operation: `12 s left`, `4 min left`, `1 h 20 min left`, rounded up. */
+    fun left(ms: Long): String {
+        val s = (ms + 999) / 1000
+        val m = (s + 59) / 60
+        return when {
+            s < 60 -> "$s s left"
+            m < 60 -> "$m min left"
+            else -> "${m / 60} h ${m % 60} min left"
+        }
+    }
+
     private const val MINUTE_MS = 60_000L
     private const val HOUR_MS = 60 * MINUTE_MS
     private const val DAY_MS = 24 * HOUR_MS

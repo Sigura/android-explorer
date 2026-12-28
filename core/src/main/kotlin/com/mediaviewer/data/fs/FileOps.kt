@@ -41,6 +41,7 @@ object FileOps {
         val failed = ArrayList<Pair<String, String>>()
         var done = 0
         for ((i, path) in sources.withIndex()) {
+            FileOperations.pausePoint()
             coroutineContext.ensureActive()
             val src = File(path)
             onProgress(i, sources.size, src.name)
@@ -122,6 +123,8 @@ object FileOps {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    FileOperations.wrote(n)
+                    FileOperations.pausePoint()
                 }
             }
             if (!part.renameTo(target)) throw IOException("can't create ${target.name}")
