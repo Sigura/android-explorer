@@ -2,6 +2,11 @@ package com.mediaviewer.ui
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
@@ -88,9 +93,33 @@ interface UiPlatform {
     /** Keeps an area out of the system's Back swipe from the screen edge. */
     fun Modifier.noBackSwipe(): Modifier
 
-    /** A selected video or GIF playing inside its tile; nothing where there is no player. */
+    /**
+     * A selected video or GIF playing inside its tile; nothing where there is no player. With [controls]
+     * (the information panel's video, todo §14.7) the sound can be turned on, and the player follows
+     * and reports [VideoControls].
+     */
     @Composable
-    fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int)
+    fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int, controls: VideoControls? = null)
+}
+
+/** What a live preview's controls ask for and what its player reports (todo §14.7). Starts playing, muted. */
+@Stable
+class VideoControls {
+    var playing by mutableStateOf(true)
+    var muted by mutableStateOf(true)
+    /** Reported by the player, a few times a second. */
+    var positionMs by mutableLongStateOf(0L)
+    var durationMs by mutableLongStateOf(0L)
+    /** A seek the player hasn't made yet; it clears this once it has. */
+    var seekTo by mutableStateOf<Long?>(null)
+
+    fun skip(deltaMs: Long) = seek(positionMs + deltaMs)
+
+    fun seek(ms: Long) {
+        val to = ms.coerceIn(0L, durationMs.coerceAtLeast(0L))
+        seekTo = to
+        positionMs = to
+    }
 }
 
 val LocalUiPlatform = staticCompositionLocalOf<UiPlatform> { error("no UiPlatform") }

@@ -119,5 +119,5 @@ class AndroidUiPlatform(
     override fun Modifier.noBackSwipe(): Modifier = systemGestureExclusion()
 
     @Composable
-    override fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) = TileLivePreview(entry, srcW, srcH)
+    override fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int, controls: VideoControls?) = TileLivePreview(entry, srcW, srcH, controls)
 }

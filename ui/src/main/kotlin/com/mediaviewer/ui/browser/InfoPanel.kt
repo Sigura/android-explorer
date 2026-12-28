@@ -43,6 +43,24 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import com.mediaviewer.ui.VideoControls
+import com.mediaviewer.ui.common.TipIconButton
 
 /**
  * Dolphin's information panel (F11): a large preview of the focused or only selected item, then
@@ -103,6 +121,42 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
     }
 }
 
+/** Timeline, −10 s, pause / play, +10 s and the sound, over the bottom of the panel's video (todo §14.7). */
+@Composable
+private fun VideoBar(c: VideoControls, modifier: Modifier = Modifier) {
+    // While the handle is dragged the bar shows where it is; the player seeks when it is let go.
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val tint = Color.White
+    Column(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp)) {
+        Slider(
+            value = dragging ?: if (c.durationMs > 0) c.positionMs.toFloat() / c.durationMs else 0f,
+            onValueChange = { dragging = it },
+            onValueChangeFinished = {
+                dragging?.let { c.seek((it * c.durationMs).toLong()) }
+                dragging = null
+            },
+            enabled = c.durationMs > 0,
+            modifier = Modifier.fillMaxWidth().height(24.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(TextFormat.duration(c.positionMs), style = MaterialTheme.typography.labelSmall, color = tint)
+            Spacer(Modifier.weight(1f))
+            TipIconButton("Back 10 s", onClick = { c.skip(-10_000) }) { Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 s", tint = tint) }
+            val playLabel = if (c.playing) "Pause" else "Play"
+            TipIconButton(playLabel, onClick = { c.playing = !c.playing }) {
+                Icon(if (c.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = playLabel, tint = tint)
+            }
+            TipIconButton("Forward 10 s", onClick = { c.skip(10_000) }) { Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 s", tint = tint) }
+            val soundLabel = if (c.muted) "Unmute" else "Mute"
+            TipIconButton(soundLabel, onClick = { c.muted = !c.muted }) {
+                Icon(if (c.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = soundLabel, tint = tint)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(TextFormat.duration(c.durationMs), style = MaterialTheme.typography.labelSmall, color = tint)
+        }
+    }
+}
+
 @Composable
 private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
     val density = LocalDensity.current
@@ -112,11 +166,37 @@ private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
         with(density) { base.copy(sizePx = IntSize(width.roundToPx(), (width * 0.75f).roundToPx()), cropMode = CropMode.FIT, showNames = false, firstFrameOnly = false) }
     }
     CompositionLocalProvider(LocalTileConfig provides cfg) {
-        Box(Modifier.width(width).aspectRatio(4f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        val controls = remember(entry.path) { VideoControls() }
+        // The controls show while the mouse is over the video; a tap shows or hides them on touch screens.
+        var hovered by remember(entry.path) { mutableStateOf(false) }
+        Box(
+            Modifier
+                .width(width)
+                .aspectRatio(4f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .pointerInput(entry.path) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val mouse = ev.changes.firstOrNull()?.type == PointerType.Mouse
+                            when (ev.type) {
+                                PointerEventType.Enter -> if (mouse) hovered = true
+                                PointerEventType.Exit -> if (mouse) hovered = false
+                                // Taps on the bar's own buttons keep it.
+                                PointerEventType.Release -> if (!mouse && (!hovered || ev.changes[0].position.y < size.height - 72.dp.toPx())) hovered = !hovered
+                            }
+                        }
+                    }
+                },
+        ) {
             val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
             StillTileContent(entry, gate, name = false, thumb = st)
             val strip = (st as? TileState.Ready)?.thumb as? Thumb.Strip
-            if (entry.type == MediaType.VIDEO && strip != null) with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight) }
+            if (entry.type == MediaType.VIDEO && strip != null) {
+                with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight, controls) }
+                if (hovered) VideoBar(controls, Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
 }
