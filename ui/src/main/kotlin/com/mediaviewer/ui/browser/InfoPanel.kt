@@ -161,18 +161,25 @@ private fun VideoBar(c: VideoControls, modifier: Modifier = Modifier) {
 private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
     val density = LocalDensity.current
     val base = LocalTileConfig.current
-    // The whole picture, decoded for the panel's width, with names off.
+    // The whole picture, decoded for the panel's width and the tallest box, with names off.
     val cfg = remember(base, density, width) {
-        with(density) { base.copy(sizePx = IntSize(width.roundToPx(), (width * 0.75f).roundToPx()), cropMode = CropMode.FIT, showNames = false, firstFrameOnly = false) }
+        with(density) { base.copy(sizePx = IntSize(width.roundToPx(), (width / MIN_RATIO).roundToPx()), cropMode = CropMode.FIT, showNames = false, firstFrameOnly = false) }
     }
     CompositionLocalProvider(LocalTileConfig provides cfg) {
         val controls = remember(entry.path) { VideoControls() }
         // The controls show while the mouse is over the video; a tap shows or hides them on touch screens.
         var hovered by remember(entry.path) { mutableStateOf(false) }
+        val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
+        // The picture's own shape at the full width; tall ones stop at 3:4 and are fitted inside.
+        val ratio = when (val t = (st as? TileState.Ready)?.thumb) {
+            is Thumb.Image -> t.still.srcWidth.toFloat() / t.still.srcHeight
+            is Thumb.Strip -> t.srcWidth.toFloat() / t.srcHeight
+            else -> null
+        }?.takeIf { it.isFinite() && it > 0f }?.coerceAtLeast(MIN_RATIO) ?: DEFAULT_RATIO
         Box(
             Modifier
                 .width(width)
-                .aspectRatio(4f / 3f)
+                .aspectRatio(ratio)
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .pointerInput(entry.path) {
@@ -190,7 +197,6 @@ private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
                     }
                 },
         ) {
-            val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
             StillTileContent(entry, gate, name = false, thumb = st)
             val strip = (st as? TileState.Ready)?.thumb as? Thumb.Strip
             if (entry.type == MediaType.VIDEO && strip != null) {
@@ -200,6 +206,9 @@ private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
         }
     }
 }
+
+private const val DEFAULT_RATIO = 4f / 3f
+private const val MIN_RATIO = 3f / 4f
 
 @Composable
 private fun Rows(rows: List<Pair<String, String>>) {
