@@ -122,6 +122,11 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -685,6 +690,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     .nestedScroll(hideOnScroll)
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
                     .emptySpaceMenu { folderMenuAt = it }
+                    .rubberBand(cfg.desktopClicks, browser, MaterialTheme.colorScheme.primary)
                     .dragAndDropTarget(shouldStartDragAndDrop = { !remote && makeIn != null && platform.acceptsDrop(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
@@ -930,6 +936,42 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 
 internal val TOP_BAR_HEIGHT = 44.dp
 private val STATUS_HEIGHT = 24.dp
+
+/**
+ * With desktop clicks: a press on empty space that moves draws a rubber band, and what it touches is
+ * selected; `Ctrl` or `Shift` keeps the selection there was.
+ */
+private fun Modifier.rubberBand(enabled: Boolean, browser: BrowserState, colour: Color): Modifier {
+    if (!enabled) return this
+    return pointerInput(browser) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed || browser.isOverItem(down.position)) return@awaitEachGesture
+            val add = currentEvent.keyboardModifiers.let { it.isCtrlPressed || it.isShiftPressed }
+            val slop = viewConfiguration.touchSlop
+            var started = false
+            while (true) {
+                val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed) break
+                if (!started && (ch.position - down.position).getDistance() > slop) {
+                    started = true
+                    browser.bandStart(down.position, add)
+                }
+                if (started) {
+                    browser.bandTo(ch.position)
+                    ch.consume()
+                }
+            }
+            browser.bandEnd()
+        }
+    }.drawWithContent {
+        drawContent()
+        browser.band?.let { r ->
+            drawRect(colour.copy(alpha = 0.15f), r.topLeft, r.size)
+            drawRect(colour, r.topLeft, r.size, style = Stroke(1.dp.toPx()))
+        }
+    }
+}
 
 /** A mouse right-click that no tile took: the folder's own menu at that point. */
 private fun Modifier.emptySpaceMenu(onMenu: (Offset) -> Unit): Modifier = pointerInput(Unit) {

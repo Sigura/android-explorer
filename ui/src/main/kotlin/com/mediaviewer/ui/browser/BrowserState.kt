@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.viewModelScope
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.domain.OpenWith
@@ -515,6 +516,61 @@ class BrowserState(
     fun dragSelectEnd() {
         dragAnchor = -1
         reorder?.let(::endReorder)
+    }
+
+    /** Whether [local], in the grid's coordinates, is on an item (the Back tile too) rather than empty space. */
+    fun isOverItem(local: Offset): Boolean {
+        val info = grid.layoutInfo
+        val y = local.y + info.viewportStartOffset
+        return info.visibleItemsInfo.any {
+            local.x >= it.offset.x && local.x < it.offset.x + it.size.width && y >= it.offset.y && y < it.offset.y + it.size.height
+        }
+    }
+
+    /** The rubber band being dragged over empty space (desktop clicks), in the grid's coordinates; null when none. */
+    var band: Rect? by mutableStateOf(null)
+        private set
+    private var bandFrom = Offset.Zero
+    private var bandBase: Set<String> = emptySet()
+    /** Items the band covers, also ones scrolled out of view since. */
+    private var bandHits: Set<String> = emptySet()
+
+    /** A press on empty space moved: the band starts there; [add] (`Ctrl`, `Shift`) keeps the selection. */
+    fun bandStart(local: Offset, add: Boolean) {
+        bandFrom = local
+        bandBase = if (add) selection else emptySet()
+        bandHits = emptySet()
+        band = Rect(local, local)
+    }
+
+    /** The band's free corner moved to [local]: every item it touches is selected, besides the kept selection. */
+    fun bandTo(local: Offset) {
+        var info = grid.layoutInfo
+        val edge = info.viewportSize.height * 0.12f
+        val delta = when {
+            local.y < edge -> -(edge - local.y) / 2f
+            local.y > info.viewportSize.height - edge -> (local.y - (info.viewportSize.height - edge)) / 2f
+            else -> 0f
+        }
+        if (delta != 0f) {
+            // The band's start stays on the same spot of the content.
+            bandFrom = bandFrom.copy(y = bandFrom.y - grid.dispatchRawDelta(delta))
+            info = grid.layoutInfo
+        }
+        val r = Rect(minOf(bandFrom.x, local.x), minOf(bandFrom.y, local.y), maxOf(bandFrom.x, local.x), maxOf(bandFrom.y, local.y))
+        band = r
+        val shown = info.visibleItemsInfo.mapNotNull { item ->
+            val e = entries.getOrNull(item.index - 1) ?: return@mapNotNull null
+            val y = (item.offset.y - info.viewportStartOffset).toFloat()
+            e.path to Rect(item.offset.x.toFloat(), y, (item.offset.x + item.size.width).toFloat(), y + item.size.height)
+        }
+        val inside = shown.filter { (_, rect) -> rect.overlaps(r) }.map { it.first }
+        bandHits = bandHits - shown.map { it.first }.toSet() + inside
+        selection = bandBase + entries.filter { it.path in bandHits && selectable(it) }.map { it.path }
+    }
+
+    fun bandEnd() {
+        band = null
     }
 
     fun focusConsumed() = vm.consumeFocusTarget()

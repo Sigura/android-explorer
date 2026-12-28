@@ -65,6 +65,16 @@ import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.dnd.DnDConstants
+import java.awt.dnd.DragGestureEvent
+import java.awt.dnd.DragGestureRecognizer
+import java.awt.dnd.DragSource
+import java.awt.dnd.InvalidDnDOperationException
+import java.awt.KeyboardFocusManager
+import java.awt.MouseInfo
+import java.awt.Point
+import java.awt.event.InputEvent
+import java.awt.event.MouseEvent
+import javax.swing.SwingUtilities
 import java.awt.dnd.DropTargetDropEvent
 import java.io.File
 import java.nio.file.Files
@@ -128,8 +138,28 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
         Toolkit.getDefaultToolkit().systemClipboard.setContents(FileSelection(files), null)
     }
 
-    // A drag out of the window needs AWT's drag source under Compose's pointer input: a later step.
-    override fun startFileDrag(entries: List<FileEntry>) = Unit
+    /**
+     * Compose has no drag source for other apps, and AWT starts drags only from its own gesture events: so a
+     * recognizer that listens to nothing, and a made-up drag event where the mouse is. Folders go too;
+     * entries in archives, on devices and in recent folders' groups have no file here and are left out.
+     */
+    override fun startFileDrag(entries: List<FileEntry>) {
+        val files = entries.map { File(it.path) }.filter { it.exists() }
+        if (files.isEmpty()) return
+        val window = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow ?: return
+        val screen = MouseInfo.getPointerInfo()?.location ?: return
+        val at = Point(screen).also { SwingUtilities.convertPointFromScreen(it, window) }
+        val recognizer = object : DragGestureRecognizer(DragSource.getDefaultDragSource(), window, DnDConstants.ACTION_COPY_OR_MOVE) {
+            override fun registerListeners() = Unit
+            override fun unregisterListeners() = Unit
+        }
+        val trigger = MouseEvent(window, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, at.x, at.y, 1, false, MouseEvent.BUTTON1)
+        try {
+            DragGestureEvent(recognizer, DnDConstants.ACTION_COPY, at, listOf(trigger)).startDrag(null, FileSelection(files))
+        } catch (e: InvalidDnDOperationException) {
+            Log.w(TAG, "Can't drag ${files.size} files out of the window", e)
+        }
+    }
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun fileDrop(onHover: (Boolean) -> Unit, onDrop: (files: DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit): DragAndDropTarget =
