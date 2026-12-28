@@ -60,6 +60,13 @@ class BrowserState(
     /** The tile with keyboard focus, for Delete, `Ctrl` + C and Page Up / Down (README §2, "Desktops"). */
     var focused: FileEntry? by mutableStateOf(null)
 
+    /**
+     * The last focused file, kept while the focus is in the information panel (its video's buttons, the name
+     * being selected) or outside the folder: the panel shows it and its tile keeps the focus mark. Only another
+     * tile's focus replaces it.
+     */
+    var current: FileEntry? by mutableStateOf(null)
+
     var pendingTransfer by mutableStateOf<Transfer?>(null)
 
     /** *Compress*: the items whose archive name and format the dialog asks for. */
