@@ -621,7 +621,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val headerH = if (details) DETAILS_HEADER_HEIGHT else 0.dp
         // Counts and sizes under the folder, in desktop-sized windows (todo §14).
         val statusH = if (wide && !isTv) STATUS_HEIGHT else 0.dp
-        val detailsColumns = remember(maxWidth) { DetailsColumns(maxWidth) }
+        val nameNeed = if (details) detailsNameWidth(entries) else 0.dp
+        val detailsColumns = remember(maxWidth, nameNeed) { DetailsColumns(maxWidth, nameNeed) }
         layout[0] = tileDp
         layout[1] = columns
         val cellW = maxWidth / columns

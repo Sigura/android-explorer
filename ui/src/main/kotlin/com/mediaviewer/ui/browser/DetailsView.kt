@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileTypes
@@ -50,15 +52,38 @@ private val DATE_W = 168.dp
 private val TYPE_W = 120.dp
 private val THUMB_W = 48.dp
 private val NAME_MIN_W = 200.dp
+/** Longer names are shortened in the middle, keeping the extension (todo §14.4). */
+private const val NAME_MAX = 125
 
-/** The columns after Name that fit in [width], dropped from the least needed so the name keeps [NAME_MIN_W]. */
-class DetailsColumns(width: Dp) {
+/**
+ * The columns after Name that fit in [width], dropped from the least needed so the name keeps [NAME_MIN_W].
+ * Names also come before Type and then Modified: those hide while the name column is narrower than
+ * [nameNeed], the longest name (at most [NAME_MAX] characters) needs (todo §14.4).
+ */
+class DetailsColumns(width: Dp, nameNeed: Dp = 0.dp) {
     private val room = width - THUMB_W - 24.dp - NAME_MIN_W
     val size = room >= SIZE_W
-    val date = room >= SIZE_W + DATE_W
-    val type = room >= SIZE_W + DATE_W + TYPE_W
     val dimensions = room >= SIZE_W + DATE_W + TYPE_W + DIMENSIONS_W
     val duration = room >= SIZE_W + DATE_W + TYPE_W + DIMENSIONS_W + DURATION_W
+    // The row's padding (12 dp), the name's (24 dp) and the grid's (4 dp).
+    private val nameRoom = width - THUMB_W - 40.dp -
+        (if (size) SIZE_W else 0.dp) - (if (dimensions) DIMENSIONS_W else 0.dp) - (if (duration) DURATION_W else 0.dp)
+    val type = room >= SIZE_W + DATE_W + TYPE_W && nameRoom - DATE_W - TYPE_W >= nameNeed
+    val date = room >= SIZE_W + DATE_W && (type || nameRoom - DATE_W >= nameNeed)
+}
+
+/** How wide the details view's longest name is, shortened to [NAME_MAX] characters. */
+@Composable
+fun detailsNameWidth(entries: List<FileEntry>): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    return remember(entries, style, density) {
+        // The widest names are among the longest; measuring a few keeps big folders cheap.
+        val longest = entries.asSequence().map { middleEllipsis(it.name, NAME_MAX) }.sortedByDescending { it.length }.take(20)
+        val px = longest.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0
+        with(density) { px.toDp() }
+    }
 }
 
 /** Column headings; a click sorts by that column, a second click turns the order round. */
@@ -110,9 +135,9 @@ fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, column
                 StillTileContent(entry, gate, name = false, thumb = st)
             }
             Text(
-                middleEllipsis(entry.name, 80),
+                middleEllipsis(entry.name, NAME_MAX),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.MiddleEllipsis,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
