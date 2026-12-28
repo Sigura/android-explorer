@@ -10,6 +10,8 @@ import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.TextDoc
 import com.mediaviewer.data.fs.TextFile
+import com.mediaviewer.data.fs.Archive
+import com.mediaviewer.data.fs.ArchiveFormat
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
@@ -1041,6 +1043,29 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     },
                 ),
             )
+        }
+    }
+
+    /** *Compress*: [entries] into [name] in their folder, behind the wait indicator with progress and Stop. */
+    fun compress(entries: List<FileEntry>, name: String, format: ArchiveFormat) {
+        val dir = entries.firstOrNull()?.path?.let { File(it).parent } ?: return
+        val target = File(dir, name)
+        var job: Job? = null
+        setBusy("Compressing…", onStop = { job?.cancel() }) {
+            val id = _busy.value?.id ?: 0L
+            job = viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val n = Archive.create(entries.map { it.path }, target, format) { i, total, file ->
+                        viewModelScope.launch { updateBusy(id, "Compressing ${i + 1} / $total: ${file.substringAfterLast('/')}", i.toFloat() / total) }
+                    }
+                    errors.notify(if (n == 1) "Compressed 1 file into $name" else "Compressed $n files into $name", log = false)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    errors.notify("Couldn't compress into $name: ${e.message}", target.path, important = true)
+                }
+            }
+            job?.join()
         }
     }
 

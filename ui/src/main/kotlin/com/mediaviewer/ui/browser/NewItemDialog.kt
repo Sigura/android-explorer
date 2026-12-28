@@ -1,11 +1,14 @@
 package com.mediaviewer.ui.browser
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,6 +26,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.data.fs.Archive
+import com.mediaviewer.data.fs.ArchiveFormat
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.domain.Highlight
 import com.mediaviewer.domain.Language
@@ -119,3 +124,53 @@ private fun describe(name: String): String {
 
 private fun hiddenNote(name: String): String =
     if (name.startsWith('.')) "Hidden — shown only with \"Show hidden files\"" else ""
+
+/** *Compress*: the archive's name (without the extension) and its format; it goes into the folder of [sources]. */
+@Composable
+fun CompressDialog(sources: List<FileEntry>, entries: List<FileEntry>, onCreate: (name: String, format: ArchiveFormat) -> Unit, onDismiss: () -> Unit) {
+    var field by remember {
+        val n = Archive.suggestedName(sources.map { it.path })
+        mutableStateOf(TextFieldValue(n, TextRange(0, n.length)))
+    }
+    var format by remember { mutableStateOf(ArchiveFormat.ZIP) }
+    val focus = remember { FocusRequester() }
+    val name = TextFile.cleanName(field.text).let { if (it.isEmpty()) it else it + format.extension }
+    val problem = if (field.text.isBlank()) "" else TextFile.nameProblem(name) ?: if (entries.any { it.name == name }) "$name already exists" else null
+
+    fun submit() {
+        if (problem == null) onCreate(name, format)
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            focus.requestFocus()
+        } catch (e: IllegalStateException) {
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (sources.size == 1) "Compress ${sources[0].name}" else "Compress ${sources.size} items") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = field,
+                    onValueChange = { field = it },
+                    singleLine = true,
+                    suffix = { Text(format.extension) },
+                    isError = !problem.isNullOrEmpty(),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                if (!problem.isNullOrEmpty()) {
+                    Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    for (f in ArchiveFormat.entries) FilterChip(selected = f == format, onClick = { format = f }, label = { Text("${f.label} (${f.extension})") })
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = ::submit, enabled = problem == null) { Text("Compress") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

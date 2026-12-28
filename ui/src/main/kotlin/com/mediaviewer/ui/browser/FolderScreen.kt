@@ -306,6 +306,17 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             renaming = e,
         )
     }
+    browser.compressing?.let { list ->
+        CompressDialog(
+            list, listed,
+            onCreate = { name, format ->
+                browser.compressing = null
+                browser.clearSelection()
+                vm.compress(list, name, format)
+            },
+            onDismiss = { browser.compressing = null },
+        )
+    }
     newItem?.let { kind ->
         NewItemDialog(
             kind, entries,
@@ -1187,6 +1198,8 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                     DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })
                     DropdownMenuItem(text = { Text("Copy to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), false) })
                     val platform = LocalUiPlatform.current
+                    if (!remote) DropdownMenuItem(text = { Text("Copy path") }, onClick = { menu = false; browser.copyPaths(browser.selectedEntries(), platform); browser.clearSelection() })
+                    if (browser.canCompress) DropdownMenuItem(text = { Text("Compress…") }, onClick = { menu = false; browser.compressing = browser.selectedEntries() })
                     if (browser.canTrash(browser.selectedEntries(), platform)) {
                         DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; browser.trash(browser.selectedEntries(), platform) })
                     }

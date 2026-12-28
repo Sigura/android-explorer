@@ -58,6 +58,9 @@ class BrowserState(
 
     var pendingTransfer by mutableStateOf<Transfer?>(null)
 
+    /** *Compress*: the items whose archive name and format the dialog asks for. */
+    var compressing by mutableStateOf<List<FileEntry>?>(null)
+
     /**
      * The folder is on an MTP device (todo §9): share, the clipboard, new text files, favourites
      * and editing are left out, and files are fetched before they open. Delete, move, copy and
@@ -228,6 +231,13 @@ class BrowserState(
         if (list.isEmpty()) return
         clearSelection()
         vm.delete(list)
+    }
+
+    /** *Copy path* and *Compress* in the menus: files on this phone or computer, all in this folder. */
+    val canCompress: Boolean get() = !remote && !inRecent
+
+    fun copyPaths(list: List<FileEntry>, platform: UiPlatform) {
+        if (list.isNotEmpty()) platform.copyPath(list.joinToString("\n") { it.path })
     }
 
     /** *Move to trash* in the menus: not on a device, where there is no trash. */
