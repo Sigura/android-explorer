@@ -69,7 +69,7 @@ All of these use the platform or small pure-Java code; no large native libraries
 | **SVG** | AndroidSVG (`com.caverock:androidsvg-aar`, ~100 KB) | small dep | Optional. |
 | **Fonts** (`ttf otf`) | `Typeface.createFromFile` → render "Aa Bb Cc 123" | none | Optional, cheap. |
 | **ZIP / archives** | List the first entries as a text preview | none for ZIP | 7z/RAR: icon only. |
-| **HTML** | Strip tags, render as text | none | Never run a WebView for thumbnails. |
+| **HTML** | Strip tags, render as text | none | Never run a WebView for thumbnails. Done 2026-12-28 (PR #30). |
 | DjVu, PSD, RAW camera formats | — | heavy | Skip. Some RAW files contain an embedded JPEG; `ExifInterface.getThumbnail()` may be enough. **verify** |
 
 PDFs open full-screen in the app's own viewer (owner, 2026-12-25; README §3.11); other documents open with the system.

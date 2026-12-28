@@ -247,6 +247,7 @@ Tiles of other files show a picture when the file has one (todo §1.0), with a b
 | DOCX / XLSX / PPTX | `docProps/thumbnail.*` when the app saved one; a DOCX without one shows its paragraphs as a text preview | the format |
 | APK | the app's icon (`getPackageArchiveInfo`, with the archive as its source) | the app's name |
 | SVG, SVGZ | the drawing scaled into the tile (AndroidSVG 1.4; no external resources are fetched; files over 8 MB keep the icon) | `SVG` |
+| HTML, HTM | the text a reader sees: the title, then a line per block; scripts, styles and comments left out, entities decoded (`DocCovers.htmlText`), in the text font | — |
 | CSV / TSV | the first lines as an aligned table (`CsvPreview`: tab, `;`, `,` or `|` sniffed, quotes kept, cells cut at 18 characters) | `CSV` |
 
 - **Reading ZIPs** (`ZipIndex`, pure Kotlin): the central directory from the end record, then one entry, stored or deflated (`Inflater`). Every size is checked against the file and a cap (24 MB per entry, 16 MB of directory) before anything is allocated; ZIP64 and encrypted entries are left out. `DocCovers` finds the cover entry and the DOCX text with small tag and attribute matching, no XML parser. FB2 is read as Latin-1: its tags and base64 are ASCII whatever the book's encoding.

@@ -228,6 +228,33 @@ object DocCovers {
         return out.toString().take(max).trimEnd()
     }
 
+    private val HTML_DROP = Regex("""<(script|style|head|svg|template|noscript)\b.*?</\1\s*>|<!--.*?-->""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val HTML_BREAK = Regex("""<(?:br|/?(?:p|div|li|tr|h[1-6]|ul|ol|table|section|article|header|footer|blockquote|pre)\b)[^>]*>""", RegexOption.IGNORE_CASE)
+    private val HTML_TAG = Regex("""<[^>]*>""")
+    private val HTML_ENTITY = Regex("""&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});""")
+    private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ", "mdash" to "—", "ndash" to "–", "hellip" to "…", "laquo" to "«", "raquo" to "»", "copy" to "©")
+
+    /**
+     * An HTML page as the text a reader sees (todo §1b): the title, then the body, a line per block,
+     * scripts, styles and comments left out, entities decoded, runs of spaces and blank lines collapsed.
+     */
+    fun htmlText(html: String, max: Int = 4_000): String {
+        val title = Regex("""<title\b[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)?.groupValues?.get(1)
+        val body = (if (title != null) "$title\n" else "") + html.replace(HTML_DROP, " ")
+        val text = body.replace(HTML_BREAK, "\n").replace(HTML_TAG, "").replace(HTML_ENTITY) { m ->
+            val e = m.groupValues[1]
+            when {
+                e.startsWith("#x") || e.startsWith("#X") -> e.substring(2).toIntOrNull(16)?.let(::codePoint)
+                e.startsWith("#") -> e.substring(1).toIntOrNull()?.let(::codePoint)
+                else -> NAMED[e]
+            } ?: m.value
+        }
+        return text.lineSequence().map { it.replace(Regex("""\s+"""), " ").trim() }.filter { it.isNotEmpty() }
+            .joinToString("\n").take(max)
+    }
+
+    private fun codePoint(c: Int): String? = if (Character.isValidCodePoint(c) && c != 0) String(Character.toChars(c)) else null
+
     private fun unescape(s: String): String =
         s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }

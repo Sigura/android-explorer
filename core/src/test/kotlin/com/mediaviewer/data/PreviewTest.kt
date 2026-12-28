@@ -152,4 +152,12 @@ class PreviewTest {
         assertTrue(CsvPreview.align(long, maxCell = 10).lines()[1].endsWith("wwwwwwwww…"))
         assertEquals("one column stays as it was", "a\nb\nc", CsvPreview.align("a\nb\nc"))
     }
+
+    @Test
+    fun `an html page previews as its text`() {
+        val page = """<!DOCTYPE html><html><head><title>Trip &amp; notes</title><style>p { color: red }</style>
+            <script>var a = "<p>no</p>";</script></head><body><!-- hidden --><h1>Day&nbsp;1</h1>
+            <p>Sea,   <b>sun</b>&#33;<br>Mountains &#x2014; later</p><ul><li>one</li><li>two</li></ul></body></html>"""
+        assertEquals("Trip & notes\nDay 1\nSea, sun!\nMountains — later\none\ntwo", DocCovers.htmlText(page))
+    }
 }
