@@ -36,6 +36,7 @@ import com.mediaviewer.domain.SortSpec
 import com.mediaviewer.domain.Sorting
 import com.mediaviewer.domain.Book
 import com.mediaviewer.domain.BookKind
+import com.mediaviewer.domain.PlayerReturn
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
@@ -403,6 +404,28 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** The slideshow reached [positionMs] in a video that has a listening position. */
     fun saveListenPosition(path: String, positionMs: Long, finished: Boolean) {
         viewModelScope.launch(Dispatchers.IO) { mv.history.updateFilePosition(path, positionMs, finished) }
+    }
+
+    /**
+     * An external player that [path] was opened in has returned (todo §13.4): the position it
+     * reports goes to the book like the slideshow's ([PlayerReturn]); one that reports nothing
+     * leaves the old position.
+     */
+    fun externalPlayerReturned(path: String, extras: Map<String, Any?>) {
+        val report = PlayerReturn.read(extras) ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val listened = mv.history.file(path) != null
+            val known = if (report.durationMs != null) null else try {
+                val f = File(path)
+                thumbnails.videoMeta(FileEntry(path, f.name, MediaType.VIDEO, f.length(), f.lastModified())).durationMs
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val (position, finished) = PlayerReturn.toSave(report, known, listened, settings.value.longVideoMin * 60_000L) ?: return@launch
+            mv.history.updateFilePosition(path, position, finished)
+        }
     }
 
     /** The folder's lecture override (todo §3.6): [LECTURE_AUTO], [LECTURE_YES] or [LECTURE_NO]. */
