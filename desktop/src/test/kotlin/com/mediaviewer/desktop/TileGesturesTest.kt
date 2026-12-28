@@ -24,6 +24,8 @@ import org.junit.Test
 class TileGesturesTest {
     private val calls = mutableListOf<String>()
     private var selecting = false
+    /** The tile is a folder: `BrowserState.desktopClick` opens it at once. */
+    private var folder = false
     private val at = Offset(50f, 50f)
 
     private val scene = ImageComposeScene(400, 400) {
@@ -38,7 +40,10 @@ class TileGesturesTest {
                 onDragSelect = {},
                 onDragSelectEnd = {},
                 desktop = { true },
-                onDesktopClick = { ctrl, shift -> calls += "click ctrl=$ctrl shift=$shift" },
+                onDesktopClick = { ctrl, shift ->
+                    calls += "click ctrl=$ctrl shift=$shift"
+                    ctrl || shift || folder || selecting
+                },
                 onContextMenu = { calls += "menu" },
             ),
         )
@@ -70,18 +75,38 @@ class TileGesturesTest {
     }
 
     @Test
-    fun oneClickOpens() {
+    fun oneClickFocusesAFile() {
         click()
+        settle()
+        assertEquals(listOf("click ctrl=false shift=false"), calls)
+    }
+
+    @Test
+    fun doubleClickOpensAFile() {
+        click()
+        click()
+        settle()
+        assertEquals(listOf("click ctrl=false shift=false", "open"), calls)
+    }
+
+    @Test
+    fun longPressOpensAFile() {
+        val pressed = PointerButtons(isPrimaryPressed = true)
+        scene.sendPointerEvent(PointerEventType.Press, at, type = PointerType.Mouse, buttons = pressed, button = PointerButton.Primary)
+        Thread.sleep(700)
+        scene.render(System.nanoTime())
+        scene.sendPointerEvent(PointerEventType.Release, at, type = PointerType.Mouse, buttons = PointerButtons(), button = PointerButton.Primary)
         settle()
         assertEquals(listOf("open"), calls)
     }
 
     @Test
-    fun doubleClickSelects() {
+    fun doubleClickOnAFolderOpensItOnce() {
+        folder = true
         click()
         click()
         settle()
-        assertEquals(listOf("select"), calls)
+        assertEquals(listOf("click ctrl=false shift=false"), calls)
     }
 
     @Test
@@ -94,15 +119,15 @@ class TileGesturesTest {
     }
 
     @Test
-    fun leftThenRightClickOpensTheMenu() {
+    fun leftThenRightClickFocusesThenOpensTheMenu() {
         click()
         click(PointerButton.Secondary)
         settle()
-        assertEquals(listOf("menu"), calls)
+        assertEquals(listOf("click ctrl=false shift=false", "menu"), calls)
     }
 
     @Test
-    fun shiftClickOnlyReportsTheClick() {
+    fun shiftClickGoesToTheBrowser() {
         click(mods = PointerKeyboardModifiers(isShiftPressed = true))
         settle()
         assertEquals(listOf("click ctrl=false shift=true"), calls)

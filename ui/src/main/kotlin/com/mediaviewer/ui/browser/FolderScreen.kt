@@ -548,6 +548,11 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     // Shift + Delete too: Delete already removes for good, with Undo instead of a question.
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
+                    // Shift + Tab in selection mode: as Shift + click on the focused item.
+                    shift && !ctrl && !alt && gridHasFocus && browser.selectionMode && ev.key == Key.Tab -> {
+                        browser.focused?.let(browser::selectRangeTo)
+                        true
+                    }
                     // Shift + arrows select a range; on a video tile Shift + ←/→ steps through its frames first (TileFrame).
                     shift && !ctrl && !alt && gridHasFocus && ev.key in setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight) -> {
                         val from = browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } } ?: -1

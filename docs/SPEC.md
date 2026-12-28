@@ -246,14 +246,15 @@ Each file shows an icon for its type (see §3) with its name and size below.
 
 All items are focusable, and focus is clearly visible (scale-up plus outline) for TV and keyboard use.
 
-The Mouse column is for gallery clicks. With desktop clicks (DeX, Chromebooks, the Linux app; the "Mouse clicks" setting), a click opens after the double-click timeout, a double-click enters selection mode, `Ctrl` + click toggles, `Shift` + click only focuses the item, and right-click opens the context menu. In selection mode a click toggles a file and opens a folder.
+The Mouse column is for gallery clicks. With desktop clicks (DeX, Chromebooks, the Linux app; the "Mouse clicks" setting), a click on a file focuses it and a double-click or a long press (the button held still, then released) opens it; a click on a folder, the Back tile or a folder in the side panel opens it at once, and the second click of a double-click does nothing in the folder it opened. `Ctrl` + click toggles, `Shift` + click adds a range (§4.6), right-click opens the context menu, and pressing and dragging drags the file out. In selection mode a click toggles a file and opens a folder.
 
 Typed characters filter the folder wherever the focus is, and arrow keys move into the folder from the side panel's edge, a toolbar button or no focus. Only keys that type a character into a name, in any keyboard layout, start the filter: not `Shift`, arrows or function keys.
 
 ### 4.6 Selection mode
 
-- **Enter** by long press, double-click or right-click on any item (with desktop clicks: double-click or `Ctrl` + click; right-click opens the context menu). That item becomes the first selected one.
+- **Enter** by long press, double-click or right-click on any item (with desktop clicks: `Ctrl` + click, `Shift` + click or *Select* in the context menu; right-click opens the menu). That item becomes the first selected one.
 - In selection mode, tap or click (single or double) **toggles** an item. With desktop clicks, a click on a folder opens it instead.
+- With desktop clicks, `Shift` + click adds every item from the last selected one to the clicked one; with nothing selected the range starts at the last clicked or focused item. `Shift` + Tab in selection mode does the same for the focused item.
 - A contextual top bar shows the count and actions: **Select all**, **Invert**, **Delete**, **Share**, **Move/Copy to…**, **Cancel**.
 - Drag-to-select: after a long press, drag across tiles to select a range (as in Google Photos).
 - Selection mode **ends automatically** when nothing is selected or when the user changes folder. The folder keeps its selection for a minute: back within that minute, it is selected again.
