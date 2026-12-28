@@ -49,6 +49,7 @@ object FileTypes {
             .forEach { put(it, other(OtherKind.AUDIO)) }
         listOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "tgz", "txz", "tbz", "tbz2").forEach { put(it, other(OtherKind.ARCHIVE)) }
         listOf("apk", "apks", "xapk").forEach { put(it, other(OtherKind.APK)) }
+        listOf("ttf", "otf", "ttc").forEach { put(it, other(OtherKind.FONT)) }
     }
 
     /** The last extension, lowercased, or null if there is none or it isn't a plain extension. */
@@ -126,6 +127,7 @@ object FileTypes {
             n >= 197 && u(4) == 0x47 && u(196) == 0x47 -> VIDEO // M2TS, 192-byte packets
             at(0, "%PDF") -> other(OtherKind.PDF)
             at(0, "<") || at(0, "{") -> other(OtherKind.TEXT)
+            (u(0) == 0 && u(1) == 1 && u(2) == 0 && u(3) == 0) || at(0, "OTTO") || at(0, "true") || at(0, "ttcf") -> other(OtherKind.FONT)
             at(0, "PK") -> other(OtherKind.ARCHIVE)
             // 7z, RAR, xz, gzip and bzip2: whether one holds a folder [Archives.formatOf] decides on opening.
             at(0, "7z") && u(2) == 0xBC && u(3) == 0xAF -> other(OtherKind.ARCHIVE)
@@ -208,5 +210,8 @@ object FileTypes {
         put("tar", "application/x-tar")
         put("gz", "application/gzip")
         put("apk", "application/vnd.android.package-archive")
+        put("ttf", "font/ttf")
+        put("otf", "font/otf")
+        put("ttc", "font/collection")
     }
 }

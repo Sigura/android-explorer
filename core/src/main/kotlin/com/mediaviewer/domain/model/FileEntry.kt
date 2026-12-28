@@ -17,6 +17,8 @@ enum class OtherKind {
     AUDIO,
     ARCHIVE,
     APK,
+    /** TrueType and OpenType fonts: a sample line drawn in the font (todo §1b). */
+    FONT,
     UNKNOWN,
     ;
 

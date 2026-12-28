@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HourglassDisabled
 import androidx.compose.material.icons.rounded.Image
@@ -644,6 +645,7 @@ private fun iconFor(kind: OtherKind): ImageVector = when (kind) {
     OtherKind.AUDIO -> Icons.Rounded.AudioFile
     OtherKind.ARCHIVE -> Icons.Rounded.FolderZip
     OtherKind.APK -> Icons.Rounded.Android
+    OtherKind.FONT -> Icons.Rounded.FontDownload
     OtherKind.UNKNOWN -> Icons.AutoMirrored.Rounded.InsertDriveFile
 }
 

@@ -9,8 +9,10 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.StyleSpan
+import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.min
 
 /**
  * Renders the first lines of a text file into a tile-sized bitmap (README §3.10). The bitmap is
@@ -78,6 +80,28 @@ object TextPreview {
             layout.draw(canvas)
             canvas.restore()
         }
+        return bitmap
+    }
+
+    /** [sample] in the font of [file], centred and as wide as the tile allows (todo §1b); null when the font can't be read. */
+    fun renderSample(file: File, sample: String, width: Int, height: Int, padPx: Int): Bitmap? {
+        // Without a fallback family the builder gives null for a file that isn't a font.
+        val face = Typeface.Builder(file).build() ?: return null
+        val innerW = width - 2 * padPx
+        val innerH = height - 2 * padPx
+        if (innerW <= 0 || innerH <= 0) return null
+        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = face
+            textSize = 100f
+        }
+        val measured = paint.measureText(sample)
+        if (measured <= 0f) return null
+        paint.textSize = min(100f * innerW / measured, innerH * 0.45f)
+        val fm = paint.fontMetrics
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8)
+        val x = (width - paint.measureText(sample)) / 2
+        val baseline = (height - (fm.descent - fm.ascent)) / 2 - fm.ascent
+        Canvas(bitmap).drawText(sample, x, baseline, paint)
         return bitmap
     }
 }

@@ -509,8 +509,21 @@ abstract class ThumbnailEngine<F>(
         OtherKind.BOOK, OtherKind.DOCUMENT -> docCover(entry, w, h)
         OtherKind.APK -> watchdog(DECODE_MS) { bundleIcon(entry, w, h) ?: apk(entry.path, w, h) }
         OtherKind.VECTOR -> svgCover(entry, w, h)
+        OtherKind.FONT -> fontSample(entry, w, h)
         else -> text(entry, w, h)
     }
+
+    /** A font file: [FONT_SAMPLE] drawn in it as a text mask (todo §1b); null = the icon. */
+    private suspend fun fontSample(entry: FileEntry, w: Int, h: Int): Thumb.Text<ImageBitmap>? {
+        if (entry.size > MAX_FONT_BYTES) return null
+        val px = textPx
+        val pad = textPadPx
+        val bitmap = watchdog(DECODE_MS) { renderFont(File(entry.path), FONT_SAMPLE, w, h, pad) } ?: return null
+        return Thumb.Text(bitmap, px, null)
+    }
+
+    /** [sample] in the font of [file], as wide as the tile allows and centred, as an alpha mask; null when the font can't be read. */
+    protected abstract fun renderFont(file: File, sample: String, width: Int, height: Int, padPx: Int): ImageBitmap?
 
     /**
      * The first lines of [text] drawn as an alpha mask the size of the tile (README §3.10), [mono]
@@ -741,7 +754,7 @@ abstract class ThumbnailEngine<F>(
 
     companion object {
         /** Previews for folders without media, in collage order (audio: one file). */
-        private val SECONDARY = listOf(OtherKind.BOOK, OtherKind.PDF, OtherKind.VECTOR, OtherKind.DOCUMENT, OtherKind.AUDIO, OtherKind.TEXT, OtherKind.CODE)
+        private val SECONDARY = listOf(OtherKind.BOOK, OtherKind.PDF, OtherKind.VECTOR, OtherKind.DOCUMENT, OtherKind.AUDIO, OtherKind.FONT, OtherKind.TEXT, OtherKind.CODE)
         /** A still PNG's answer, never cached. */
         private val STILL = MediaMeta(0, 0, 1, 0)
 
@@ -749,6 +762,9 @@ abstract class ThumbnailEngine<F>(
         private val OFFICE_ZIPS = setOf("docx", "xlsx", "pptx", "odt", "ods", "odp", "odg")
         /** SVGs larger than this are maps or exports, slow to draw: they keep the icon. */
         private const val MAX_SVG_BYTES = 8L * 1024 * 1024
+        /** Large CJK fonts are about 20 MB; bigger files keep the icon. */
+        private const val MAX_FONT_BYTES = 40L * 1024 * 1024
+        const val FONT_SAMPLE = "Aa Bb 123"
         const val MIN_CACHE = 100
         /** A thumbnail up to 25 % smaller than its tile is still sharp enough. */
         const val UPSCALE_SLACK = 1.25f
