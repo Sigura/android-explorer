@@ -78,8 +78,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -281,23 +279,6 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     var newItem by remember { mutableStateOf<NewItem?>(null) }
     var renaming by remember { mutableStateOf<FileEntry?>(null) }
     var locating by remember { mutableStateOf(false) }
-    // Shift + Delete: for good, after asking (as in Dolphin).
-    var deleting by remember { mutableStateOf<List<FileEntry>?>(null) }
-    deleting?.let { list ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(if (list.size == 1) "Delete ${list[0].name} for good?" else "Delete ${list.size} items for good?") },
-            text = { Text("They don't go to the trash, so this can't be undone.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleting = null
-                    browser.clearSelection()
-                    vm.deleteForever(list)
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
-        )
-    }
     renaming?.let { e ->
         NewItemDialog(
             if (e.isFolder) NewItem.FOLDER else NewItem.FILE, entries,
@@ -536,10 +517,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ctrl && ev.key == Key.X && !remote && !inRecent -> vm.cut(browser.keyTargets()).let { true }
                     ctrl && ev.key == Key.V && !remote && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
-                    shift && ev.key == Key.Delete && !remote && !inRecent -> {
-                        browser.keyTargets().takeIf { it.isNotEmpty() }?.let { deleting = it }
-                        true
-                    }
+                    // Shift + Delete too: Delete already removes for good, with Undo instead of a question.
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
                     ev.key == Key.PageUp -> focusBy(-1).let { true }
