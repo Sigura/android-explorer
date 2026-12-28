@@ -20,6 +20,7 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.UiPlatform
 import kotlinx.coroutines.launch
 
 /** A move or copy waiting for its destination in the folder picker. */
@@ -227,6 +228,20 @@ class BrowserState(
         if (list.isEmpty()) return
         clearSelection()
         vm.delete(list)
+    }
+
+    /** *Move to trash* in the menus: not on a device, where there is no trash. */
+    fun canTrash(list: List<FileEntry>, platform: UiPlatform): Boolean =
+        list.isNotEmpty() && !remote && (vm.hasSystemTrash || platform.canTrash(list))
+
+    fun trash(list: List<FileEntry>, platform: UiPlatform) {
+        if (list.isEmpty()) return
+        clearSelection()
+        if (vm.hasSystemTrash) return vm.moveToTrash(list)
+        vm.viewModelScope.launch {
+            val (moved, left) = platform.moveToTrash(list)
+            vm.trashedElsewhere(moved, left)
+        }
     }
 
     fun share(list: List<FileEntry>) {

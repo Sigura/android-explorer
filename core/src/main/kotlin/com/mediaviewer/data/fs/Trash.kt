@@ -87,6 +87,12 @@ class Trash(filesDir: File) : TrashBin {
         cleanupDir(f.parentFile)
     }
 
+    /** The app is closing: what still waits for its Undo to close goes now. */
+    @Synchronized
+    fun purgePending() {
+        pending.values.toList().forEach(::purge)
+    }
+
     private fun directDelete(src: File): Ticket? =
         if (src.deleteRecursively()) Ticket(src.path, "").also { FileChanges.changed(src.path) } else null
 

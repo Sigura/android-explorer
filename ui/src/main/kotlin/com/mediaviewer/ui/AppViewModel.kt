@@ -11,6 +11,7 @@ import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.TextDoc
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.data.fs.Trash
+import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
 import com.mediaviewer.data.history.FileHistory
@@ -958,14 +959,39 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun delete(all: List<FileEntry>, onRestored: (List<FileEntry>) -> Unit = {}) {
         val (onDevice, entries) = all.partition { MtpPaths.isMtp(it.path) || mtp.isMirror(it.path) }
         if (onDevice.isNotEmpty()) deleteOnDevice(onDevice, onRestored)
-        if (entries.isEmpty()) return
+        if (entries.isNotEmpty()) removeWithUndo(entries, mv.trash, onRestored)
+    }
+
+    /** *Move to trash* where the trash is [AppServices.systemTrash]: with Undo, and restorable from other apps afterwards. */
+    val hasSystemTrash: Boolean get() = mv.systemTrash != null
+
+    fun moveToTrash(all: List<FileEntry>) {
+        val bin = mv.systemTrash ?: return
+        val local = all.filter { !MtpPaths.isMtp(it.path) && !mtp.isMirror(it.path) && !RecentPaths.isRecent(it.path) }
+        if (local.isNotEmpty()) removeWithUndo(local, bin) {}
+    }
+
+    /** The screen moved [moved] to the system trash ([UiPlatform.moveToTrash]); [left] couldn't go. */
+    fun trashedElsewhere(moved: List<FileEntry>, left: Int) {
+        val listing = _listing.value
+        moved.forEach { listing?.remove(it.path) }
+        val done = when (moved.size) {
+            0 -> null
+            1 -> "Moved to the trash: ${moved[0].name}"
+            else -> "Moved ${moved.size} files to the trash"
+        }
+        val failure = if (left == 0) null else if (left == 1) "1 couldn't go to the trash" else "$left couldn't go to the trash"
+        errors.notify(listOfNotNull(done, failure).joinToString(". ").ifEmpty { return }, log = false, important = failure != null)
+    }
+
+    private fun removeWithUndo(entries: List<FileEntry>, bin: TrashBin, onRestored: (List<FileEntry>) -> Unit) {
         val listing = _listing.value
         viewModelScope.launch {
             val tickets = ArrayList<Pair<FileEntry, Trash.Ticket>>()
             val failed = ArrayList<FileEntry>()
             withContext(Dispatchers.IO) {
                 for (e in entries) {
-                    val t = mv.trash.moveToTrash(e.path)
+                    val t = bin.moveToTrash(e.path)
                     if (t != null) tickets.add(e to t) else failed.add(e)
                 }
             }
@@ -983,7 +1009,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             if (failure != null) errors.log(failure, failed[0].path)
             // A file the trash couldn't take (no trash folder, or the rename failed) is already gone: no Undo for it.
             val (undoable, gone) = tickets.partition { it.second.trashed.isNotEmpty() }
-            val verb = if (mv.trash.isSystemTrash) "Moved to the trash:" else "Deleted"
+            val verb = if (bin.isSystemTrash) "Moved to the trash:" else "Deleted"
             val deleted = if (tickets.size == 1) "$verb ${tickets[0].first.name}" else "$verb ${tickets.size} files"
             val permanent = when {
                 gone.isEmpty() -> null
@@ -1005,13 +1031,13 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     important = true,
                     onAction = {
                         viewModelScope.launch {
-                            val back = withContext(Dispatchers.IO) { undoable.filter { mv.trash.restore(it.second) }.map { it.first } }
+                            val back = withContext(Dispatchers.IO) { undoable.filter { bin.restore(it.second) }.map { it.first } }
                             back.forEach { listing?.add(it) }
                             onRestored(back)
                         }
                     },
                     onDismiss = {
-                        viewModelScope.launch(Dispatchers.IO) { undoable.forEach { mv.trash.purge(it.second) } }
+                        viewModelScope.launch(Dispatchers.IO) { undoable.forEach { bin.purge(it.second) } }
                     },
                 ),
             )

@@ -30,8 +30,14 @@ interface AppServices {
     val history: HistoryStorage
     val bookPlayer: BookPlayback<ImageBitmap>
 
-    /** Purges leftovers from disk on creation: first touch it off the main thread. */
+    /**
+     * Delete (Del): files leave the folder at once and go for good when the Undo message closes.
+     * Purges leftovers from disk on creation: first touch it off the main thread.
+     */
     val trash: TrashBin
+
+    /** *Move to trash*: a trash other apps can restore from (Linux's), or null where the screen does it ([UiPlatform.moveToTrash]). */
+    val systemTrash: TrashBin? get() = null
 
     /** The system trash as a place on the home view, or null where there is none to open (Android). */
     val trashPlace: TrashPlace? get() = null

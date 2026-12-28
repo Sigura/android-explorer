@@ -15,8 +15,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
@@ -45,11 +48,14 @@ import androidx.compose.ui.platform.LocalView
 import com.mediaviewer.ui.AndroidUiPlatform
 import com.mediaviewer.ui.LocalUiPlatform
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -125,7 +131,22 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by vm.settings.collectAsState()
             val view = LocalView.current
-            val platform = remember(view) { AndroidUiPlatform(this, view, vm.app.thumbnails) }
+            // Android 11's trash request (*Move to trash*): one question at a time.
+            var systemAnswer by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+            val systemQuestion = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+                systemAnswer?.invoke(r.resultCode == RESULT_OK)
+                systemAnswer = null
+            }
+            // Most config changes don't recreate the activity (manifest), but a locale change does: then
+            // the answer goes to the new one, so the waiting coroutine is let go (the folder watcher sees the result).
+            DisposableEffect(Unit) { onDispose { systemAnswer?.invoke(false) } }
+            val platform = remember(view) {
+                AndroidUiPlatform(this, view, vm.app.thumbnails) { sender, answer ->
+                    systemAnswer?.invoke(false)
+                    systemAnswer = answer
+                    systemQuestion.launch(IntentSenderRequest.Builder(sender).build())
+                }
+            }
             val slideshow = remember { AndroidSlideshowPlatform(this, vm) }
             val pdf = remember { AndroidPdfPlatform(this) }
             MediaViewerTheme(settings.theme, system = { systemColours(it) }) {

@@ -70,6 +70,12 @@ interface UiPlatform {
     /** The bundled code font can be turned off for the system monospace (Android); the desktop has only the system's. */
     val canPickCodeFont: Boolean
 
+    /** *Move to trash* where the screen does it ([AppServices.systemTrash] is null): whether [entries] can go. */
+    fun canTrash(entries: List<FileEntry>): Boolean = false
+
+    /** Moves [entries] to the system trash, asking first if the system wants to: the ones moved, and how many couldn't go. */
+    suspend fun moveToTrash(entries: List<FileEntry>): Pair<List<FileEntry>, Int> = emptyList<FileEntry>() to entries.size
+
     /** The player screen's *File info*: label and value pairs (name, size, duration, tags). */
     suspend fun fileInfo(path: String): List<Pair<String, String>>
 

@@ -154,6 +154,8 @@ fun main(args: Array<String>) {
                         mpris?.close()
                         // Where the book is goes to history.db before the process ends.
                         services.bookPlayer.close()
+                        // Deleted files whose Undo still shows.
+                        services.trash.purgePending()
                         exitApplication()
                     }
                 }

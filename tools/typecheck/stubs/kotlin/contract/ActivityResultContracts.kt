@@ -22,6 +22,10 @@ class ActivityResultContracts private constructor() {
         override fun createIntent(context: Context, input: Uri?): Intent = TODO()
         override fun parseResult(resultCode: Int, intent: Intent?): Uri? = TODO()
     }
+    class StartIntentSenderForResult : ActivityResultContract<androidx.activity.result.IntentSenderRequest, androidx.activity.result.ActivityResult>() {
+        override fun createIntent(context: Context, input: androidx.activity.result.IntentSenderRequest): Intent = TODO()
+        override fun parseResult(resultCode: Int, intent: Intent?): androidx.activity.result.ActivityResult = TODO()
+    }
     open class StartActivityForResult : ActivityResultContract<Intent, androidx.activity.result.ActivityResult>() {
         override fun createIntent(context: Context, input: Intent): Intent = TODO()
         override fun parseResult(resultCode: Int, intent: Intent?): androidx.activity.result.ActivityResult = TODO()
