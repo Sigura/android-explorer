@@ -448,6 +448,8 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         if (!browser.remote) {
             if (platform.canShare) Item(if (many) "Share ${targets.size} items" else "Share", enabled = files > 0) { browser.share(targets) }
             Item("Copy (Ctrl+C)", enabled = files > 0) { platform.copyFiles(targets) }
+        } else if (browser.inArchive) {
+            Item("Copy (Ctrl+C)", enabled = files > 0) { browser.copyArchived(targets, platform) }
         }
         if (!browser.remote) Item(if (many) "Copy ${targets.size} paths" else "Copy path") { browser.copyPaths(targets, platform) }
         if (browser.canCompress) Item("Compress…") { browser.compressing = targets }

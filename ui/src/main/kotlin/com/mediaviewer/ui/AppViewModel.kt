@@ -49,6 +49,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -65,6 +66,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 import java.io.File
 import java.nio.charset.Charset
 import androidx.compose.runtime.mutableStateOf
@@ -1204,9 +1206,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** Entries of one archive: it is written again without them at once, and *Undo* puts the old archive back. */
     private fun deleteInArchive(entries: List<FileEntry>, onRestored: (List<FileEntry>) -> Unit) {
-        setBusy("Deleting…", onStop = {}) {
+        var job: Job? = null
+        setBusy("Deleting…", onStop = { job?.cancel() }) {
+            job = coroutineContext[Job]
             val backup = try {
-                withContext(Dispatchers.IO) { Archives.delete(entries.map { it.path }) }
+                withContext(Dispatchers.IO) { Archives.delete(entries.map { it.path }) { job?.ensureActive() } }
             } catch (e: java.io.IOException) {
                 errors.notify("Couldn't delete: ${e.message}", entries[0].path, important = true)
                 return@setBusy
@@ -1264,7 +1268,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     if (files.isEmpty()) return@launch
                     viewModelScope.launch { updateBusy(id, "Writing $archiveName…", null) }
                     val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
-                    val backup = Archives.add(destDir, files)
+                    val backup = Archives.add(destDir, files) { ensureActive() }
                     if (move) {
                         Archives.discard(backup)
                         files.forEach { it.deleteRecursively() }
@@ -1328,9 +1332,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      * and deletes the unpacked copies.
      */
     private fun transferOutOfArchive(entries: List<FileEntry>, destDir: String, move: Boolean) {
-        if (MtpPaths.isMtp(destDir) || Archives.isKnown(destDir)) {
-            return errors.notify("Entries in an archive can only go to a folder, not to a device or another archive", destDir, log = false)
-        }
+        if (Archives.isKnown(destDir)) return transferBetweenArchives(entries, destDir, move)
+        if (MtpPaths.isMtp(destDir)) return transferArchivedToDevice(entries, destDir, move)
         val out = java.util.Collections.synchronizedList(ArrayList<Pair<String, File>>())
         var backup: Archives.Backup? = null
         copyWithSummary(
@@ -1349,10 +1352,12 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             }),
             undoDismissed = { backup?.let { b -> viewModelScope.launch(Dispatchers.IO) { Archives.discard(b) } } },
         ) { progress ->
+            val job = coroutineContext[Job]
+            val check = { job?.ensureActive(); Unit }
             val r = Archives.unpack(entries.map { it.path }, File(destDir), progress) { s, t -> out += s to t }
             if (move && out.isNotEmpty()) {
                 try {
-                    val b = Archives.delete(out.map { it.first })
+                    val b = Archives.delete(out.map { it.first }, check)
                     // Undo is offered only when all of it moved.
                     if (r.failed.isEmpty()) backup = b else Archives.discard(b)
                 } catch (e: java.io.IOException) {
@@ -1360,6 +1365,121 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 }
             }
             r
+        }
+    }
+
+    /**
+     * Entries of an archive into a folder of an archive (todo §14.12). A move within one archive renames
+     * them in one rewrite; otherwise they are unpacked into a temporary folder and added, and a move then
+     * writes the first archive again without them. *Undo* puts both archives back as they were.
+     */
+    private fun transferBetweenArchives(entries: List<FileEntry>, destDir: String, move: Boolean) {
+        val listing = _listing.value
+        val from = Archives.split(entries[0].path)?.first
+        val backups = java.util.Collections.synchronizedList(ArrayList<Archives.Backup>())
+        val moved = java.util.Collections.synchronizedList(ArrayList<String>())
+        copyWithSummary(
+            destDir, entries.size, move,
+            after = { moved.forEach { listing?.remove(it) } },
+            undo = {
+                val bs = backups.toList()
+                viewModelScope.launch {
+                    // The later change goes back first, so a failure leaves the earlier one untouched.
+                    val back = withContext(Dispatchers.IO) { bs.reversed().all(Archives::restore) }
+                    if (!back) errors.notify("Can't undo: the archive changed since", bs.last().archive, log = false)
+                }
+            },
+            undoDismissed = { backups.toList().let { bs -> viewModelScope.launch(Dispatchers.IO) { bs.forEach(Archives::discard) } } },
+        ) { progress ->
+            // Undo, and with it the backups, only when all of it went; Stop or a failure keeps what was done.
+            var r: FileOps.Result? = null
+            try {
+                r = betweenArchives(entries, destDir, move, from, backups, moved, progress)
+                r
+            } finally {
+                if (r == null || r.failed.isNotEmpty()) backups.toList().forEach(Archives::discard)
+            }
+        }
+    }
+
+    private suspend fun betweenArchives(
+        entries: List<FileEntry>,
+        destDir: String,
+        move: Boolean,
+        from: String?,
+        backups: MutableList<Archives.Backup>,
+        moved: MutableList<String>,
+        progress: (Int, Int, String) -> Unit,
+    ): FileOps.Result {
+        val job = coroutineContext[Job]
+        val check = { job?.ensureActive(); Unit }
+        if (!Archives.isWritable(destDir)) return FileOps.Result(0, entries.map { it.path to "the archive can't be changed" })
+        if (move && from == Archives.split(destDir)?.first) {
+            progress(0, 1, destDir.substringAfterLast('/'))
+            return try {
+                backups += Archives.move(entries.map { it.path }, destDir, check)
+                moved += entries.map { it.path }
+                FileOps.Result(entries.size, emptyList())
+            } catch (e: java.io.IOException) {
+                FileOps.Result(0, entries.map { it.path to (e.message ?: "can't be moved") })
+            }
+        }
+        val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "moving-${System.nanoTime()}")
+        return try {
+            staging.mkdirs()
+            val out = ArrayList<Pair<String, File>>()
+            val r = Archives.unpack(entries.map { it.path }, staging, progress) { s, t -> out += s to t }
+            if (out.isEmpty()) return r
+            progress(out.size - 1, out.size, "writing ${destDir.substringAfterLast('/')}")
+            try {
+                backups += Archives.add(destDir, out.map { it.second }, check)
+            } catch (e: java.io.IOException) {
+                return FileOps.Result(0, out.map { it.first to "the archive couldn't be written: ${e.message}" } + r.failed)
+            }
+            if (!move) return r
+            try {
+                backups += Archives.delete(out.map { it.first }, check)
+                moved += out.map { it.first }
+            } catch (e: java.io.IOException) {
+                return FileOps.Result(0, out.map { it.first to "copied, but it couldn't be taken out of its archive: ${e.message}" } + r.failed)
+            }
+            r
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    /**
+     * Entries of an archive onto a device (todo §14.12): unpacked into a temporary folder and sent from
+     * there. A move then writes the archive again without them, with no *Undo*: the copies on the device stay.
+     */
+    private fun transferArchivedToDevice(entries: List<FileEntry>, destDir: String, move: Boolean) {
+        val listing = _listing.value
+        val moved = java.util.Collections.synchronizedList(ArrayList<String>())
+        copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }) { progress ->
+            val job = coroutineContext[Job]
+            val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "sending-${System.nanoTime()}")
+            try {
+                staging.mkdirs()
+                val out = ArrayList<Pair<String, File>>()
+                val r = Archives.unpack(entries.map { it.path }, staging, progress) { s, t -> out += s to t }
+                if (out.isEmpty()) return@copyWithSummary r
+                val bySource = entries.associateBy { it.path }
+                val local = out.map { (s, t) -> bySource.getValue(s).copy(path = t.path) }
+                val sourceOf = out.associate { (s, t) -> t.path to s }
+                val sent = mtp.transfer(local, destDir, move = false, progress) {}
+                val failed = sent.failed.map { (p, why) -> (sourceOf[p] ?: p) to why } + r.failed
+                if (!move || sent.failed.isNotEmpty()) return@copyWithSummary FileOps.Result(sent.done, failed)
+                try {
+                    Archives.discard(Archives.delete(out.map { it.first }) { job?.ensureActive() })
+                    moved += out.map { it.first }
+                } catch (e: java.io.IOException) {
+                    return@copyWithSummary FileOps.Result(0, out.map { it.first to "copied, but it couldn't be taken out of its archive: ${e.message}" } + failed)
+                }
+                FileOps.Result(sent.done, failed)
+            } finally {
+                staging.deleteRecursively()
+            }
         }
     }
 
@@ -1442,6 +1562,37 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             return
         }
         importDropped(files, destDir, shift = false) {}
+    }
+
+    /**
+     * `Ctrl` + C on entries of an archive (todo §14.12): the files are unpacked into the cache, as for
+     * *Open with…*, and [put] gets those copies for the clipboard. Folders stay behind, as they do outside archives.
+     */
+    fun copyArchived(entries: List<FileEntry>, put: (List<FileEntry>) -> Unit) {
+        val files = entries.filter { !it.isFolder }
+        if (files.isEmpty()) return
+        _cut.value = emptyList()
+        var job: Job? = null
+        setBusy("Copying…", onStop = { job?.cancel() }) {
+            val id = _busy.value?.id ?: 0L
+            job = viewModelScope.launch(Dispatchers.IO) {
+                val out = ArrayList<FileEntry>()
+                for ((i, e) in files.withIndex()) {
+                    ensureActive()
+                    viewModelScope.launch { updateBusy(id, "Unpacking ${i + 1} / ${files.size}: ${e.name}", i.toFloat() / files.size) }
+                    try {
+                        out += e.copy(path = Archives.extract(e.path).path)
+                    } catch (x: java.io.IOException) {
+                        errors.readError(e.path, x.message ?: "can't be unpacked")
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (out.isNotEmpty()) put(out)
+                    if (out.size < files.size) errors.notify("${files.size - out.size} of ${files.size} couldn't be copied", files[0].path)
+                }
+            }
+            job?.join()
+        }
     }
 
     private val _cut = MutableStateFlow<List<FileEntry>>(emptyList())
@@ -1630,7 +1781,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                         val name = destDir.substringAfterLast('/')
                         when {
                             r.failed.isEmpty() && undo != null && r.done > 0 ->
-                                errors.message(UiMessage("Moved ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, onDismiss = undoDismissed, important = true))
+                                errors.message(UiMessage("${if (move) "Moved" else "Copied"} ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, onDismiss = undoDismissed, important = true))
                             r.failed.isEmpty() -> if (r.done > 0 || !quietIfNothing) errors.notify("${if (move) "Moved" else "Copied"} ${r.done} to $name", log = false)
                             else -> {
                                 r.failed.forEach { (p, why) -> errors.readError(p, why) }

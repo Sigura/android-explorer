@@ -283,6 +283,9 @@ class BrowserState(
     /** Delete key and `Ctrl` + C: the selection, or the focused tile. */
     fun keyTargets(): List<FileEntry> = if (selectionMode) selectedEntries() else listOfNotNull(focused)
 
+    /** Entries of an archive to the clipboard: unpacked first (todo §14.12). */
+    fun copyArchived(list: List<FileEntry>, platform: UiPlatform) = vm.copyArchived(list, platform::copyFiles)
+
     /** An archive that takes changes (todo §14.12), set by the folder view: Delete works in it. */
     var archiveWritable by mutableStateOf(false)
 
