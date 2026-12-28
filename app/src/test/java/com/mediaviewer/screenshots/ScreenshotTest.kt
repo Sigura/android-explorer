@@ -12,7 +12,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -166,6 +170,58 @@ class ScreenshotTest {
         repeat(3) { press(Key.DirectionRight) } // Dir10
         press(Key.Tab, shift = true)
         compose.onNodeWithText("8 selected").assertExists()
+    }
+
+    /** Not a screenshot: `Shift` + F10 opens the folder's own menu with nothing focused, and the focused item's menu otherwise (todo §14.2). */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun shiftF10OpensTheMenus() {
+        val root = File(storage, "Menus").apply { mkdirs() }
+        (1..3).forEach { File(root, "Dir%02d".format(it)).mkdirs() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(homePanel = false) }
+            vm.openFolder(root.path)
+        }
+        fun press(key: Key, shift: Boolean = false) {
+            compose.onAllNodes(isFocused())[0].performKeyInput {
+                if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+            }
+            settle()
+        }
+        press(Key.F10, shift = true)
+        compose.onNodeWithText("Sort…").assertExists()
+        compose.onNodeWithText("Select all (Ctrl+A)").performClick()
+        settle()
+        compose.onNodeWithText("3 selected").assertExists()
+        press(Key.DirectionRight) // the Back tile
+        press(Key.DirectionRight) // Dir01
+        press(Key.F10, shift = true)
+        compose.onNodeWithText("Delete 3 items (Del)").assertExists()
+    }
+
+    /** Not a screenshot: a right-click on a favourite in the side panel, and on the folder's empty space, opens a menu (todo §14). */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun rightClickMenus() {
+        val root = File(storage, "Clicks").apply { mkdirs() }
+        File(root, "Sub").mkdirs()
+        val fav = File(storage, "Starred").apply { mkdirs() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(homePanel = true) }
+            vm.toggleFavourite(fav.path)
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithText("Starred").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Remove from favourites").assertExists()
+        compose.onNodeWithText("Copy path").performClick()
+        settle()
+        compose.onNodeWithText("Remove from favourites").assertDoesNotExist()
+        compose.onRoot().performMouseInput { rightClick(Offset(width * 0.8f, height * 0.8f)) }
+        settle()
+        compose.onNodeWithText("New folder (F10)").assertExists()
     }
 
     /** The details view (Ctrl + 2) with the pictures' dimensions. */

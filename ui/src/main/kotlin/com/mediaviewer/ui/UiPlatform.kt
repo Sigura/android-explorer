@@ -52,6 +52,9 @@ interface UiPlatform {
     /** How many times a held key has repeated (0 = the first press). */
     fun repeatCount(event: KeyEvent): Int
 
+    /** The keyboard's context-menu key (≣), which Compose's `Key.Menu` doesn't match on the desktop. */
+    fun isMenuKey(event: KeyEvent): Boolean
+
     /** `Ctrl` + N: a second window at [path]; false where there are no app windows (on Android it then makes a new file). */
     fun newWindow(path: String): Boolean
 

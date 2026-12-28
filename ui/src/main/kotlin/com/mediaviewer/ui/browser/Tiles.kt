@@ -234,6 +234,13 @@ fun TileFrame(
         }
     }
 
+    LaunchedEffect(browser.menuRequest) {
+        val e = currentEntry ?: return@LaunchedEffect
+        if (browser.menuRequest != e.path) return@LaunchedEffect
+        browser.menuRequest = null
+        coords?.size?.let { menuAt = Offset(it.width / 2f, it.height / 2f) }
+    }
+
     LaunchedEffect(requestFocus) {
         if (requestFocus) {
             try {
@@ -425,12 +432,11 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
             return@DropdownMenu
         }
         if (!many && browser.inRecent && !entry.isFolder) Item("Open folder") { browser.openFolderOf(entry) }
-        // Other apps open only from the plain folder view (README §3.11).
-        if (!many && !browser.selectionMode) {
-            if (browser.offersEdit(entry)) Item("Edit") { browser.edit(entry) }
-            if (!entry.isFolder && entry.type != MediaType.PARTIAL) Item("Open with…") { browser.openWith(entry) }
-            if (canPrint(entry)) Item("Print… (Ctrl+P)") { browser.print(entry) }
-        }
+        if (!many && !browser.selectionMode && browser.offersEdit(entry)) Item("Edit") { browser.edit(entry) }
+        // One file or several: the same chooser, and several go to the app picked together (todo §14.9).
+        val openable = browser.openable(targets)
+        if (openable.isNotEmpty()) Item("Open with…") { browser.openWithFiles(openable) }
+        if (!many && !browser.selectionMode && canPrint(entry)) Item("Print… (Ctrl+P)") { browser.print(entry) }
         Item(if (entry.path in browser.selection) "Deselect" else "Select") { browser.select(entry) }
         val favs = browser.favouriteCandidates(targets)
         if (favs.isNotEmpty()) {

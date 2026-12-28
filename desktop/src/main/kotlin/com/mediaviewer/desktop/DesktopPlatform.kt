@@ -166,6 +166,9 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
     // AWT reports no repeat count; a held Enter just repeats.
     override fun repeatCount(event: KeyEvent): Int = 0
 
+    override fun isMenuKey(event: KeyEvent): Boolean =
+        (event.nativeKeyEvent as? java.awt.event.KeyEvent)?.keyCode == java.awt.event.KeyEvent.VK_CONTEXT_MENU
+
     override fun newWindow(path: String): Boolean {
         onNewWindow(path)
         return true
@@ -310,7 +313,8 @@ private class FileSelection(private val files: List<File>) : Transferable {
 }
 
 /** *Open with*: the apps offered for [entry]; [pick] gets the chosen one, or null when cancelled. */
-class AppChoice(val entry: FileEntry, val mime: String, val apps: DesktopApps.Offer, val pick: (DesktopApp?) -> Unit)
+/** *Open with* on screen: [what] is the file's name, or "3 files". */
+class AppChoice(val what: String, val apps: DesktopApps.Offer, val pick: (DesktopApp?) -> Unit)
 
 /** Other apps through `xdg-open` (the desktop's default app), the apps' own command lines (*Open with*), and `lp` (CUPS). */
 class DesktopOtherApps(private val errors: ErrorReporter) : OtherApps {
@@ -319,17 +323,21 @@ class DesktopOtherApps(private val errors: ErrorReporter) : OtherApps {
 
     override suspend fun open(e: FileEntry, chooser: Boolean, positionMs: Long): Boolean {
         if (!chooser) return run("xdg-open", e.path)
-        val mime = withContext(Dispatchers.IO) { mimeOf(e) }
-        val apps = withContext(Dispatchers.IO) { DesktopApps.forType(mime) }
+        return openWithChosen(listOf(e), e.name)
+    }
+
+    /** The chooser, then the picked app gets [entries] together. True also when the user closes the chooser. */
+    private suspend fun openWithChosen(entries: List<FileEntry>, what: String): Boolean {
+        val apps = withContext(Dispatchers.IO) { DesktopApps.forTypes(entries.map(::mimeOf)) }
         if (apps.matching.isEmpty() && apps.others.isEmpty()) return false
         val picked = CompletableDeferred<DesktopApp?>()
-        choice.value = AppChoice(e, mime, apps) { picked.complete(it) }
+        choice.value = AppChoice(what, apps) { picked.complete(it) }
         val app = try {
             picked.await()
         } finally {
             choice.value = null
         }
-        return app == null || launch(DesktopApps.command(app, e.path))
+        return app == null || DesktopApps.commands(app, entries.map { it.path }).all { launch(it) }
     }
 
     /** The app's own type, else the system's (`/etc/mime.types`, `~/.mime.types`). */
@@ -355,7 +363,7 @@ class DesktopOtherApps(private val errors: ErrorReporter) : OtherApps {
         }
     }
 
-    override suspend fun openAll(entries: List<FileEntry>): Boolean = entries.all { run("xdg-open", it.path) }
+    override suspend fun openAll(entries: List<FileEntry>): Boolean = openWithChosen(entries, "${entries.size} files")
 
     /** Not offered: [DesktopUiPlatform.canShare] hides Share. */
     override fun share(entries: List<FileEntry>) = Unit

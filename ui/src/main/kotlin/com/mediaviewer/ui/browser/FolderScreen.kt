@@ -120,6 +120,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -279,6 +281,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 
     // New text file or folder (todo §6.1).
     var newItem by remember { mutableStateOf<NewItem?>(null) }
+    /** The folder's own menu: a right-click on empty space, or the menu key with nothing focused or selected (todo §14.2). */
+    var folderMenuAt by remember { mutableStateOf<Offset?>(null) }
     var renaming by remember { mutableStateOf<FileEntry?>(null) }
     var locating by remember { mutableStateOf(false) }
     renaming?.let { e ->
@@ -505,6 +509,16 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     alt && ev.key == Key.MoveHome -> volumes.firstOrNull()?.let { vm.openFolder(it.path) }.let { true }
                     ctrl && shift && ev.key == Key.Comma -> vm.showOverlay(Overlay.SETTINGS).let { true }
                     ctrl && ev.key == Key.F -> vm.showOverlay(Overlay.SEARCH).let { true }
+                    // The keyboard's menu key (≣) and Shift + F10: the focused item's menu, else a selected one's, else the folder's.
+                    (platform.isMenuKey(ev) || shift && !ctrl && !alt && ev.key == Key.F10) && !browser.placing && !browser.arranging -> {
+                        val target = browser.focused?.path?.takeIf { gridHasFocus } ?: browser.selection.lastOrNull()
+                        if (target != null) {
+                            browser.menuRequest = target
+                            if (target != browser.focused?.path) vm.setFocusTarget(target)
+                        }
+                        else folderMenuAt = Offset(with(density) { 24.dp.toPx() }, with(density) { (statusTop + TOP_BAR_HEIGHT + 24.dp).toPx() })
+                        true
+                    }
                     (ev.key == Key.F10 || ctrl && shift && ev.key == Key.N) && canMake -> { newItem = NewItem.FOLDER; true }
                     ctrl && alt && ev.key == Key.N && canMake && !remote -> { newItem = NewItem.FILE; true }
                     ctrl && ev.key == Key.N -> {
@@ -650,6 +664,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     }
                     .nestedScroll(hideOnScroll)
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
+                    .emptySpaceMenu { folderMenuAt = it }
                     .dragAndDropTarget(shouldStartDragAndDrop = { !remote && makeIn != null && platform.acceptsDrop(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
@@ -682,6 +697,24 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         modifier = Modifier.aspectRatio(4f / 3f),
                     )
                 }
+            }
+        }
+
+        folderMenuAt?.let { at ->
+            Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
+                FolderMenu(
+                    onDismiss = { folderMenuAt = null },
+                    canMake = makeIn != null && !browser.selectionMode,
+                    remote = remote,
+                    canPaste = !remote && makeIn != null && !browser.selectionMode,
+                    favourite = (realFolder ?: listing.path).takeIf { !remote && (!inRecent || realFolder != null) }?.let { it to (it in settings.favourites) },
+                    onNew = { newItem = it },
+                    onPaste = { makeIn?.let(vm::pasteInto) },
+                    onSelectAll = browser::selectAll,
+                    onSort = { sortMenu = true },
+                    onFavourite = { vm.toggleFavourite(it) },
+                    onCopyPath = if (!remote && !inRecent) ({ platform.copyPath(listing.path) }) else null,
+                )
             }
         }
 
@@ -844,6 +877,48 @@ internal val TOP_BAR_HEIGHT = 44.dp
  * Never consumes plain scrolls; once a second finger is down, the tiles' own taps are cancelled
  * (their up events are consumed), so a two-finger tap never opens anything.
  */
+/** A mouse right-click that no tile took: the folder's own menu at that point. */
+private fun Modifier.emptySpaceMenu(onMenu: (Offset) -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.type != PointerEventType.Press || !ev.buttons.isSecondaryPressed) continue
+            val ch = ev.changes.firstOrNull { it.type == PointerType.Mouse && it.pressed && !it.isConsumed } ?: continue
+            ch.consume()
+            onMenu(ch.position)
+        }
+    }
+}
+
+/** The folder's own menu (todo §14.2, §14.11): what applies to the folder rather than to an item in it. */
+@Composable
+private fun FolderMenu(
+    onDismiss: () -> Unit,
+    canMake: Boolean,
+    remote: Boolean,
+    canPaste: Boolean,
+    /** The folder to star and whether it is a favourite already; null when it can't be one. */
+    favourite: Pair<String, Boolean>?,
+    onNew: (NewItem) -> Unit,
+    onPaste: () -> Unit,
+    onSelectAll: () -> Unit,
+    onSort: () -> Unit,
+    onFavourite: (String) -> Unit,
+    onCopyPath: (() -> Unit)?,
+) {
+    DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
+        @Composable
+        fun Item(label: String, action: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() })
+        if (canMake) Item("New folder (F10)") { onNew(NewItem.FOLDER) }
+        if (canMake && !remote) Item("New text file (Ctrl+Alt+N)") { onNew(NewItem.FILE) }
+        if (canPaste) Item("Paste (Ctrl+V)", onPaste)
+        Item("Select all (Ctrl+A)", onSelectAll)
+        Item("Sort…", onSort)
+        favourite?.let { (path, fav) -> Item(if (fav) "Remove favourite" else "Add favourite") { onFavourite(path) } }
+        onCopyPath?.let { Item("Copy path", it) }
+    }
+}
+
 private fun Modifier.densityGestures(onZoom: (Int) -> Unit, onTwoFingerTap: (Offset) -> Unit): Modifier =
     pointerInput(Unit) {
         awaitEachGesture {
