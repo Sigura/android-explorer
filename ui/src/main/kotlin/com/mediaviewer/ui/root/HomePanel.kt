@@ -65,7 +65,7 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
             .onKeyEvent { ev -> folderKeyFromOutside(vm, ev, arrows = !panelFocused) },
     ) {
         val widest = maxWidth / 2
-        fun fit(w: Dp) = w.coerceIn(SettingsStorage.HOME_PANEL_MIN_DP.dp, widest)
+        fun fit(w: Dp) = w.coerceIn(SettingsStorage.HOME_PANEL_MIN_DP.dp, widest.coerceAtLeast(SettingsStorage.HOME_PANEL_MIN_DP.dp))
         // While dragging, the width lives here; it is saved once, when the drag ends. [pulled] is where the
         // pointer is, also past the narrowest width: let go well past it, the panel hides.
         var dragged by remember { mutableStateOf<Dp?>(null) }
