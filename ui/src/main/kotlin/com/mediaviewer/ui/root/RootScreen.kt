@@ -28,6 +28,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -176,6 +182,13 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     // Recent folders and favourites on a camera or phone (todo §11.4): dimmed while it is unplugged.
     val ready = devices.filter { it.state == MtpDeviceAccess.State.READY }.mapNotNullTo(HashSet()) { it.key }
     fun absent(path: String) = MtpPaths.deviceOf(path)?.let { it !in ready } == true
+    val platform = LocalUiPlatform.current
+    fun recentMenu(path: String, focus: String?) = listOf(
+        "Open" to { vm.openRemembered(path, focus = focus) },
+        "Copy path" to { platform.copyPath(path) },
+        (if (path in settings.favourites) "Remove from favourites" else "Add to favourites") to { vm.toggleFavourite(path) },
+        "Remove from recent" to { vm.removeRecent(path) },
+    )
     fun where(path: String, parent: String): String =
         if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
 
@@ -270,6 +283,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                             onClick = { vm.openRemembered(r.path, focus = r.lastViewed) }, onLongClick = { vm.removeRecent(r.path) },
                             onDrop = dropInto(vm, r.path), dimmed = absent(r.path),
                             leading = { FolderPreview(r.path, name, Icons.Rounded.Folder) },
+                            menu = recentMenu(r.path, r.lastViewed),
                         )
                     }
                 } else {
@@ -287,6 +301,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                                     onLongClick = { vm.removeRecent(r.path) },
                                     onDrop = dropInto(vm, r.path),
                                     dimmed = absent(r.path),
+                                    menu = recentMenu(r.path, r.lastViewed),
                                 )
                             }
                         }
@@ -304,6 +319,11 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                             Icons.Rounded.Star, p.substringAfterLast('/'), where(p, p),
                             onClick = { vm.openRemembered(p) }, onLongClick = { vm.toggleFavourite(p) }, onDrop = dropInto(vm, p), dimmed = absent(p),
                             leading = if (inPanel) ({ FolderPreview(p, p.substringAfterLast('/'), Icons.Rounded.Star) }) else null,
+                            menu = listOf(
+                                "Open" to { vm.openRemembered(p) },
+                                "Copy path" to { platform.copyPath(p) },
+                                "Remove from favourites" to { vm.toggleFavourite(p) },
+                            ),
                         )
                     }
                 }
@@ -321,6 +341,11 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                         } else {
                             RootRow(
                                 volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path),
+                                menu = listOfNotNull(
+                                    "Open" to { vm.openFolder(v.path) },
+                                    "Copy path" to { platform.copyPath(v.path) },
+                                    if (vm.canUnmount(v)) (if (v.ejectable) "Eject" else "Unmount") to { vm.unmount(v) } else null,
+                                ),
                                 action = if (vm.canUnmount(v)) ({
                                     TipIconButton(if (v.ejectable) "Eject ${v.label}" else "Unmount ${v.label}", onClick = { vm.unmount(v) }) {
                                         Icon(Icons.Rounded.Eject, contentDescription = null)
@@ -520,55 +545,92 @@ private fun RootRow(
     action: (@Composable () -> Unit)? = null,
     /** Drawn in place of [icon], same height. */
     leading: (@Composable () -> Unit)? = null,
+    /** The right-click menu: labels and actions. */
+    menu: List<Pair<String, () -> Unit>> = emptyList(),
     extra: @Composable () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .alpha(if (dimmed) DIMMED else 1f)
-            .padding(horizontal = 12.dp)
-            .dropTarget(onDrop, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leading != null) leading() else Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            extra()
+    var menuAt by remember { mutableStateOf<Offset?>(null) }
+    Box(Modifier.rightClick(menu.isNotEmpty()) { menuAt = it }) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .alpha(if (dimmed) DIMMED else 1f)
+                .padding(horizontal = 12.dp)
+                .dropTarget(onDrop, RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading != null) leading() else Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
+            Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                extra()
+            }
+            action?.invoke()
         }
-        action?.invoke()
+        RowMenu(menu, menuAt) { menuAt = null }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BigFolderTile(path: String, name: String, subtitle: String, onClick: () -> Unit, onLongClick: (() -> Unit)?, onDrop: DropTarget?, dimmed: Boolean = false) {
+private fun BigFolderTile(
+    path: String, name: String, subtitle: String, onClick: () -> Unit, onLongClick: (() -> Unit)?, onDrop: DropTarget?,
+    dimmed: Boolean = false, menu: List<Pair<String, () -> Unit>> = emptyList(),
+) {
     var focused by remember { mutableStateOf(false) }
+    var menuAt by remember { mutableStateOf<Offset?>(null) }
     val stills = folderStills(path, name, 152.dp, 96.dp)
-    Column(
-        Modifier
-            .width(168.dp)
-            .alpha(if (dimmed) DIMMED else 1f)
-            .dropTarget(onDrop, RoundedCornerShape(10.dp))
-            .clip(RoundedCornerShape(10.dp))
-            .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .onFocusChanged { focused = it.isFocused }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(8.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
-            Collage(stills)
+    Box(Modifier.rightClick(menu.isNotEmpty()) { menuAt = it }) {
+        Column(
+            Modifier
+                .width(168.dp)
+                .alpha(if (dimmed) DIMMED else 1f)
+                .dropTarget(onDrop, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .onFocusChanged { focused = it.isFocused }
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(8.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
+                Collage(stills)
+            }
+            Text(middleEllipsis(name, 24), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(middleEllipsis(name, 24), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        RowMenu(menu, menuAt) { menuAt = null }
+    }
+}
+
+/** A mouse right-click, at its position in the element. */
+private fun Modifier.rightClick(enabled: Boolean, onClick: (Offset) -> Unit): Modifier = if (!enabled) this else pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.type != PointerEventType.Press || !ev.buttons.isSecondaryPressed) continue
+            val ch = ev.changes.firstOrNull { it.type == PointerType.Mouse && it.pressed } ?: continue
+            ch.consume()
+            onClick(ch.position)
+        }
+    }
+}
+
+/** The right-click menu of a home row or tile, opened where the click was (todo §14, side panel). */
+@Composable
+private fun RowMenu(items: List<Pair<String, () -> Unit>>, at: Offset?, onDismiss: () -> Unit) {
+    if (at == null || items.isEmpty()) return
+    Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
+        DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
+            for ((label, action) in items) DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() })
+        }
     }
 }
 

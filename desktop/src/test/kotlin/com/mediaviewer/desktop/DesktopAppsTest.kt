@@ -20,6 +20,17 @@ class DesktopAppsTest {
         assertEquals(listOf("sh", "-c", "echo %", "--file=/tmp/a b.txt", "file:///tmp/a%20b.txt"), DesktopApps.command(app, "/tmp/a b.txt"))
     }
 
+    /** Several files (todo §14.9): one command when the app takes a list, else one per file (Desktop Entry specification). */
+    @Test
+    fun severalFilesGoToOneApp() {
+        val list = DesktopApp("l.desktop", "Gallery", "gallery %F", emptyList())
+        assertEquals(listOf(listOf("gallery", "/a.png", "/b.png")), DesktopApps.commands(list, listOf("/a.png", "/b.png")))
+        val uris = DesktopApp("u.desktop", "Player", "player %U", emptyList())
+        assertEquals(listOf(listOf("player", "file:///a.mp4", "file:///b.mp4")), DesktopApps.commands(uris, listOf("/a.mp4", "/b.mp4")))
+        val one = DesktopApp("o.desktop", "Editor", "editor %f", emptyList())
+        assertEquals(listOf(listOf("editor", "/a.txt"), listOf("editor", "/b.txt")), DesktopApps.commands(one, listOf("/a.txt", "/b.txt")))
+    }
+
     @Test
     fun entriesOpenWithCannotOffer() {
         assertEquals("Viewer", DesktopApps.parseEntry("v.desktop", entry("Viewer", "viewer %f", "image/png;"))?.name)

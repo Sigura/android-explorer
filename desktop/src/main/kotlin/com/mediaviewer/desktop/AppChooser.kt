@@ -25,7 +25,7 @@ fun AppChooser(choice: AppChoice) {
     var showAll by remember(choice) { mutableStateOf(choice.apps.matching.isEmpty()) }
     AlertDialog(
         onDismissRequest = { choice.pick(null) },
-        title = { Text("Open ${choice.entry.name} with") },
+        title = { Text("Open ${choice.what} with") },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(choice.apps.matching, key = { "m" + it.id }) { AppRow(it) { choice.pick(it) } }

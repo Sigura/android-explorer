@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 import com.mediaviewer.data.settings.MouseMode
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.ImageBitmap
@@ -83,6 +85,8 @@ class AndroidUiPlatform(
     override fun acceptsDrop(event: DragAndDropEvent): Boolean = FileDrop.accepts(event)
 
     override fun repeatCount(event: KeyEvent): Int = event.nativeKeyEvent.repeatCount
+
+    override fun isMenuKey(event: KeyEvent): Boolean = event.key == Key.Menu
 
     override fun newWindow(path: String): Boolean = false
 

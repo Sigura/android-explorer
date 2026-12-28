@@ -36,6 +36,15 @@ object DesktopApps {
         return Offer(matching, apps.values.filter { it !in matching }.sortedBy { it.name.lowercase() })
     }
 
+    /** For several files at once: the apps that can open every one of [mimes], in the first type's order. Blocking. */
+    fun forTypes(mimes: List<String>): Offer {
+        val types = mimes.distinct()
+        if (types.size <= 1) return forType(types.firstOrNull() ?: "application/octet-stream")
+        val offers = types.map(::forType)
+        val matching = offers[0].matching.filter { app -> offers.all { app in it.matching } }
+        return Offer(matching, (offers[0].matching + offers[0].others).filter { it !in matching }.sortedBy { it.name.lowercase() })
+    }
+
     class Offer(val matching: List<DesktopApp>, val others: List<DesktopApp>)
 
     /** Installed apps by desktop file ID; the first data directory that has an ID wins. */
@@ -120,14 +129,29 @@ object DesktopApps {
     }
 
     /** The command line of [app] for one file: the Exec key's quoting and field codes, as GLib expands them. */
-    fun command(app: DesktopApp, path: String): List<String> {
+    fun command(app: DesktopApp, path: String): List<String> = expand(app, listOf(path))
+
+    /**
+     * The command lines that hand [paths] to [app]: one, when its Exec key takes a list (`%F`, `%U`); else one
+     * per file, as the Desktop Entry specification says for `%f` and `%u`.
+     */
+    fun commands(app: DesktopApp, paths: List<String>): List<List<String>> {
+        val words = splitExec(app.exec)
+        return if ("%F" in words || "%U" in words) listOf(expand(app, paths)) else paths.map { expand(app, listOf(it)) }
+    }
+
+    private fun expand(app: DesktopApp, paths: List<String>): List<String> {
+        val path = paths.first()
         // GLib and Qt expect `file:///`; java.net.URI writes `file:/`.
-        val uri = "file://" + File(path).toURI().rawPath
+        fun uri(p: String) = "file://" + File(p).toURI().rawPath
+        val uri = uri(path)
         val out = ArrayList<String>()
         for (arg in splitExec(app.exec)) {
             when (arg) {
-                "%f", "%F" -> out += path
-                "%u", "%U" -> out += uri
+                "%f" -> out += path
+                "%F" -> out += paths
+                "%u" -> out += uri
+                "%U" -> out += paths.map(::uri)
                 "%c" -> out += app.name
                 "%i", "%k", "%d", "%D", "%n", "%N", "%v", "%m" -> Unit
                 else -> out += arg.replace(Regex("%(.)")) { m ->

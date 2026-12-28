@@ -89,6 +89,9 @@ class BrowserState(
     /** *Place before…*: the next tap on a favourite puts the selected favourites in front of it. */
     var placing by mutableStateOf(false)
 
+    /** The item whose right-click menu the menu key or `Shift` + F10 asked for; its tile opens it and clears this. */
+    var menuRequest by mutableStateOf<String?>(null)
+
     /** *Arrange favourites* is open. */
     var arranging by mutableStateOf(false)
 
@@ -239,18 +242,22 @@ class BrowserState(
      * The files *Open with…* in the selection bar and `O` act on: the selected ones in the order picked, or the
      * focused tile. Empty when a folder is among them, or for several files on a device (they'd need fetching first).
      */
-    fun openWithTargets(): List<FileEntry> {
-        val list = if (selectionMode) OpenWith.inSelectionOrder(selection, entries) { it.path } else listOfNotNull(focused)
-        if (list.any { it.isFolder || it.type == MediaType.PARTIAL } || list.size > 1 && remote) return emptyList()
-        return list
-    }
+    fun openWithTargets(): List<FileEntry> =
+        openable(if (selectionMode) OpenWith.inSelectionOrder(selection, entries) { it.path } else listOfNotNull(focused))
+
+    /** [list], or empty when *Open with…* can't take it: a folder among them, or several files on a device. */
+    fun openable(list: List<FileEntry>): List<FileEntry> =
+        if (list.any { it.isFolder || it.type == MediaType.PARTIAL } || list.size > 1 && remote) emptyList() else list
 
     /**
      * Touch has no context menu: the selection bar and `O` reach other apps (README §3.11). One file opens as
      * before (`ACTION_VIEW`, the chooser); several go to one app together. Ends the selection.
      */
-    fun openWithTargetFiles() {
-        val list = openWithTargets()
+    fun openWithTargetFiles() = openWithFiles(openWithTargets())
+
+    /** *Open with…* in the selection bar, `O` and the right-click menu: one file to the chooser, several to one app together. */
+    fun openWithFiles(files: List<FileEntry>) {
+        val list = openable(files)
         if (list.isEmpty()) return
         clearSelection()
         if (list.size == 1) return openWith(list[0])
