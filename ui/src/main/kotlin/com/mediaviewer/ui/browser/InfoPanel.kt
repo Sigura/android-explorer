@@ -13,6 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +35,8 @@ import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
+import com.mediaviewer.domain.model.OtherKind
+import com.mediaviewer.ui.LocalUiPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -41,10 +47,11 @@ val INFO_PANEL_WIDTH = 340.dp
 
 /**
  * Dolphin's information panel (F11): a large preview of the focused or only selected item, then
- * what it is. With nothing chosen, the folder's own count and size.
+ * what it is. With nothing chosen, the folder's own count and size. A video plays in the preview,
+ * muted and looped; videos and audio files get a Play button ([onPlay]: the slideshow or the player).
  */
 @Composable
-fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, gate: ScrollGate, modifier: Modifier = Modifier) {
+fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, gate: ScrollGate, onPlay: (FileEntry) -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -64,6 +71,12 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
             return@Column
         }
         Preview(entry, gate)
+        if (entry.type == MediaType.VIDEO || entry.other == OtherKind.AUDIO) {
+            FilledTonalButton(onClick = { onPlay(entry) }) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                Text("Play")
+            }
+        }
         SelectionContainer { Text(entry.name, style = MaterialTheme.typography.titleMedium) }
         val thumbs = LocalThumbnails.current
         val cached = thumbs.cached(entry.path)
@@ -103,6 +116,8 @@ private fun Preview(entry: FileEntry, gate: ScrollGate) {
     CompositionLocalProvider(LocalTileConfig provides cfg) {
         Box(Modifier.width(width).aspectRatio(4f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             StillTileContent(entry, gate, name = false)
+            val strip = LocalThumbnails.current.cached(entry.path) as? Thumb.Strip
+            if (entry.type == MediaType.VIDEO && strip != null) with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight) }
         }
     }
 }
