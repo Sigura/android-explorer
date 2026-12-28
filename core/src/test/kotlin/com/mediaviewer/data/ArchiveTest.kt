@@ -154,4 +154,17 @@ class ArchiveTest {
         assertEquals(setOf("pic.png" to MediaType.IMAGE), names("${zip.path}/deep/er"))
         assertEquals(1 to 1, Archives.folderPreview("${zip.path}/deep/er")!!.let { (p, n) -> p.size to n })
     }
+
+    @Test
+    fun `a comic's cover is its first picture in natural order`() {
+        val cbr = File(tmp.root, "comic.cbr")
+        java.util.zip.ZipOutputStream(cbr.outputStream()).use { z ->
+            for (n in listOf("p10.png", "__MACOSX/p1.png", "p2.png", "notes.txt")) {
+                z.putNextEntry(java.util.zip.ZipEntry(n))
+                z.write(n.toByteArray())
+                z.closeEntry()
+            }
+        }
+        assertEquals("p2.png", String(Archives.comicCover(cbr.path)!!))
+    }
 }
