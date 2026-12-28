@@ -36,6 +36,11 @@ object FileOperations {
         /** Time spent running so far, pauses left out, as of [sinceMs]. */
         val activeMs: Long = 0,
         val sinceMs: Long = 0,
+        /** Speeds measured so far, bytes a second, by the progress they were measured at: at most one per percent. */
+        val samples: List<Sample> = emptyList(),
+        /** Where the speed being measured started: running time and bytes. */
+        val windowMs: Long = 0,
+        val windowBytes: Long = 0,
     ) {
         /** 0..1, or null when nothing is known yet. */
         val fraction: Float?
@@ -45,18 +50,25 @@ object FileOperations {
                 else -> null
             }
 
-        /** Bytes a second, once there was a second to measure. */
+        /** Bytes a second: the last measured, else the average once there was a second to measure. */
         val speed: Long?
-            get() = if (activeMs >= 1000 && bytesDone > 0) bytesDone * 1000 / activeMs else null
+            get() = samples.lastOrNull()?.speed ?: if (activeMs >= 1000 && bytesDone > 0) bytesDone * 1000 / activeMs else null
 
-        /** Time left at the pace so far, once a little of it is done. */
+        /** Time left: the bytes left at the current speed, else at the pace so far, once a little of it is done. */
         val leftMs: Long?
             get() {
+                val v = samples.lastOrNull()?.speed
+                if (bytesTotal != null && v != null && v > 0) return (bytesTotal - bytesDone).coerceAtLeast(0) * 1000 / v
                 val f = fraction ?: return null
                 if (f < 0.01f || activeMs < 1000) return null
                 return (activeMs * (1 - f) / f).toLong()
             }
     }
+
+    data class Sample(val fraction: Float, val speed: Long)
+
+    /** How long one speed measurement runs. */
+    const val SAMPLE_MS = 500L
 
     private val _ops = MutableStateFlow<List<Op>>(emptyList())
     val ops: StateFlow<List<Op>> = _ops.asStateFlow()
@@ -83,9 +95,12 @@ object FileOperations {
     }
 
     /** [n] more bytes written for the operation this coroutine works for. */
-    suspend fun wrote(n: Int) {
-        coroutineContext[Context]?.handle?.addBytes(n.toLong())
+    suspend fun wrote(n: Long) {
+        coroutineContext[Context]?.handle?.addBytes(n)
     }
+
+    /** The operation this coroutine works for, if any. */
+    suspend fun current(): Handle? = coroutineContext[Context]?.handle
 
     /** A new operation in the list; [onStop] is what its ✕ does. [Handle.finish] takes it out. */
     fun start(kind: Kind, title: String, count: Int = 0, bytesTotal: Long? = null, onStop: () -> Unit): Handle {
@@ -116,7 +131,13 @@ object FileOperations {
         fun addBytes(n: Long) = change(id) {
             val now = clock()
             val active = if (it.state == State.RUNNING) it.activeMs + now - it.sinceMs else it.activeMs
-            it.copy(bytesDone = it.bytesDone + n, activeMs = active, sinceMs = now)
+            val next = it.copy(bytesDone = it.bytesDone + n, activeMs = active, sinceMs = now)
+            if (active - it.windowMs < SAMPLE_MS) return@change next
+            val sample = Sample(next.fraction ?: 0f, (next.bytesDone - it.windowBytes) * 1000 / (active - it.windowMs))
+            // One sample per percent of progress: a long copy keeps 100 at most.
+            val last = it.samples.lastOrNull()
+            val samples = if (last != null && (last.fraction * 100).toInt() == (sample.fraction * 100).toInt()) it.samples.dropLast(1) + sample else it.samples + sample
+            next.copy(samples = samples, windowMs = active, windowBytes = next.bytesDone)
         }
 
         fun total(bytes: Long?) = change(id) { it.copy(bytesTotal = bytes) }

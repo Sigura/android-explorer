@@ -6,6 +6,7 @@ import com.mediaviewer.data.fs.FileOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -123,5 +124,41 @@ class FileOpsTest {
         assertEquals(30_000L, op.leftMs)
         // Files count when the bytes aren't known.
         assertEquals(0.2f, op.copy(bytesTotal = null).fraction)
+    }
+
+    @Test
+    fun `a move by rename moves the bar by its bytes, and speeds are measured once per percent`() = runBlocking {
+        val src = tmp.newFolder("msrc")
+        java.io.File(src, "Album").mkdir()
+        java.io.File(src, "Album/a.bin").writeBytes(ByteArray(1000))
+        java.io.File(src, "b.bin").writeBytes(ByteArray(3000))
+        val dest = tmp.newFolder("mdest")
+        val op = FileOperations.start(FileOperations.Kind.MOVE, "Moving 2 items to mdest", count = 2, bytesTotal = 4000L) {}
+        try {
+            withContext(FileOperations.Context(op)) {
+                FileOps.transfer(listOf(java.io.File(src, "Album").path, java.io.File(src, "b.bin").path), dest.path, move = true, { _, _, _ -> })
+            }
+            assertEquals(4000L, FileOperations.ops.value.single { it.id == op.id }.bytesDone)
+        } finally {
+            op.finish()
+        }
+
+        var now = 0L
+        FileOperations.clock = { now }
+        val copy = FileOperations.start(FileOperations.Kind.COPY, "Copying", count = 1, bytesTotal = 1000L) {}
+        try {
+            // 0.5 s at 100 B/s, then 0.5 s at 300 B/s, then a short burst within the same window.
+            now = 500; copy.addBytes(50)
+            now = 1000; copy.addBytes(150)
+            now = 1200; copy.addBytes(10)
+            val o = FileOperations.ops.value.single { it.id == copy.id }
+            assertEquals(listOf(FileOperations.Sample(0.05f, 100), FileOperations.Sample(0.2f, 300)), o.samples)
+            assertEquals(300L, o.speed)
+            // The bytes left at the current speed: 790 B at 300 B/s.
+            assertEquals(2633L, o.leftMs)
+        } finally {
+            copy.finish()
+            FileOperations.clock = { System.nanoTime() / 1_000_000 }
+        }
     }
 }

@@ -360,13 +360,17 @@ object Archives {
         val bad = HashSet<String>()
         var n = 0
         val total = wanted.size
+        val op = FileOperations.current()
         if (wanted.isNotEmpty()) eachEntry(archive, wanted.keys) { inner, input ->
+            job?.ensureActive()
+            if (op != null && FileOperations.ops.value.any { it.id == op.id && it.state == FileOperations.State.PAUSED }) kotlinx.coroutines.runBlocking { op.awaitRunning() }
             job?.ensureActive()
             val out = wanted.getValue(inner)
             onProgress(n++, total, out.name)
             try {
                 out.parentFile?.mkdirs()
                 out.outputStream().buffered().use { copy(input, it, Long.MAX_VALUE) }
+                op?.addBytes(out.length())
             } catch (e: Exception) {
                 out.delete()
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -488,6 +492,17 @@ object Archives {
         }
     }
 
+    /** The bytes of all files in [archive], unpacked: about what a rewrite of it handles. */
+    fun contentSize(archive: String): Long = index(archive).items.values.sumOf { if (it.dir) 0L else it.size }
+
+    /** The bytes of the entry [path], a folder's with what is in it; null when it isn't one. */
+    fun sizeOf(path: String): Long? {
+        val (archive, inner) = split(path) ?: return null
+        val items = index(archive).items
+        val item = items[inner] ?: return null
+        return if (!item.dir) item.size else items.values.sumOf { if (!it.dir && it.name.startsWith("$inner/")) it.size else 0L }
+    }
+
     /** An entry's size and date, or null when [path] isn't one. */
     fun stat(path: String): Item? {
         val (archive, inner) = split(path) ?: return null
@@ -505,18 +520,18 @@ object Archives {
      * [files] (folders with what is in them) into the folder [dir] of an archive; an entry of the same name is replaced.
      * [check] runs before each entry is written and throws to stop; the archive then stays as it was.
      */
-    fun add(dir: String, files: List<File>, check: () -> Unit = {}): Backup {
+    fun add(dir: String, files: List<File>, check: () -> Unit = {}, written: (Long) -> Unit = {}): Backup {
         val (archive, inner) = split(dir) ?: throw IOException("Not in an archive")
         if (inner.isNotEmpty() && index(archive).items[inner]?.dir != true) throw IOException("Not a folder")
-        return rewrite(archive, files.map { Change.Put(join(inner, it.name), it) }, check)
+        return rewrite(archive, files.map { Change.Put(join(inner, it.name), it) }, check, written)
     }
 
     /** Removes [paths], folders with what is in them, all in one archive; [check] as in [add]. */
-    fun delete(paths: List<String>, check: () -> Unit = {}): Backup {
+    fun delete(paths: List<String>, check: () -> Unit = {}, written: (Long) -> Unit = {}): Backup {
         val parts = paths.map { split(it) ?: throw IOException("Not in an archive: $it") }
         val archive = parts.first().first
         if (parts.any { it.first != archive || it.second.isEmpty() }) throw IOException("Not all in one archive")
-        return rewrite(archive, parts.map { Change.Delete(it.second) }, check)
+        return rewrite(archive, parts.map { Change.Delete(it.second) }, check, written)
     }
 
     /** Renames the entry [path] (a folder with what is in it) to [name]; never over another entry. */
@@ -533,7 +548,7 @@ object Archives {
      * Moves the entries [paths] into the folder [dir] of the same archive in one rewrite, keeping their names;
      * an entry already there of the same name is never replaced. [check] as in [add].
      */
-    fun move(paths: List<String>, dir: String, check: () -> Unit = {}): Backup {
+    fun move(paths: List<String>, dir: String, check: () -> Unit = {}, written: (Long) -> Unit = {}): Backup {
         val (archive, to) = split(dir) ?: throw IOException("Not in an archive")
         val index = index(archive)
         if (to.isNotEmpty() && index.items[to]?.dir != true) throw IOException("Not a folder")
@@ -546,7 +561,7 @@ object Archives {
             if (target in index.items) throw IOException("${target.substringAfterLast('/')} already exists there")
             Change.Rename(inner, target)
         }
-        return rewrite(archive, renames, check)
+        return rewrite(archive, renames, check, written)
     }
 
     /** A new, empty folder [path] in its archive. */
@@ -601,7 +616,7 @@ object Archives {
      * Writes the archive again with [changes]: kept entries are copied (ZIP entries without unpacking them),
      * new ones go at the end. The new archive is written next to the old one, which stays as the [Backup].
      */
-    private fun rewrite(archive: String, changes: List<Change>, check: () -> Unit = {}): Backup {
+    private fun rewrite(archive: String, changes: List<Change>, check: () -> Unit = {}, written: (Long) -> Unit = {}): Backup {
         val f = File(archive)
         val format = index(archive).format
         if (format == Format.RAR) throw IOException("RAR archives can't be changed")
@@ -634,9 +649,9 @@ object Archives {
         val old = File(f.parentFile, ".${f.name.take(200)}.${System.nanoTime()}.undo")
         try {
             when (format) {
-                Format.ZIP -> rewriteZip(f, tmp, adds, ::target, check)
-                Format.SEVEN_Z -> rewrite7z(f, tmp, adds, ::target, check)
-                else -> rewriteTar(f, format, tmp, adds, ::target, check)
+                Format.ZIP -> rewriteZip(f, tmp, adds, ::target, check, written)
+                Format.SEVEN_Z -> rewrite7z(f, tmp, adds, ::target, check, written)
+                else -> rewriteTar(f, format, tmp, adds, ::target, check, written)
             }
             FileChannel.open(tmp.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
             if (!f.renameTo(old)) throw IOException("Can't replace ${f.name}")
@@ -655,7 +670,7 @@ object Archives {
         return backup
     }
 
-    private fun rewriteZip(f: File, tmp: File, adds: List<New>, target: (String) -> String?, check: () -> Unit) {
+    private fun rewriteZip(f: File, tmp: File, adds: List<New>, target: (String) -> String?, check: () -> Unit, wrote: (Long) -> Unit) {
         val written = HashSet<String>()
         ZipFile.builder().setFile(f).get().use { z ->
             ZipArchiveOutputStream(tmp).use { out ->
@@ -671,6 +686,7 @@ object Archives {
                         if (!e.isDirectory) z.getInputStream(e).use { it.copyTo(out) }
                         out.closeArchiveEntry()
                     }
+                    if (!e.isDirectory && e.size > 0) wrote(e.size)
                     written += to
                 }
                 for (n in adds) {
@@ -679,12 +695,13 @@ object Archives {
                     out.putArchiveEntry(ZipArchiveEntry(if (n.dir) "${n.name}/" else n.name).also { it.time = n.mtime })
                     if (!n.dir) n.open().use { it.copyTo(out) }
                     out.closeArchiveEntry()
+                    if (!n.dir) wrote(n.size)
                 }
             }
         }
     }
 
-    private fun rewrite7z(f: File, tmp: File, adds: List<New>, target: (String) -> String?, check: () -> Unit) {
+    private fun rewrite7z(f: File, tmp: File, adds: List<New>, target: (String) -> String?, check: () -> Unit, wrote: (Long) -> Unit) {
         val written = HashSet<String>()
         val buf = ByteArray(64 * 1024)
         SevenZFile.builder().setFile(f).get().use { z ->
@@ -709,6 +726,7 @@ object Archives {
                         }
                     }
                     out.closeArchiveEntry()
+                    if (e.hasStream()) wrote(e.size)
                     written += to
                 }
                 for (n in adds) {
@@ -723,12 +741,13 @@ object Archives {
                         }
                     }
                     out.closeArchiveEntry()
+                    if (!n.dir) wrote(n.size)
                 }
             }
         }
     }
 
-    private fun rewriteTar(f: File, format: Format, tmp: File, adds: List<New>, target: (String) -> String?, check: () -> Unit) {
+    private fun rewriteTar(f: File, format: Format, tmp: File, adds: List<New>, target: (String) -> String?, check: () -> Unit, wrote: (Long) -> Unit) {
         val written = HashSet<String>()
         val raw = BufferedOutputStream(tmp.outputStream(), 64 * 1024)
         val compressed: OutputStream = when (format) {
@@ -750,6 +769,7 @@ object Archives {
                     out.putArchiveEntry(e)
                     if (e.isFile) input.copyTo(out)
                     out.closeArchiveEntry()
+                    if (e.isFile) wrote(e.size)
                     written += to
                 }
                 for (n in adds) {
@@ -761,6 +781,7 @@ object Archives {
                     out.putArchiveEntry(e)
                     if (!n.dir) n.open().use { it.copyTo(out) }
                     out.closeArchiveEntry()
+                    if (!n.dir) wrote(n.size)
                 }
             }
         }

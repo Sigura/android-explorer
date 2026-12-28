@@ -1207,18 +1207,34 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** Entries of one archive: it is written again without them at once, and *Undo* puts the old archive back. */
     private fun deleteInArchive(entries: List<FileEntry>, onRestored: (List<FileEntry>) -> Unit) {
+        val archive = archiveOf(entries[0].path) ?: return
         var job: Job? = null
-        setBusy("Deleting…", onStop = { job?.cancel() }) {
-            job = coroutineContext[Job]
-            val backup = try {
-                withContext(Dispatchers.IO) { Archives.delete(entries.map { it.path }) { job?.ensureActive() } }
-            } catch (e: java.io.IOException) {
-                errors.notify("Couldn't delete: ${e.message}", entries[0].path, important = true)
-                return@setBusy
+        val op = FileOperations.start(
+            FileOperations.Kind.DELETE,
+            "Deleting ${if (entries.size == 1) entries[0].name else "${entries.size} items"} in ${archive.substringAfterLast('/')}",
+            count = 1,
+            onStop = { job?.cancel() },
+        )
+        job = FileOperations.scope.launch(FileOperations.Context(op)) {
+            try {
+                // What is left is written again.
+                op.total(Archives.contentSize(archive) - (bytesIn(entries) ?: 0L))
+                val backup = try {
+                    Archives.delete(entries.map { it.path }, archiveCheck(op)) { n -> op.addBytes(n) }
+                } catch (e: java.io.IOException) {
+                    errors.notify("Couldn't delete: ${e.message}", entries[0].path, important = true)
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    archiveUndo(if (entries.size == 1) "Deleted ${entries[0].name}" else "Deleted ${entries.size} items", backup) { onRestored(entries) }
+                }
+            } finally {
+                op.finish()
             }
-            archiveUndo(if (entries.size == 1) "Deleted ${entries[0].name}" else "Deleted ${entries.size} items", backup) { onRestored(entries) }
         }
     }
+
+    private fun archiveOf(path: String): String? = Archives.split(path)?.first
 
     /** The message after a change in an archive: *Undo* within 5 s restores it as it was. */
     private fun archiveUndo(text: String, backup: Archives.Backup, onRestored: () -> Unit = {}) {
@@ -1273,8 +1289,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 }
                 if (files.isEmpty()) return@launch
                 op.progress(0, 1, "writing $archiveName")
+                // The rewrite copies what the archive holds and adds the files; a drop's staging copy is already counted.
+                val staged = FileOperations.ops.value.firstOrNull { it.id == op.id }?.bytesDone ?: 0L
+                op.total(staged + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) + files.sumOf { f -> f.walkTopDown().filter { it.isFile }.sumOf { it.length() } })
                 val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
-                val backup = Archives.add(destDir, files, archiveCheck(op))
+                val backup = Archives.add(destDir, files, archiveCheck(op)) { n -> op.addBytes(n) }
                 if (move) {
                     Archives.discard(backup)
                     files.forEach { it.deleteRecursively() }
@@ -1301,6 +1320,15 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 staging.deleteRecursively()
                 withContext(NonCancellable + Dispatchers.Main) { after() }
             }
+        }
+    }
+
+    /** The bytes of [entries]: local files and folders, archive entries, files on a device; null when a device folder is among them. */
+    private fun bytesIn(entries: List<FileEntry>): Long? = entries.sumOf { e ->
+        when {
+            Archives.isInside(e.path) -> Archives.sizeOf(e.path) ?: 0L
+            MtpPaths.isMtp(e.path) -> if (e.isFolder) return null else e.size
+            else -> File(e.path).walkTopDown().filter { it.isFile }.sumOf { it.length() }
         }
     }
 
@@ -1334,14 +1362,14 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (MtpPaths.isMtp(destDir) || entries.any { MtpPaths.isMtp(it.path) }) {
             // A device on either side (todo §9.5, §9.8 item 2); moved files leave the listing.
             val moved = java.util.Collections.synchronizedList(ArrayList<String>())
-            copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }) { progress ->
+            copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }, bytes = { bytesIn(entries) }) { progress ->
                 mtp.transfer(entries, destDir, move, progress) { moved.add(it) }
             }
             return
         }
         copyWithSummary(destDir, entries.size, move, after = {
             if (move) entries.forEach { e -> if (!File(e.path).exists()) listing?.remove(e.path) }
-        }, bytesOf = entries.map { it.path }.takeIf { !move }) { progress -> FileOps.transfer(entries.map { it.path }, destDir, move, progress) }
+        }, bytes = { bytesIn(entries) }) { progress -> FileOps.transfer(entries.map { it.path }, destDir, move, progress) }
     }
 
     /**
@@ -1356,6 +1384,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         var backup: Archives.Backup? = null
         copyWithSummary(
             destDir, entries.size, move,
+            bytes = { bytesIn(entries)?.let { b -> b + if (move) archiveOf(entries[0].path)!!.let(Archives::contentSize) - b else 0L } },
             undo = if (!move) null else ({
                 val b = backup
                 if (b != null) viewModelScope.launch {
@@ -1370,11 +1399,12 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             }),
             undoDismissed = { backup?.let { b -> viewModelScope.launch(Dispatchers.IO) { Archives.discard(b) } } },
         ) { progress ->
-            val check = archiveCheck(coroutineContext[FileOperations.Context]!!.handle)
+            val op = FileOperations.current()
+            val check = archiveCheck(op!!)
             val r = Archives.unpack(entries.map { it.path }, File(destDir), progress) { s, t -> out += s to t }
             if (move && out.isNotEmpty()) {
                 try {
-                    val b = Archives.delete(out.map { it.first }, check)
+                    val b = Archives.delete(out.map { it.first }, check) { n -> op?.addBytes(n) }
                     // Undo is offered only when all of it moved.
                     if (r.failed.isEmpty()) backup = b else Archives.discard(b)
                 } catch (e: java.io.IOException) {
@@ -1430,10 +1460,12 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     ): FileOps.Result {
         val check = coroutineContext[FileOperations.Context]?.handle?.let { archiveCheck(it) } ?: coroutineContext[Job].let { j -> { j?.ensureActive(); Unit } }
         if (!Archives.isWritable(destDir)) return FileOps.Result(0, entries.map { it.path to "the archive can't be changed" })
+        val op = FileOperations.current()
         if (move && from == Archives.split(destDir)?.first) {
             progress(0, 1, destDir.substringAfterLast('/'))
+            op?.total(Archives.contentSize(from!!))
             return try {
-                backups += Archives.move(entries.map { it.path }, destDir, check)
+                backups += Archives.move(entries.map { it.path }, destDir, check) { n -> op?.addBytes(n) }
                 moved += entries.map { it.path }
                 FileOps.Result(entries.size, emptyList())
             } catch (e: java.io.IOException) {
@@ -1443,18 +1475,21 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "moving-${System.nanoTime()}")
         return try {
             staging.mkdirs()
+            // Unpacked, then the other archive written with them, then for a move this one without them.
+            val size = bytesIn(entries) ?: 0L
+            op?.total(size + Archives.contentSize(archiveOf(destDir)!!) + size + if (move && from != null) Archives.contentSize(from) - size else 0L)
             val out = ArrayList<Pair<String, File>>()
             val r = Archives.unpack(entries.map { it.path }, staging, progress) { s, t -> out += s to t }
             if (out.isEmpty()) return r
             progress(out.size - 1, out.size, "writing ${destDir.substringAfterLast('/')}")
             try {
-                backups += Archives.add(destDir, out.map { it.second }, check)
+                backups += Archives.add(destDir, out.map { it.second }, check) { n -> op?.addBytes(n) }
             } catch (e: java.io.IOException) {
                 return FileOps.Result(0, out.map { it.first to "the archive couldn't be written: ${e.message}" } + r.failed)
             }
             if (!move) return r
             try {
-                backups += Archives.delete(out.map { it.first }, check)
+                backups += Archives.delete(out.map { it.first }, check) { n -> op?.addBytes(n) }
                 moved += out.map { it.first }
             } catch (e: java.io.IOException) {
                 return FileOps.Result(0, out.map { it.first to "copied, but it couldn't be taken out of its archive: ${e.message}" } + r.failed)
@@ -1472,7 +1507,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     private fun transferArchivedToDevice(entries: List<FileEntry>, destDir: String, move: Boolean) {
         val listing = _listing.value
         val moved = java.util.Collections.synchronizedList(ArrayList<String>())
-        copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }) { progress ->
+        copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }, bytes = { bytesIn(entries)?.let { b -> 2 * b + if (move) Archives.contentSize(archiveOf(entries[0].path)!!) - b else 0L } }) { progress ->
             val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "sending-${System.nanoTime()}")
             try {
                 staging.mkdirs()
@@ -1486,7 +1521,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 val failed = sent.failed.map { (p, why) -> (sourceOf[p] ?: p) to why } + r.failed
                 if (!move || sent.failed.isNotEmpty()) return@copyWithSummary FileOps.Result(sent.done, failed)
                 try {
-                    Archives.discard(Archives.delete(out.map { it.first }, archiveCheck(coroutineContext[FileOperations.Context]!!.handle)))
+                    val op = coroutineContext[FileOperations.Context]!!.handle
+                    Archives.discard(Archives.delete(out.map { it.first }, archiveCheck(op)) { n -> op.addBytes(n) })
                     moved += out.map { it.first }
                 } catch (e: java.io.IOException) {
                     return@copyWithSummary FileOps.Result(0, out.map { it.first to "copied, but it couldn't be taken out of its archive: ${e.message}" } + failed)
@@ -1532,6 +1568,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val moved = java.util.Collections.synchronizedList(ArrayList<Pair<String, String>>())
         copyWithSummary(
             destDir, plan.paths.size + plan.refused.size, move = true,
+            bytes = { plan.paths.sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } } },
             after = {
                 release()
                 moved.forEach { (src, _) -> listing?.remove(src) }
@@ -1783,8 +1820,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         /** Offered as *Undo* on the summary when everything went (a drop moved with Shift). */
         undo: (() -> Unit)? = null,
         undoDismissed: () -> Unit = {},
-        /** Local files whose sizes add up to all the bytes the work writes. */
-        bytesOf: List<String>? = null,
+        /** What the work will write, for the speed chart; null when it isn't known. */
+        bytes: (() -> Long?)? = null,
         work: suspend (onProgress: (index: Int, total: Int, name: String) -> Unit) -> FileOps.Result,
     ) {
         val verb = if (move) "Moving" else "Copying"
@@ -1800,7 +1837,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             try {
                 // Bytes make the bar move inside large files; counted for plain copies, which write them all.
-                if (bytesOf != null) op.total(bytesOf.sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } })
+                if (bytes != null) op.total(bytes())
                 val r = work { i, n, item -> op.progress(i, n, item) }
                 withContext(Dispatchers.Main) {
                     when {

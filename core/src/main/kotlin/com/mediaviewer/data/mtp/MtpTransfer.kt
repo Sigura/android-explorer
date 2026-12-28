@@ -1,6 +1,7 @@
 package com.mediaviewer.data.mtp
 
 import com.mediaviewer.platform.Log
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.domain.model.FileEntry
@@ -88,8 +89,13 @@ class MtpTransfer(
             for (child in children) copy(child, target, step)
             return
         }
+        // Bytes for the operation's speed chart: as they come off a device, or once a file is on one.
+        val op = FileOperations.current()
+        var counted = 0L
         var shown = -1L
         val reading = { done: Long, total: Long ->
+            op?.addBytes(done - counted)
+            counted = done
             val pct = if (total > 0) done * 100 / total else 0
             if (pct != shown) {
                 shown = pct
@@ -101,6 +107,7 @@ class MtpTransfer(
             !fromDevice -> {
                 step("writing")
                 conn(destDir).upload(File(src.path), destDir)
+                op?.addBytes(src.size)
             }
             else -> {
                 // Same device or another one: the platform has no CopyObject / MoveObject, so the
