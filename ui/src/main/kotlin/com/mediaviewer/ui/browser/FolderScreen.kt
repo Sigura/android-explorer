@@ -240,7 +240,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
     val realFolder = remember(listing.path, entries) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
-    // Books play from their own folder: a recent source folder listens when all its files are right in its real folder.
+    // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
     val makeIn = when {
         inArchive -> null
@@ -250,7 +250,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val bookFolder = if (!inRecent) listing.path else remember(realFolder, entries) { realFolder?.takeIf { r -> entries.all { File(it.path).parent == r } } }
     val sort by vm.folderSort.collectAsState()
     val nowPlaying by vm.bookPlayer.state.collectAsState()
-    val playingPath = nowPlaying?.path?.takeIf { nowPlaying?.folder == bookFolder }
+    val playingPath = nowPlaying?.path?.takeIf { p -> if (inRecent) entries.any { it.path == p } else nowPlaying?.folder == bookFolder }
     // Books among the subfolders (todo §10.1): read again when playback pauses, changes file or book.
     val books by produceState(emptyMap<String, FolderHistory>(), listing.path, nowPlaying?.folder, nowPlaying?.index, nowPlaying?.playing) {
         if (value.isNotEmpty()) delay(500) // let the player's save on pause / file change land first
@@ -271,7 +271,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     var lecture by remember(listing.path) { mutableStateOf<Int?>(null) }
     LaunchedEffect(listing.path, bookFolder) { if (!remote && bookFolder != null) lecture = vm.lectureMode(bookFolder) }
     LaunchedEffect(entries, status, settings.longVideoMin, lecture, bookFolder) {
-        if (status != FolderListing.Status.DONE || bookFolder == null) return@LaunchedEffect
+        if (status != FolderListing.Status.DONE || (bookFolder == null && !inRecent)) return@LaunchedEffect
         delay(300) // live updates come in bursts
         bookKind = vm.bookKind(entries, lecture ?: LECTURE_AUTO)
     }
@@ -283,6 +283,9 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
     }
     val canPlay = bookKind != null || entries.any { it.isMedia }
+    val listen = { show: Boolean ->
+        if (inRecent && bookKind != null) vm.playListed(entries, show) else vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = show)
+    }
     browser.entries = entries
     browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
     val gate = remember { ScrollGate(grid) }
@@ -555,7 +558,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     ctrl && shift && ev.key == Key.P && canPlay && !browser.selectionMode ->
-                        vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = alt).let { true }
+                        listen(alt).let { true }
                     ev.key == Key.Escape && browser.placing -> { browser.placing = false; true }
                     ev.key == Key.Escape && browser.selectionMode -> browser.clearSelection().let { true }
                     ctrl && ev.key == Key.O && browser.openWithTargets().isNotEmpty() -> browser.openWithTargetFiles().let { true }
@@ -779,8 +782,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     if (remote) devices.firstNotNullOfOrNull { d -> d.storages.firstOrNull { it.path == MtpPaths.rootOf(listing.path) } }
                     else Volumes.rootOf(listing.path, volumes),
                     settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent, realFolder = realFolder,
-                    play = if (canPlay) ({ vm.playFolder(bookFolder ?: listing.path, entries, bookKind) }) else null,
-                    playAndShow = if (canPlay && bookKind != null) ({ vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = true) }) else null,
+                    play = if (canPlay) ({ listen(false) }) else null,
+                    playAndShow = if (canPlay && bookKind != null) ({ listen(true) }) else null,
                     playLabel = if (bookKind != null) "Listen" else "Slideshow",
                     lecture = lectureChoice,
                     onNew = { newItem = it },
@@ -904,7 +907,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
                 listing.path, entries, gate, panelW,
                 onPlay = { e ->
-                    if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) })
+                    if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) }, listed = entries.takeIf { inRecent })
                 },
                 modifier = Modifier.fillMaxSize(),
             )

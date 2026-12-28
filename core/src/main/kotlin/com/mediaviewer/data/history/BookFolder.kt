@@ -24,6 +24,8 @@ data class ResumePoint(
     val music: Boolean = false,
     /** `Player.REPEAT_MODE_*`, music mode only. */
     val repeat: Int = 0,
+    /** Files a recent folder listed (todo §12), not [folder]'s book: reaching the end marks no book finished. */
+    val listed: Boolean = false,
 )
 
 /**
@@ -178,5 +180,18 @@ object BookFolder {
         val saved = if (music) null else history.files(folder)[path]?.takeIf { !it.finished }
         if (h?.finished == true) history.markBookFinished(folder, false)
         return ResumePoint(folder, queue, index, saved?.positionMs ?: 0, h?.speed ?: 1f, music, repeatOf(h))
+    }
+
+    /**
+     * A tap on a file in a recent folder (todo §12): the files listed there ([Book.listedQueue]) from
+     * [path], at its saved position. Each file's position still goes to its own folder's history.
+     */
+    fun startIn(path: String, listed: List<FileEntry>, history: HistoryStorage): ResumePoint? {
+        val queue = Book.listedQueue(listed)
+        val index = queue.indexOfFirst { it.path == path }
+        if (index < 0) return null
+        val folder = parentOf(path) ?: return null
+        val saved = history.file(path)?.takeIf { !it.finished }
+        return ResumePoint(folder, queue, index, saved?.positionMs ?: 0, history.folder(folder)?.speed ?: 1f, listed = true)
     }
 }

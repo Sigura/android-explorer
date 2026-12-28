@@ -3,6 +3,7 @@ package com.mediaviewer.playback
 import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.tags.TrackExtras
 import com.mediaviewer.domain.BookTimes
+import com.mediaviewer.domain.model.FileEntry
 import kotlinx.coroutines.flow.StateFlow
 
 /** Music mode's repeat values, the same numbers as Media3's `Player.REPEAT_MODE_*`. */
@@ -65,8 +66,11 @@ interface BookPlayback<out C> {
     /** Starts or continues the book in [folder]. Returns the file it starts with, or null when it has nothing to play. */
     suspend fun play(folder: String): String?
 
-    /** Plays [path]'s folder from that file (a tap on an audio file, todo §4.1). False when it can't be played. */
-    suspend fun playFrom(path: String): Boolean
+    /**
+     * Plays [path]'s folder from that file (a tap on an audio file, todo §4.1), or the [listed] files of
+     * a recent folder ([com.mediaviewer.data.history.BookFolder.startIn]). False when it can't be played.
+     */
+    suspend fun playFrom(path: String, listed: List<FileEntry>? = null): Boolean
 
     /** True when [folder]'s book was heard to the end: Play asks *Start over?* first (todo §3.4). */
     suspend fun isFinished(folder: String): Boolean

@@ -25,6 +25,13 @@ object Book {
     fun isPlayable(e: FileEntry) = isAudio(e) || e.type == MediaType.VIDEO
 
     /**
+     * The queue of files a recent folder lists (todo §12), in their order: its audio files, or its
+     * videos when it has no audio, so a voice note among camera videos doesn't queue the videos.
+     */
+    fun listedQueue(listed: List<FileEntry>): List<FileEntry> =
+        listed.filter(::isAudio).ifEmpty { listed.filter { it.type == MediaType.VIDEO } }
+
+    /**
      * Null when the folder's Play button starts the slideshow instead. Images count as covers
      * while there are no more of them than playable files (`yt-dlp` writes one thumbnail per video).
      * @param durationMs a video's duration, or null while it isn't known yet.
