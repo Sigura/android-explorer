@@ -231,8 +231,12 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
         DisposableEffect(player) {
             val opened = scope.launch(Dispatchers.IO) {
                 player.open(File(entry.path))
-                if (controls != null) player.volume = if (controls.muted) 0.0 else 1.0
-                player.play()
+                // A new player for the same video (the panel was resized) carries on where the last one was.
+                if (controls != null) {
+                    player.volume = if (controls.muted) 0.0 else 1.0
+                    if (controls.positionMs > 0) player.seekTo(controls.positionMs)
+                }
+                if (controls?.playing != false) player.play()
                 player.ended.collect { if (it) { player.seekTo(0); player.play() } }
             }
             onDispose {
