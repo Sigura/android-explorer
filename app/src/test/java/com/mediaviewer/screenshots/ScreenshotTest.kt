@@ -7,7 +7,13 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -22,6 +28,7 @@ import com.mediaviewer.MainActivity
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.ui.AppViewModel
 import java.io.File
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,6 +79,40 @@ class ScreenshotTest {
         }
         compose.onNodeWithText("Choose a folder").assertDoesNotExist()
         capture("home-panel.png")
+    }
+
+    /** Not a screenshot: arrow keys move the focus through the grid, a row at a time for ↑ / ↓. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun arrowsMoveTheFocus() {
+        val root = File(storage, "Pictures").apply { mkdirs() }
+        (1..20).forEach { File(root, "Dir%02d".format(it)).mkdirs() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(detailsView = false, homePanel = false, infoPanel = false, tileAuto = true) }
+            vm.openFolder(root.path)
+        }
+        fun press(key: Key) {
+            compose.onAllNodes(isFocused())[0].performKeyInput { pressKey(key) }
+            settle()
+        }
+        fun focused(): String {
+            val n = compose.onAllNodes(isFocused())[0].fetchSemanticsNode()
+            fun texts(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+                node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } + node.children.flatMap(::texts)
+            return texts(n).joinToString()
+        }
+        press(Key.DirectionRight) // into the grid: the Back tile
+        press(Key.DirectionRight)
+        assertTrue(focused(), "Dir01" in focused())
+        press(Key.DirectionRight)
+        assertTrue(focused(), "Dir02" in focused())
+        press(Key.DirectionDown)
+        press(Key.DirectionLeft)
+        // The first row holds the Back tile and then the folders.
+        val cols = 1 + compose.onAllNodes(hasText("Dir", substring = true)).fetchSemanticsNodes()
+            .map { it.boundsInRoot.top }.let { tops -> tops.count { it == tops.first() } }
+        assertTrue("${focused()} cols=$cols", "Dir%02d".format(cols + 1) in focused())
     }
 
     /** The details view (Ctrl + 2) with the pictures' dimensions. */

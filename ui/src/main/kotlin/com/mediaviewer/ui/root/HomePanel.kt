@@ -115,7 +115,7 @@ fun folderKeyFromOutside(vm: AppViewModel, ev: KeyEvent, arrows: Boolean): Boole
     when {
         typed != null && typed != " " -> vm.typeInFolder(typed)
         ev.key == Key.F11 && plain -> vm.settingsStore.update { it.copy(infoPanel = !it.infoPanel) }
-        arrows && plain && ev.key in ARROWS -> vm.focusFolder()
+        arrows && plain && ev.key in ARROWS && !vm.folderListFocused -> vm.focusFolder()
         else -> return false
     }
     return true
