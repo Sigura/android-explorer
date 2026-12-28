@@ -743,7 +743,7 @@ object DesktopTrackPictures : TrackPictures<ImageBitmap> {
         null
     }
 
-    private fun decode(bytes: ByteArray, px: Int): ImageBitmap? = try {
+    override fun decode(bytes: ByteArray, px: Int): ImageBitmap? = try {
         SkImage.makeFromEncoded(bytes).use { image ->
             val s = minOf(1f, px.toFloat() / maxOf(image.width, image.height))
             if (s >= 1f) return@use image.toComposeImageBitmap()

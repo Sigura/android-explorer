@@ -298,7 +298,7 @@ Requested 2026-10-25. **First step done (2026-10-25, not yet tried on a device):
 
 1. ~~Streaming playback~~, ~~remembered devices~~, ~~copy on the same device as one job with progress~~ — done (§11.4, README §3.14).
 2. **Copy on the device without the round trip:** `CopyObject` / `MoveObject` exist in MTP but not in `android.mtp.MtpDevice`; it would need our own USB bulk transfers (`UsbDeviceConnection`) beside the platform's session. Not planned.
-3. **Books on a device:** lecture folders, chapters, lyrics and covers (each needs a read of the file or its neighbours through the device).
+3. ~~**Books on a device:** lecture folders, chapters, lyrics and covers~~ — done (§13.3), except a video frame as a device lecture's cover.
 4. **verify** on devices: a Canon / Nikon / Sony camera in PTP mode, an Android phone in MTP mode (locked, then unlocked), a Kindle or MP3 player; 10,000-file listing speed; `getThumbnail` for videos on phones; `sendObject` and new folders on cameras (some refuse unknown formats); events from cameras; deleting full folders; behaviour when Android's Files app holds the device; unplugging during a download or upload; auto-open while the app is already open (`singleTop`); Android TV boxes with USB host. Added 2026-10-29 (§11.4): streaming read speed and seeking (a long video from a phone, a 4K clip from a camera), a video past 4 GB on a phone (`getPartialObject64`), unplugging during playback, the serial number of cameras (USB and MTP device info), two identical cameras, storage ids after replugging (cameras with two card slots), the automatic permission prompt for a remembered device, a book played from a phone and continued after replugging.
 
 ---
@@ -455,10 +455,11 @@ Built with `artworkUri` to a ≤ 512 px JPEG in the cache rather than `artworkDa
 
 **Verify on a device:** the cover in the notification and on the lock screen on Android 13+ and on Samsung, on a car display and a watch; no gap in the sound when the item is replaced; a book on a device once §13.3 reads its covers.
 
-### 13.3 Books on a device (§9.8 item 3)
+### 13.3 Books on a device (§9.8 item 3) — done (README §1 *Listening*, §3.14)
 
-- A `ByteSource` over MTP partial reads (`MtpStream`), so `MediaTags` reads chapters, lyrics and embedded covers from the device; `.cue` / `.lrc` / cover images from the listing, through the mirror.
-- A header duration reader (MP4 `mvhd`, MP3 Xing / VBRI or bitrate × size, FLAC `STREAMINFO`, Ogg last granule, MKV `Duration`), pure and tested, cached in `MetaStore`, for the book bar and `Book.classify`.
+Built as planned, with a block cache (`BlockSource`, 64 KB blocks) instead of `MtpStream`: the readers jump between the head and the tail, a read-ahead stream would fetch megabytes they never use. Tests: `MediaDurationTest`, `BlockSourceTest`, `TrackExtrasReaderTest` (device tracks). A device lecture has no frame cover (it would need the whole file).
+
+**Verify on a device:** a phone with an M4B and a folder of MP3s, an MP3 player, a lecture folder of MP4s on a phone; how long the book bar takes for 100 files.
 
 ### 13.4 The external player's position read back (§3.6)
 

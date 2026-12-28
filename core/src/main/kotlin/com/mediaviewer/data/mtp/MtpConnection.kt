@@ -6,6 +6,8 @@ import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
+import com.mediaviewer.data.tags.BlockSource
+import com.mediaviewer.data.tags.ByteSource
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.IOException
@@ -306,6 +309,19 @@ class MtpConnection(
         if (!canStream(o.size)) return null
         val handle = o.handle
         return MtpStream(o.size, scope) { offset, size -> readAt(handle, offset, size) }
+    }
+
+    /**
+     * [path] for the tag, chapter and duration readers (todo §13.3): blocks of partial reads, each
+     * under the chunk watchdog. Its reads block the calling thread. Null when the device can't
+     * read it partially.
+     */
+    suspend fun source(path: String): ByteSource? {
+        val o = resolve(path) ?: throw IOException("not found")
+        if (o.folder) throw IOException("is a folder")
+        if (!canStream(o.size)) return null
+        val handle = o.handle
+        return BlockSource(o.size) { offset, size -> runBlocking { readAt(handle, offset, size) } }
     }
 
     /** Whether [path] (as listed) can be streamed; unknown files: whether the device reads partially at all. */

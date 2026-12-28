@@ -498,14 +498,19 @@ class BookPlayer(private val app: MediaViewerApp) : BookPlayback<ImageBitmap> {
         if (durations.all { it != null }) return
         timesJob = app.appScope.launch(Dispatchers.IO) {
             var published = System.currentTimeMillis()
+            // Device files (todo §13.3): their size and date, the cache key, come from the listing.
+            val listings = HashMap<String, Map<String, FileEntry>>()
             paths.forEachIndexed { i, path ->
                 if (durations[i] != null) return@forEachIndexed
-                // Device files (todo §11.4) would need a download: no duration until played.
-                if (MtpPaths.isMtp(path)) return@forEachIndexed
                 durations[i] = try {
-                    val f = File(path)
-                    val entry = FileEntry(path, f.name, MediaType.OTHER, f.length(), f.lastModified(), OtherKind.AUDIO)
-                    app.thumbnails.videoMeta(entry).durationMs.takeIf { it > 0 }
+                    val entry = if (MtpPaths.isMtp(path)) {
+                        val folder = BookFolder.parentOf(path)
+                        folder?.let { listings.getOrPut(it) { BookFolder.device?.list(it).orEmpty().associateBy(FileEntry::path) } }?.get(path)
+                    } else {
+                        val f = File(path)
+                        FileEntry(path, f.name, MediaType.OTHER, f.length(), f.lastModified(), OtherKind.AUDIO)
+                    }
+                    entry?.let { app.thumbnails.videoMeta(it).durationMs.takeIf { d -> d > 0 } }
                 } catch (e: Exception) {
                     ensureActive()
                     null

@@ -192,6 +192,12 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
             } catch (e: java.io.IOException) {
                 null
             }
+
+            override fun source(path: String): com.mediaviewer.data.tags.ByteSource? = try {
+                runBlocking { mtp.connection(path)?.source(path) }
+            } catch (e: java.io.IOException) {
+                null
+            }
         }
         if (BuildConfig.DEBUG) {
             // README §8: no main-thread disk I/O.

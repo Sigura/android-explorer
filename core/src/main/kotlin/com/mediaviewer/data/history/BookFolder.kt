@@ -2,6 +2,7 @@ package com.mediaviewer.data.history
 
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.data.tags.ByteSource
 import com.mediaviewer.data.tags.MediaTags
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.Book
@@ -34,12 +35,15 @@ object BookFolder {
     private const val MAX_PLAYLIST_BYTES = 512 * 1024
 
     /**
-     * Folders on a camera or phone over USB (todo §11.4), set by the app: a folder's files, and a
-     * local copy of one of them (a playlist). Blocking, like everything here.
+     * Folders on a camera or phone over USB (todo §11.4), set by the app: a folder's files, a
+     * local copy of one of them (a playlist, a cue sheet), and a file read in place through
+     * partial reads (tags, chapters, durations: todo §13.3; null when the device can't). Blocking,
+     * like everything here.
      */
     interface Device {
         fun list(folder: String): List<FileEntry>?
         fun copyOf(entry: FileEntry): File?
+        fun source(path: String): ByteSource?
     }
 
     @Volatile var device: Device? = null
