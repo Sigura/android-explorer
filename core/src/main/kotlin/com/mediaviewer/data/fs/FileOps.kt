@@ -56,6 +56,8 @@ object FileOps {
                 }
                 val target = freeName(dest, src.name)
                 if (move && src.renameTo(target)) {
+                    // Nothing was written, but the bytes are where they go: the operation's bar moves on.
+                    FileOperations.wrote(target.walkTopDown().filter { it.isFile }.sumOf { it.length() })
                     FileChanges.changed(path, target.path)
                     onMoved(path, target)
                     done++
@@ -123,7 +125,7 @@ object FileOps {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    FileOperations.wrote(n)
+                    FileOperations.wrote(n.toLong())
                     FileOperations.pausePoint()
                 }
             }

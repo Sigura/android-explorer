@@ -269,6 +269,16 @@ class ArchiveTest {
             val got = contents(out).filterKeys { it != "big.bin" }.mapKeys { (k, _) -> k.replace("big (1).bin", "big.bin") }
             assertEquals(archive.name, src, got)
         }
+        // Under an operation, unpacking counts the bytes it writes: all of the entries' sizes.
+        val op = com.mediaviewer.data.fs.FileOperations.start(com.mediaviewer.data.fs.FileOperations.Kind.UNPACK, "Unpacking", bytesTotal = Archives.sizeOf("${zip.path}/Album")) {}
+        try {
+            kotlinx.coroutines.withContext(com.mediaviewer.data.fs.FileOperations.Context(op)) { Archives.unpack(listOf("${zip.path}/Album"), tmp.newFolder("counted"), { _, _, _ -> }) }
+            val o = com.mediaviewer.data.fs.FileOperations.ops.value.single { it.id == op.id }
+            assertEquals("first".length + "long".length.toLong(), o.bytesDone)
+            assertEquals(o.bytesTotal, o.bytesDone)
+        } finally {
+            op.finish()
+        }
         val gone = Archives.unpack(listOf("${zip.path}/nothing.txt"), tmp.newFolder("none"), { _, _, _ -> })
         assertEquals(0, gone.done)
         assertEquals("gone from the archive", gone.failed.single().second)
@@ -283,6 +293,15 @@ class ArchiveTest {
             val root = archive.path
             names(root)
             Archives.discard(Archives.mkdir("$root/Box"))
+            // A rewrite reports every file's bytes it writes, kept or new: what the archive holds plus what comes in.
+            val extra = File(tmp.newFolder("extra-${archive.name}"), "extra.bin").apply { writeBytes(ByteArray(1234)) }
+            val held = Archives.contentSize(root)
+            var counted = 0L
+            Archives.discard(Archives.add(root, listOf(extra), written = { counted += it }))
+            assertEquals(archive.name, held + 1234, counted)
+            counted = 0L
+            Archives.discard(Archives.delete(listOf("$root/extra.bin"), written = { counted += it }))
+            assertEquals(archive.name, held, counted)
             val before = archive.readBytes()
             var entries = 0
             try {

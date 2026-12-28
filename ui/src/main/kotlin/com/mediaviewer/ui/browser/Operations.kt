@@ -1,6 +1,18 @@
 package com.mediaviewer.ui.browser
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,7 +74,11 @@ private fun OperationRow(op: Op) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(op.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             val f = op.fraction
-            if (f != null) LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth())
+            when {
+                op.bytesTotal != null && op.samples.isNotEmpty() && f != null -> SpeedChart(op, f, Modifier.fillMaxWidth().height(36.dp))
+                f != null -> LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             Text(
                 detailOf(op),
                 style = MaterialTheme.typography.bodySmall,
@@ -86,6 +102,44 @@ private fun OperationRow(op: Op) {
 }
 
 /**
+ * Progress as the speed it went at (owner, 2026-12-28, after the Windows copy dialog): the part done is
+ * filled, with the measured speed over it; the rest is only a line at the current speed, since the
+ * speed to come isn't known.
+ */
+@Composable
+private fun SpeedChart(op: Op, fraction: Float, modifier: Modifier) {
+    val done = MaterialTheme.colorScheme.primaryContainer
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val line = MaterialTheme.colorScheme.primary
+    Canvas(modifier.clip(RoundedCornerShape(4.dp)).semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }) {
+        val w = size.width
+        val h = size.height
+        val x = fraction * w
+        drawRect(track)
+        drawRect(done, size = Size(x, h))
+        val top = (op.samples.maxOf { it.speed } * 1.15f).coerceAtLeast(1f)
+        fun y(speed: Long) = h - speed / top * h
+        val area = Path().apply {
+            moveTo(0f, h)
+            lineTo(0f, y(op.samples.first().speed))
+            for (s in op.samples) lineTo(s.fraction * w, y(s.speed))
+            lineTo(x, y(op.samples.last().speed))
+            lineTo(x, h)
+            close()
+        }
+        drawPath(area, line.copy(alpha = 0.35f))
+        val edge = Path().apply {
+            moveTo(0f, y(op.samples.first().speed))
+            for (s in op.samples) lineTo(s.fraction * w, y(s.speed))
+            lineTo(x, y(op.samples.last().speed))
+        }
+        drawPath(edge, line, style = Stroke(width = 1.5.dp.toPx()))
+        val now = y(op.samples.last().speed)
+        drawLine(line, Offset(x, now), Offset(w, now), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+    }
+}
+
+/**
  * All operations as one bar, for the status line while the information panel is hidden (todo §14.18);
  * a click shows the panel.
  */
@@ -97,7 +151,13 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val f = combinedFraction(ops)
-        if (f != null) LinearProgressIndicator(progress = { f }, modifier = Modifier.width(120.dp)) else LinearProgressIndicator(Modifier.width(120.dp))
+        val one = ops.singleOrNull()
+        when {
+            // One operation with its speeds: the chart, small.
+            one != null && one.bytesTotal != null && one.samples.isNotEmpty() && f != null -> SpeedChart(one, f, Modifier.width(120.dp).height(16.dp))
+            f != null -> LinearProgressIndicator(progress = { f }, modifier = Modifier.width(120.dp))
+            else -> LinearProgressIndicator(Modifier.width(120.dp))
+        }
         Text(summaryOf(ops), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
