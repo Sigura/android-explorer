@@ -152,7 +152,7 @@ private fun SpeedChart(op: Op, fraction: Float, modifier: Modifier) {
 @Composable
 fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
+        modifier.clickable(onClickLabel = "Show operations", onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
