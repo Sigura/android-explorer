@@ -3,10 +3,14 @@
 #   control               Depends added to jpackage's list (it can't see GStreamer), other fields set
 #   media-viewer.desktop  the menu entry; APPLICATION_* are taken from jpackage's entry
 #   copyright             the notices, as share/doc/copyright
+# and the launcher's settings get the build variant and commit, which the crash report shows.
 # jpackage's own templates can't be used: the Compose plugin passes its own --resource-dir last and empties it.
-# Usage: finish-deb.sh DIR
+# Usage: finish-deb.sh DIR VARIANT COMMIT
 set -euo pipefail
-dir=${1:?usage: finish-deb.sh DIR}
+usage="usage: finish-deb.sh DIR VARIANT COMMIT"
+dir=${1:?$usage}
+variant=${2:?$usage}
+commit=${3:?$usage}
 here=$(cd "$(dirname "$0")" && pwd)
 for tool in dpkg-deb sed find; do command -v "$tool" >/dev/null || { echo "finish-deb: $tool is missing" >&2; exit 1; }; done
 shopt -s nullglob
@@ -52,6 +56,12 @@ echo "finish-deb: notices"
 docs=("$root"/opt/*/share/doc)
 [[ ${#docs[@]} -eq 1 ]] || { echo "finish-deb: no share/doc folder" >&2; exit 1; }
 cp "$here/copyright" "${docs[0]}/copyright"
+
+echo "finish-deb: launcher settings"
+cfgs=("$root"/opt/*/lib/app/*.cfg)
+[[ ${#cfgs[@]} -eq 1 ]] || { echo "finish-deb: expected one launcher .cfg, found ${#cfgs[@]}" >&2; exit 1; }
+grep -q '^\[JavaOptions\]$' "${cfgs[0]}" || { echo "finish-deb: no [JavaOptions] in ${cfgs[0]}" >&2; exit 1; }
+sed -i "/^\[JavaOptions\]$/a java-options=-Dmediaviewer.variant=$variant\njava-options=-Dmediaviewer.commit=$commit" "${cfgs[0]}"
 
 echo "finish-deb: packing"
 dpkg-deb --root-owner-group -b "$root" "$deb" >/dev/null
