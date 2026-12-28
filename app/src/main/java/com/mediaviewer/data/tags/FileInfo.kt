@@ -5,6 +5,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import com.mediaviewer.data.abandonable
+import com.mediaviewer.domain.TextFormat
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -23,7 +24,7 @@ object FileInfo {
         out += "Name" to f.name
         out += "Folder" to (f.parent ?: "")
         abandonable(READ_MS) { f.length() to f.lastModified() }?.let { (size, time) ->
-            out += "Size" to sizeText(size)
+            out += "Size" to TextFormat.size(size)
             if (time > 0) out += "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
         }
         abandonable(READ_MS) { retriever(path) }?.let { out += it }
@@ -37,7 +38,7 @@ object FileInfo {
             r.setDataSource(path)
             fun key(k: Int) = r.extractMetadata(k)?.trim()?.takeIf { it.isNotEmpty() }
             val out = ArrayList<Pair<String, String>>()
-            key(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { out += "Duration" to duration(it) }
+            key(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { out += "Duration" to TextFormat.duration(it) }
             key(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.let { out += "Format" to it }
             key(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { out += "Bitrate" to "${it / 1000} kbit/s" }
             if (Build.VERSION.SDK_INT >= 31) {
@@ -91,14 +92,4 @@ object FileInfo {
         }
     }
 
-    private fun duration(ms: Long): String {
-        val s = ms / 1000
-        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
-    }
-
-    private fun sizeText(bytes: Long): String = when {
-        bytes >= 1L shl 30 -> "%.2f GB".format(bytes / (1L shl 30).toDouble())
-        bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
-        else -> "${bytes / 1024} KB"
-    }
 }

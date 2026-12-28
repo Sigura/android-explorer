@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.mediaviewer.domain.HomeOrder
 import com.mediaviewer.data.UiMessage
+import com.mediaviewer.domain.TextFormat
 import kotlin.math.max
 import kotlin.math.roundToInt
 import androidx.compose.foundation.border
@@ -106,7 +107,6 @@ import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.common.TipIconButton
-import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.middleEllipsis
 import com.mediaviewer.ui.common.volumeIcon
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
@@ -310,7 +310,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                         ArrangeRow(volumeIcon(v), v.label, i, storage.size) { to -> move(STORAGE, storage.map { it.path }, i, to) }
                     } else {
                         if (!v.mounted) {
-                            RootRow(volumeIcon(v), v.label, "Not mounted · ${formatSize(v.totalBytes)}", onClick = { vm.mountAndOpen(v) })
+                            RootRow(volumeIcon(v), v.label, "Not mounted · ${TextFormat.size(v.totalBytes)}", onClick = { vm.mountAndOpen(v) })
                         } else {
                             RootRow(
                                 volumeIcon(v), v.label, v.path, onClick = { vm.openFolder(v.path) }, onDrop = dropInto(vm, v.path),
@@ -386,7 +386,7 @@ private fun SpaceBar(v: Volume) {
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
     )
     Text(
-        "${formatSize(v.freeBytes)} free of ${formatSize(v.totalBytes)}",
+        "${TextFormat.size(v.freeBytes)} free of ${TextFormat.size(v.totalBytes)}",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

@@ -72,7 +72,6 @@ import com.mediaviewer.ui.editor.EditorScreen
 import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.common.LocalOtherApps
-import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
 import com.mediaviewer.ui.root.RootScreen

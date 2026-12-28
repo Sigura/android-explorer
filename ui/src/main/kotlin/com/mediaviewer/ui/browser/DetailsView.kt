@@ -30,9 +30,9 @@ import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.domain.SortSpec
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
-import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.middleEllipsis
 import java.text.DateFormat
 import java.util.Date
@@ -96,7 +96,7 @@ fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, reques
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
-            Cell(if (entry.isFolder) "" else formatSize(entry.size), SIZE_W)
+            Cell(if (entry.isFolder) "" else TextFormat.size(entry.size), SIZE_W)
             Cell(if (entry.mtime > 0) DATE.format(Date(entry.mtime)) else "", DATE_W)
             Cell(typeLabel(entry), TYPE_W)
         }

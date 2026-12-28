@@ -8,6 +8,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.layout.ContentScale
 import com.mediaviewer.domain.SmartCrop
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.ui.browser.LocalTileConfig
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +57,6 @@ import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Typeface
 import java.awt.Cursor
-import com.mediaviewer.ui.common.formatSize
 import java.util.Date
 import java.text.DateFormat
 import java.awt.Toolkit
@@ -186,7 +186,7 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
         val f = File(path)
         val out = mutableListOf("Name" to f.name, "Folder" to (f.parent ?: ""))
         abandonable(READ_MS) { if (f.exists()) f.length() to f.lastModified() else null }?.let { (size, time) ->
-            out += "Size" to formatSize(size)
+            out += "Size" to TextFormat.size(size)
             out += "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
         }
         abandonable(READ_MS) { GstAudio.streamInfo(f) }?.let { out += it }

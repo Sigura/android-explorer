@@ -139,6 +139,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.tags.TrackExtras
@@ -160,7 +161,6 @@ import com.mediaviewer.playback.NowPlaying
 import com.mediaviewer.playback.SleepMode
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.common.TipIconButton
-import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.middleEllipsis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -524,7 +524,7 @@ private fun CollapsedControls(now: NowPlaying, player: BookPlayback<ImageBitmap>
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(middleEllipsis(File(now.path).name, 60), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text("${formatDuration(now.positionMs)} / ${formatDuration(now.durationMs)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${TextFormat.duration(now.positionMs)} / ${TextFormat.duration(now.durationMs)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SkipBackButton(now, player, Modifier.size(48.dp))
         PlayPauseButton(now, player, Modifier.size(48.dp))
@@ -775,7 +775,7 @@ private fun SleepChip(now: NowPlaying, player: BookPlayback<ImageBitmap>, onOpen
         Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         val text = when {
             now.sleepFading -> "+${SleepTimer.EXTEND_MS / 60_000} min"
-            now.sleepMode == SleepMode.TIME -> formatDuration((now.sleepAtMs - System.currentTimeMillis()).coerceAtLeast(0))
+            now.sleepMode == SleepMode.TIME -> TextFormat.duration((now.sleepAtMs - System.currentTimeMillis()).coerceAtLeast(0))
             now.sleepMode == SleepMode.END_OF_FILE -> "file end"
             now.sleepMode == SleepMode.END_OF_CHAPTER -> "chapter end"
             else -> ""
@@ -943,7 +943,7 @@ private fun FileList(now: NowPlaying, player: BookPlayback<ImageBitmap>, times: 
                             )
                         }
                     }
-                    Text(duration?.let(::formatDuration) ?: "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(duration?.let(TextFormat::duration) ?: "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DropdownMenu(expanded = menuFor == path, onDismissRequest = { menuFor = null }) {
                     val heard = h?.finished == true
@@ -991,7 +991,7 @@ private fun ChapterList(now: NowPlaying, player: BookPlayback<ImageBitmap>, chap
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
-                Text(formatDuration(c.startMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(TextFormat.duration(c.startMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -41,9 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.TrashedFile
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.common.TipIconButton
-import com.mediaviewer.ui.common.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,7 +101,7 @@ fun TrashScreen(vm: AppViewModel) {
                     Text(f.original.substringBeforeLast('/'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val details = listOfNotNull(
                         f.deletedAt.takeIf { it > 0 }?.let { "Deleted " + fmt.format(Date(it)) },
-                        if (f.isDirectory) "Folder" else formatSize(f.size),
+                        if (f.isDirectory) "Folder" else TextFormat.size(f.size),
                     )
                     Text(details.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

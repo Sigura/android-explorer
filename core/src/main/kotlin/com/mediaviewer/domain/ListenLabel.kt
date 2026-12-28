@@ -27,12 +27,12 @@ object ListenLabel {
         }
         val known = s.index >= 0 && s.total > 0
         val count = if (known) "${s.index + 1}/${s.total}" else null
-        val pos = time(s.positionMs)
+        val pos = TextFormat.duration(s.positionMs)
         val short = count ?: pos
         val medium = listOfNotNull(count, pos).joinToString(" · ")
         val long = listOfNotNull(
             if (known) "File ${s.index + 1} of ${s.total}" else null,
-            if (s.durationMs > 0) "$pos / ${time(s.durationMs)}" else pos,
+            if (s.durationMs > 0) "$pos / ${TextFormat.duration(s.durationMs)}" else pos,
         ).joinToString(" · ")
         return listOf(short, medium, long).distinct()
     }
@@ -43,15 +43,6 @@ object ListenLabel {
         if (s.index < 0 || s.total <= 0) return null
         val inFile = if (s.durationMs > 0) (s.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
         return ((s.index + inFile) / s.total).coerceIn(0f, 1f)
-    }
-
-    /** `4:05`, `1:02:05`. */
-    fun time(ms: Long): String {
-        val t = (ms / 1000).coerceAtLeast(0)
-        val h = t / 3600
-        val m = t / 60 % 60
-        val sec = t % 60
-        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 
     private fun files(n: Int) = if (n == 1) "1 file" else "$n files"
