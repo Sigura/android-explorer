@@ -331,6 +331,53 @@ class ScreenshotTest {
         assertEquals(setOf("notes.txt", "readme.txt"), names())
     }
 
+    /** Not a screenshot: *Copy to…* and *Move to…* unpack entries beside the archive; Undo of the move puts them back (todo §14.12). */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun archiveEntriesGoOut() {
+        val root = File(storage, "Out").apply { mkdirs() }
+        val zip = File(root, "trip.zip")
+        java.util.zip.ZipOutputStream(zip.outputStream()).use { z ->
+            for (n in listOf("notes.txt", "readme.txt")) {
+                z.putNextEntry(java.util.zip.ZipEntry(n))
+                z.write(n.toByteArray())
+                z.closeEntry()
+            }
+        }
+        fun names() = java.util.zip.ZipFile(zip).use { z -> z.entries().asSequence().map { it.name }.toSet() }
+        fun waitShort() = repeat(10) {
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(200)
+            compose.waitForIdle()
+        }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(mouseMode = MouseMode.DESKTOP, homePanel = false, infoPanel = false) }
+            vm.openFolder(zip.path)
+        }
+        compose.onNodeWithText("notes.txt").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Copy to…").performClick()
+        settle()
+        // The picker starts in the archive's folder.
+        compose.onNodeWithText("Copy here").performClick()
+        waitShort()
+        assertEquals("notes.txt", File(root, "notes.txt").readText())
+        assertEquals(setOf("notes.txt", "readme.txt"), names())
+
+        compose.onNodeWithText("readme.txt").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Move to…").performClick()
+        settle()
+        compose.onNodeWithText("Move here").performClick()
+        waitShort()
+        assertEquals("readme.txt", File(root, "readme.txt").readText())
+        assertEquals(setOf("notes.txt"), names())
+        compose.onNodeWithText("Undo").performClick()
+        settle()
+        assertEquals(setOf("notes.txt", "readme.txt"), names())
+        assertTrue(!File(root, "readme.txt").exists())
+    }
+
     /** Not a screenshot: a ZIP named `.jpg` fails as a picture, so its first bytes are read and it opens as a folder (todo §14.13). */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

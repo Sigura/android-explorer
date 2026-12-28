@@ -6,6 +6,8 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.platform.Log
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
@@ -37,6 +39,7 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
 import com.mediaviewer.data.thumbs.DocCovers
 import com.mediaviewer.domain.NaturalOrder
 
@@ -303,6 +306,110 @@ object Archives {
         }
         dir.setLastModified(System.currentTimeMillis())
         return out
+    }
+
+    /**
+     * *Copy to…* out of an archive (todo §14.12): the entries [paths] (folders with what is in them) of
+     * one archive, unpacked into [destDir] in one pass over it. Name clashes get ` (1)`, as in
+     * [FileOps.transfer]. Stop between files removes the file being written; what is done stays.
+     * [onUnpacked] gets each source and where it went, once all of it is out.
+     */
+    suspend fun unpack(
+        paths: List<String>,
+        destDir: File,
+        onProgress: (index: Int, total: Int, name: String) -> Unit,
+        onUnpacked: (source: String, target: File) -> Unit = { _, _ -> },
+    ): FileOps.Result {
+        val parts = paths.map { split(it) ?: throw IOException("Not in an archive: $it") }
+        val archive = parts.first().first
+        if (parts.any { it.first != archive || it.second.isEmpty() }) throw IOException("Not all in one archive")
+        val job = coroutineContext[Job]
+        val index = index(archive)
+        val failed = ArrayList<Pair<String, String>>()
+        // Entry → file, and entry → the source it belongs to.
+        val wanted = LinkedHashMap<String, File>()
+        val owner = HashMap<String, String>()
+        val roots = LinkedHashMap<String, File>()
+        for ((path, inner) in paths.zip(parts.map { it.second })) {
+            val item = index.items[inner]
+            if (item == null) {
+                failed += path to "gone from the archive"
+                continue
+            }
+            val root = FileOps.freeName(destDir, inner.substringAfterLast('/'))
+            roots[path] = root
+            if (!item.dir) {
+                wanted[inner] = root
+                owner[inner] = path
+                continue
+            }
+            if (!root.mkdirs()) {
+                failed += path to "can't create ${root.name}"
+                roots -= path
+                continue
+            }
+            for (i in index.items.values) {
+                if (!i.name.startsWith("$inner/")) continue
+                val f = File(root, i.name.removePrefix("$inner/"))
+                if (i.dir) f.mkdirs() else {
+                    wanted[i.name] = f
+                    owner[i.name] = path
+                }
+            }
+        }
+        val bad = HashSet<String>()
+        var n = 0
+        val total = wanted.size
+        if (wanted.isNotEmpty()) eachEntry(archive, wanted.keys) { inner, input ->
+            job?.ensureActive()
+            val out = wanted.getValue(inner)
+            onProgress(n++, total, out.name)
+            try {
+                out.parentFile?.mkdirs()
+                out.outputStream().buffered().use { copy(input, it, Long.MAX_VALUE) }
+            } catch (e: Exception) {
+                out.delete()
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "Can't unpack $inner", e)
+                if (bad.add(owner.getValue(inner))) failed += owner.getValue(inner) to (e.message ?: e.javaClass.simpleName)
+            }
+            wanted.remove(inner)
+        }
+        // What the pass never met (a changed archive) counts against its source.
+        for (inner in wanted.keys) if (bad.add(owner.getValue(inner))) failed += owner.getValue(inner) to "not found in the archive"
+        var done = 0
+        for ((path, root) in roots) {
+            if (path in bad) continue
+            done++
+            FileChanges.changed(root.path)
+            onUnpacked(path, root)
+        }
+        return FileOps.Result(done, failed)
+    }
+
+    /** Calls [use] with each entry of [archive] named in [names], in the archive's order. */
+    private fun eachEntry(archive: String, names: Set<String>, use: (String, InputStream) -> Unit) {
+        val f = File(archive)
+        when (val format = index(archive).format) {
+            Format.ZIP -> ZipFile.builder().setFile(f).get().use { z ->
+                for (e in z.entries) clean(e.name)?.takeIf { !e.isDirectory && it in names }?.let { n -> z.getInputStream(e).use { use(n, it) } }
+            }
+            Format.SEVEN_Z -> SevenZFile.builder().setFile(f).get().use { z ->
+                while (true) {
+                    val e = z.nextEntry ?: break
+                    clean(e.name)?.takeIf { !e.isDirectory && it in names }?.let { n -> use(n, z.getInputStream(e)) }
+                }
+            }
+            Format.RAR -> rar(f) { r ->
+                for (h in r.fileHeaders) clean(h.fileName)?.takeIf { !h.isDirectory && it in names }?.let { n -> r.getInputStream(h).use { use(n, it) } }
+            }
+            else -> TarArchiveInputStream(decompressed(f, format)).use { t ->
+                while (true) {
+                    val e = t.nextEntry ?: break
+                    clean(e.name)?.takeIf { !e.isDirectory && it in names }?.let { use(it, t) }
+                }
+            }
+        }
     }
 
     private fun key(archive: String, index: Index): String {
