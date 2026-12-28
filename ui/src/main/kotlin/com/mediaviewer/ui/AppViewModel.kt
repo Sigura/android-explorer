@@ -1300,6 +1300,25 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (screen.value is Screen.Folder) _folderTyping.tryEmit(text)
     }
 
+    private val _folderFocus = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** An arrow key pressed while focus was outside the file list: the open folder's first visible item takes the focus. */
+    val folderFocus: SharedFlow<Unit> = _folderFocus.asSharedFlow()
+
+    fun focusFolder() {
+        if (screen.value is Screen.Folder) _folderFocus.tryEmit(Unit)
+    }
+
+    /** Selections left behind in folders, with when: back within [LEFT_SELECTION_MS], the folder gets its selection again. */
+    private val leftSelections = HashMap<String, Pair<Set<String>, Long>>()
+
+    fun leaveSelection(folder: String, paths: Set<String>) {
+        if (paths.isEmpty()) leftSelections.remove(folder) else leftSelections[folder] = paths to SystemClock.uptimeMillis()
+    }
+
+    fun takeLeftSelection(folder: String): Set<String> =
+        leftSelections.remove(folder)?.takeIf { SystemClock.uptimeMillis() - it.second < LEFT_SELECTION_MS }?.first.orEmpty()
+
     /** F5: the open folder listed again from disk. */
     fun reload() {
         val l = _listing.value ?: return
@@ -1585,5 +1604,6 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
         /** About 100 KB of paths, well under the 1 MB the saved state shares with the rest of the activity. */
         private const val MAX_SAVED_SELECTION = 1000
+        private const val LEFT_SELECTION_MS = 60_000L
     }
 }

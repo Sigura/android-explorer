@@ -182,12 +182,14 @@ class BrowserState(
     /**
      * Desktop mouse clicks other than the plain one, which opens (README §2, "Desktops"): `Ctrl` + click
      * toggles, `Shift` + click only focuses the tile and makes it where `Shift` + arrows start
-     * ([extendTo]), a click in selection mode toggles.
+     * ([extendTo]), a click in selection mode toggles a file and opens a folder (the selection waits
+     * there a minute, [AppViewModel.leaveSelection]).
      */
     fun desktopClick(e: FileEntry, ctrl: Boolean, shift: Boolean) {
         when {
             ctrl -> toggle(e)
             shift -> Unit
+            selectionMode && e.isFolder -> open(e)
             selectionMode -> toggle(e)
         }
         clickAnchor = entries.indexOfFirst { it.path == e.path }
@@ -309,7 +311,7 @@ class BrowserState(
     /** The selection saved before the process was killed, once [entries] are listed in full. */
     fun restoreSelection() {
         val folder = vm.listing.value?.path ?: return
-        val saved = vm.takeSavedSelection(folder)
+        val saved = vm.takeSavedSelection(folder).ifEmpty { vm.takeLeftSelection(folder).toList() }
         if (saved.isEmpty()) {
             // Drops a selection left in another folder, so it never comes back here.
             vm.saveSelection(folder, selection)

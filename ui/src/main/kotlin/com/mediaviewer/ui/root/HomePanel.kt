@@ -21,7 +21,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -48,15 +56,11 @@ val HOME_PANEL_MIN_WIDTH = 840.dp
 @Composable
 fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> Unit) {
     val shown by vm.settings.collectAsState()
+    var panelFocused by remember { mutableStateOf(false) }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            // Typing filters the open folder wherever the focus is (README §2, "Desktops"); the file list takes its own keys first.
-            .onKeyEvent { ev ->
-                val typed = typedText(ev)?.takeIf { ev.type == KeyEventType.KeyDown && it != " " && screen is Screen.Folder }
-                typed?.let(vm::typeInFolder)
-                typed != null
-            },
+            .onKeyEvent { ev -> folderKeyFromOutside(vm, ev, arrows = !panelFocused) },
     ) {
         val hidden = !shown.homePanel && screen is Screen.Folder
         if (maxWidth < HOME_PANEL_MIN_WIDTH || hidden || !(screen == Screen.Root || screen is Screen.Folder)) {
@@ -72,7 +76,7 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
         val drag = rememberDraggableState { px -> dragged = fit((dragged ?: width) + with(density) { px.toDp() }) }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(width).fillMaxHeight()) { RootScreen(vm, inPanel = true) }
+                Box(Modifier.width(width).fillMaxHeight().onFocusChanged { panelFocused = it.hasFocus }) { RootScreen(vm, inPanel = true) }
                 VerticalDivider(thickness = Dp.Hairline, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     if (screen is Screen.Folder) {
@@ -98,6 +102,26 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
         }
     }
 }
+
+/**
+ * Keys the file list didn't get because the focus was elsewhere (side panel, toolbar, or none, from the
+ * window): typing filters the open folder, F11 shows or hides the information panel, and with [arrows]
+ * an arrow moves into the folder (README §2, "Desktops"). The file list takes its own keys first.
+ */
+fun folderKeyFromOutside(vm: AppViewModel, ev: KeyEvent, arrows: Boolean): Boolean {
+    if (ev.type != KeyEventType.KeyDown || vm.screen.value !is Screen.Folder) return false
+    val typed = typedText(ev)
+    val plain = !ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed && !ev.isMetaPressed
+    when {
+        typed != null && typed != " " -> vm.typeInFolder(typed)
+        ev.key == Key.F11 && plain -> vm.settingsStore.update { it.copy(infoPanel = !it.infoPanel) }
+        arrows && plain && ev.key in ARROWS -> vm.focusFolder()
+        else -> return false
+    }
+    return true
+}
+
+private val ARROWS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
 
 /** Wide enough to catch with a finger; the line under it is one pixel. */
 private val PANEL_EDGE = 12.dp

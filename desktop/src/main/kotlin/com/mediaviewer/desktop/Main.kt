@@ -71,7 +71,6 @@ import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.editor.EditorScreen
 import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
-import com.mediaviewer.ui.browser.typedText
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
@@ -80,6 +79,7 @@ import com.mediaviewer.ui.root.TrashScreen
 import com.mediaviewer.ui.pdf.LocalPdfPlatform
 import com.mediaviewer.ui.pdf.PdfScreen
 import com.mediaviewer.ui.root.WithHomePanel
+import com.mediaviewer.ui.root.folderKeyFromOutside
 import com.mediaviewer.ui.theme.MediaViewerTheme
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -183,7 +183,7 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
         state = windowState,
         icon = appIcon,
         // With nothing focused, keys reach only the window.
-        onKeyEvent = { ev -> typedText(ev)?.takeIf { ev.type == KeyEventType.KeyDown && it != " " && vm.screen.value is Screen.Folder }?.let(vm::typeInFolder) != null },
+        onKeyEvent = { ev -> folderKeyFromOutside(vm, ev, arrows = true) },
     ) {
         val settings by vm.settings.collectAsState()
         MediaViewerTheme(settings.theme) {
