@@ -213,6 +213,8 @@ class ScreenshotTest {
             vm.toggleFavourite(fav.path)
             vm.openFolder(root.path)
         }
+        // The status line under the folder.
+        compose.onNodeWithText("1 folder", substring = true).assertExists()
         compose.onNodeWithText("Starred").performMouseInput { rightClick() }
         settle()
         compose.onNodeWithText("Remove from favourites").assertExists()
