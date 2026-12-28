@@ -532,8 +532,8 @@ if $DO_INSTALL; then
     if ! "${SUDO[@]}" apt-get install -y --reinstall --allow-downgrades "$DEB_DST" 2>&1 | tee "$APT_LOG"; then
         # apt's last line only says dpkg failed; dpkg's reason is further up, among the notices.
         error "apt install failed. What dpkg reported (all of apt's output is in ${APT_LOG}):"
-        grep -E '^dpkg|^E: |error processing|returned error exit status|xdg-desktop-menu|Depends:|unmet' "$APT_LOG" \
-            | grep -v '^E: Sub-process /usr/bin/dpkg returned' | sed 's/^/    /' | head -20
+        awk '/^dpkg|^E: |error processing|returned error exit status|xdg-desktop-menu|Depends:|unmet/ &&
+             !/^E: Sub-process \/usr\/bin\/dpkg returned/ { print "    " $0; if (++n == 20) exit }' "$APT_LOG"
         PKG_STATE=$(dpkg-query -W -f='${db:Status-Abbrev}' "$PKG_NAME" 2>/dev/null) || PKG_STATE="not installed"
         echo "    State of ${PKG_NAME} now: ${PKG_STATE} (ii = installed, rc = removed; anything else = left half-done)"
         if grep -q 'xdg-desktop-menu' "$APT_LOG"; then
