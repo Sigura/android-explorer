@@ -811,7 +811,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         VerticalDivider()
         InfoPanel(
             browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
-            listing.path, entries, gate, Modifier.width(INFO_PANEL_WIDTH).fillMaxHeight(),
+            listing.path, entries, gate, onPlay = browser::open, modifier = Modifier.width(INFO_PANEL_WIDTH).fillMaxHeight(),
         )
     }
     }
