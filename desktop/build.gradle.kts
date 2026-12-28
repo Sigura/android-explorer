@@ -28,6 +28,8 @@ dependencies {
     implementation(libs.gst1.java.core)
     implementation(libs.jna)
     implementation(libs.pdfbox)
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.transport)
 
     testImplementation(libs.junit)
 }
@@ -40,8 +42,9 @@ compose.desktop {
         }
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
-            // From suggestRuntimeModules: DataStore's protobuf uses sun.misc.Unsafe; sqlite-jdbc is a java.sql driver.
-            modules("java.instrument", "java.sql", "jdk.unsupported")
+            // From suggestRuntimeModules: DataStore's protobuf uses sun.misc.Unsafe; sqlite-jdbc is a java.sql driver;
+            // dbus-java (MPRIS) reads the user id for the bus's EXTERNAL login from jdk.security.auth.
+            modules("java.instrument", "java.sql", "jdk.security.auth", "jdk.unsupported")
             packageName = "media-viewer"
             packageVersion = "0.1.0"
             description = "Media Viewer"

@@ -144,6 +144,7 @@ fun main(args: Array<String>) {
     }
     // Several files from the file manager: a window each.
     if (args.isEmpty()) open(null) else args.forEach { open(File(it).absoluteFile) }
+    val mpris = Mpris.start(services.bookPlayer, File(DesktopPaths.cache, "mpris"), raise = ::raiseWindow)
     application {
         for (w in windows) {
             key(w) {
@@ -151,6 +152,7 @@ fun main(args: Array<String>) {
                     w.close()
                     windows -= w
                     if (windows.isEmpty()) {
+                        mpris?.close()
                         // Where the book is goes to history.db before the process ends.
                         services.bookPlayer.close()
                         exitApplication()
@@ -159,6 +161,14 @@ fun main(args: Array<String>) {
             }
         }
     }
+}
+
+/** MPRIS *Raise*: the app's front window, out of the minimised state. */
+private fun raiseWindow() = java.awt.EventQueue.invokeLater {
+    val f = java.awt.Frame.getFrames().firstOrNull { it.isShowing } ?: return@invokeLater
+    if (f.extendedState and java.awt.Frame.ICONIFIED != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv()
+    f.toFront()
+    f.requestFocus()
 }
 
 @Composable

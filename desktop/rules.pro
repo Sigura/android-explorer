@@ -25,3 +25,13 @@
 -dontwarn org.apache.pdfbox.**
 -dontwarn org.apache.fontbox.**
 -dontwarn org.apache.commons.logging.**
+# dbus-java (MPRIS): it reads interfaces, methods, signal constructors and parameter types by reflection,
+# finds its transport through META-INF/services, and names D-Bus members after the Kotlin methods.
+-keep class org.freedesktop.dbus.** { *; }
+-keep interface org.freedesktop.dbus.** { *; }
+-keep class com.mediaviewer.desktop.Mpris { *; }
+-keep interface com.mediaviewer.desktop.MprisRoot { *; }
+-keep interface com.mediaviewer.desktop.MprisPlayer { *; }
+-keep class com.mediaviewer.desktop.MprisPlayer$* { *; }
+-keepattributes Signature,*Annotation*,MethodParameters
+-dontwarn org.freedesktop.dbus.**

@@ -27,6 +27,8 @@ gst1-java-core = "1.4.0"
 jna = "5.19.1"
 # PDF pages, text and links on the Linux desktop (docs/LINUX_DESKTOP_SPEC.md §4.2): Apache 2.0, pure Java.
 pdfbox = "3.0.8"
+# MPRIS on Linux (MIT); the transport uses the JDK's own Unix sockets.
+dbus-java = "5.2.2"
 # SVG tiles (todo §10.10).
 androidsvg = "1.4"
 # JVM screenshot tests of the app's screens for the README.
@@ -75,6 +77,8 @@ sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 gst1-java-core = { module = "org.freedesktop.gstreamer:gst1-java-core", version.ref = "gst1-java-core" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbus-java" }
+dbus-java-transport = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbus-java" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }

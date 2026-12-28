@@ -287,6 +287,74 @@ class MediaTagsTest {
         assertTrue(MediaTags.chapters(ArraySource(file)).isEmpty())
     }
 
+    // ------------------------------------------------------------------ tags and pictures
+
+    private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
+    private val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())
+
+    private fun text(id: String, value: String, v4: Boolean) = frame(id, cat(byteArrayOf(3), value.toByteArray(Charsets.UTF_8)), v4)
+
+    private fun apic(type: Int, image: ByteArray, v4: Boolean) =
+        frame("APIC", cat(byteArrayOf(0), ascii("image/jpeg"), byteArrayOf(0, type.toByte()), ascii("cover"), byteArrayOf(0), image), v4)
+
+    @Test fun id3TagsAndTheFrontCover() {
+        for (v4 in listOf(false, true)) {
+            val frames = cat(
+                text("TALB", "Album", v4), tit2("Song", v4), text("TPE1", "Артист", v4), text("TRCK", "3/12", v4),
+                text("TCON", "(17)Rock", v4), apic(0, png, v4), apic(3, jpeg, v4),
+            )
+            val tags = MediaTags.tags(ArraySource(id3(if (v4) 4 else 3, frames)))
+            assertEquals(listOf("Title" to "Song", "Artist" to "Артист", "Album" to "Album", "Track" to "3/12", "Genre" to "Rock"), tags.fields)
+            assertEquals("Song", tags.title)
+            assertTrue(jpeg.contentEquals(tags.picture))
+        }
+    }
+
+    private fun pictureBlock(type: Int, image: ByteArray): ByteArray =
+        cat(be32(type.toLong()), be32(9), ascii("image/png"), be32(0), be32(1), be32(1), be32(24), be32(0), be32(image.size.toLong()), image)
+
+    @Test fun flacTagsAndPictureBlock() {
+        val streamInfo = cat(byteArrayOf(0, 0, 0, 34), ByteArray(34))
+        val c = comments("TITLE=Book", "ARTIST=Reader", "TRACKNUMBER=2", "TRACKTOTAL=9", "DATE=2004")
+        val commentBlock = cat(byteArrayOf(4), be32(c.size.toLong()).copyOfRange(1, 4), c)
+        val pic = pictureBlock(3, png)
+        val picBlock = cat(byteArrayOf(0x86.toByte()), be32(pic.size.toLong()).copyOfRange(1, 4), pic)
+        val tags = MediaTags.tags(ArraySource(cat(ascii("fLaC"), streamInfo, commentBlock, picBlock, ByteArray(100))))
+        assertEquals(listOf("Title" to "Book", "Artist" to "Reader", "Track" to "2/9", "Year" to "2004"), tags.fields)
+        assertTrue(png.contentEquals(tags.picture))
+    }
+
+    @Test fun opusPictureInComments() {
+        val head = cat(ascii("OpusHead"), ByteArray(11))
+        val b64 = java.util.Base64.getEncoder().encodeToString(pictureBlock(3, jpeg))
+        val tags = cat(ascii("OpusTags"), comments("title=Talk", "METADATA_BLOCK_PICTURE=$b64"))
+        val file = cat(oggPage(1, 0, head, listOf(head.size)), oggPage(1, 1, tags, lacing(tags.size, true)))
+        val read = MediaTags.tags(ArraySource(file))
+        assertEquals("Talk", read.title)
+        assertTrue(jpeg.contentEquals(read.picture))
+    }
+
+    @Test fun mp4ItemsAndCover() {
+        fun item(type: String, data: ByteArray) = cat(be32(8L + 8 + data.size), type.toByteArray(Charsets.ISO_8859_1), box("data", data))
+        val ilst = box(
+            "ilst",
+            item("©nam", cat(be32(1), be32(0), "Глава".toByteArray())),
+            item("aART", cat(be32(1), be32(0), ascii("Author"))),
+            item("trkn", cat(be32(0), be32(0), be16(0), be16(4), be16(10), be16(0))),
+            item("covr", cat(be32(13), be32(0), jpeg)),
+        )
+        val file = cat(ftyp, box("moov", box("udta", full("meta", 0, box("hdlr", ByteArray(25)), ilst))))
+        val tags = MediaTags.tags(ArraySource(file))
+        assertEquals(listOf("Title" to "Глава", "Album artist" to "Author", "Track" to "4/10"), tags.fields)
+        assertTrue(jpeg.contentEquals(tags.picture))
+    }
+
+    @Test fun noTagsInAPlainFile() {
+        val tags = MediaTags.tags(ArraySource(ByteArray(64)))
+        assertTrue(tags.fields.isEmpty())
+        assertNull(tags.picture)
+    }
+
     // ------------------------------------------------------------------ subtitle tracks inside videos
 
     private fun mkvTrack(number: Int, type: Int, codec: String, lang: String?, default: Boolean = true) = el(
