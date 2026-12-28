@@ -12,3 +12,11 @@ abstract class ActivityResultLauncher<I> {
 fun ActivityResultLauncher<Unit>.launch(options: androidx.core.app.ActivityOptionsCompat? = null) {}
 
 class ActivityResult(val resultCode: Int, val data: android.content.Intent?)
+
+class IntentSenderRequest private constructor() {
+    class Builder(intentSender: android.content.IntentSender) {
+        fun setFillInIntent(fillInIntent: android.content.Intent?): Builder = this
+        fun setFlags(values: Int, mask: Int): Builder = this
+        fun build(): IntentSenderRequest = TODO()
+    }
+}

@@ -1186,6 +1186,10 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                     if (!remote && LocalUiPlatform.current.canShare) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; browser.share(browser.selectedEntries()) })
                     DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })
                     DropdownMenuItem(text = { Text("Copy to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), false) })
+                    val platform = LocalUiPlatform.current
+                    if (browser.canTrash(browser.selectedEntries(), platform)) {
+                        DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; browser.trash(browser.selectedEntries(), platform) })
+                    }
                     DropdownMenuItem(text = { Text("Delete (Del)") }, onClick = { menu = false; browser.delete(browser.selectedEntries()) })
                 }
             }

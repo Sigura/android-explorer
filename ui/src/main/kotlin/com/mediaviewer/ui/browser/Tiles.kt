@@ -443,7 +443,8 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         if (!many && !browser.remote) Item("Copy path") { platform.copyPath(entry.path) }
         Item("Move to…") { browser.transfer(targets, move = true) }
         Item("Copy to…") { browser.transfer(targets, move = false) }
-        Item(if (many) "Delete ${targets.size} items" else "Delete") { browser.delete(targets) }
+        if (browser.canTrash(targets, platform)) Item("Move to trash") { browser.trash(targets, platform) }
+        Item(if (many) "Delete ${targets.size} items (Del)" else "Delete (Del)") { browser.delete(targets) }
     }
 }
 

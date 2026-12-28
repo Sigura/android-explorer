@@ -4,9 +4,12 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.res.Configuration
+import android.content.IntentSender
 import android.os.Build
+import android.provider.MediaStore
 import android.view.View
 import androidx.compose.foundation.layout.BoxScope
+import com.mediaviewer.data.fs.MediaTrash
 import com.mediaviewer.data.tags.FileInfo
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
@@ -31,9 +34,19 @@ import com.mediaviewer.ui.common.CodeFonts
 import com.mediaviewer.ui.common.copyFiles
 import com.mediaviewer.ui.common.copyPath
 import com.mediaviewer.ui.common.startFileDrag
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 /** [UiPlatform] of [activity], whose content is [view]. */
-class AndroidUiPlatform(private val activity: Activity, private val view: View, private val thumbnails: ThumbnailSource<ImageBitmap, Typeface>) : UiPlatform {
+class AndroidUiPlatform(
+    private val activity: Activity,
+    private val view: View,
+    private val thumbnails: ThumbnailSource<ImageBitmap, Typeface>,
+    /** Shows the system's own question ([IntentSender]); the callback gets whether the user agreed. */
+    private val askSystem: (IntentSender, (Boolean) -> Unit) -> Unit,
+) : UiPlatform {
     override val isTelevision: Boolean =
         activity.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
 
@@ -82,6 +95,18 @@ class AndroidUiPlatform(private val activity: Activity, private val view: View, 
     override val canShare = true
 
     override val canPickCodeFont = true
+
+    override fun canTrash(entries: List<FileEntry>) = Build.VERSION.SDK_INT >= 30 && entries.none { it.isFolder }
+
+    override suspend fun moveToTrash(entries: List<FileEntry>): Pair<List<FileEntry>, Int> {
+        if (Build.VERSION.SDK_INT < 30) return emptyList<FileEntry>() to entries.size
+        val items = withContext(Dispatchers.IO) { MediaTrash.itemsOf(activity.contentResolver, entries) }
+        if (items.isEmpty()) return emptyList<FileEntry>() to entries.size
+        val request = MediaStore.createTrashRequest(activity.contentResolver, items.values.toList(), true)
+        // Android asks the user; a cancel is no failure.
+        val agreed = suspendCancellableCoroutine { c -> askSystem(request.intentSender) { c.resume(it) } }
+        return if (agreed) items.keys.toList() to entries.size - items.size else emptyList<FileEntry>() to 0
+    }
 
     override suspend fun fileInfo(path: String) = FileInfo.read(path)
 
