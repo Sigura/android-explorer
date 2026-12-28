@@ -473,11 +473,11 @@ Asked after trying PR #30 on Kubuntu. Items 3, 8 and 10 undo part of PR #30's de
 
 1. **Archives as folders.** ZIP and the other archive formats open like a folder: browsing, thumbnails, the slideshow. Detect them by their first bytes (magic numbers), not only by extension, so unknown files that are archives are found too. Previews must stay cheap: read only the entries a tile shows, no unpacking of the whole archive, limits on size and count.
 2. **Open with… in the context menu**, for one file and for several (see 9). The keyboard's context-menu key (≣, beside the right `Ctrl`; confirmed by the owner) and `Shift` + F10 open the menu for the focused item, or the folder's own menu when nothing is focused or selected.
-3. **Clicks:** a click on a file, folder or thumbnail focuses it; a double-click or a long press opens it.
+3. **Clicks:** a click on a file or its thumbnail focuses it; a double-click or a long press opens it. Folders are different (see 10).
 4. **Details view when narrow:** first shorten names in the middle to at most 125 characters (`monere:fil…me.mp4` for `monere:filename.mp4`), keeping the extension. When the name column can't show 125 characters, hide columns, in this order: Type, then Modified. Only after that do names shorten further, still in the middle.
 5. **Columns in Settings:** choose which details-view columns show. Settings divided into tabs.
 6. **Resizable information panel:** the F11 panel's edge drags it wider or narrower, as the home panel's does; the width is kept.
 7. **Video in the information panel:** plays muted by default. On hover, controls appear: a timeline with a draggable handle, −10 s, pause / play, +10 s, unmute. Icons, not text.
 8. **Ranges in selection mode:** `Shift` + click (and `Shift` + `Tab`) selects every item between the last selected one and the clicked one.
 9. **Open with… for several files** stays *Open with…* (it hands them to one app together) instead of changing to another action.
-10. **Double-click opens a file by default** again (with 3).
+10. **Double-click opens a file by default** again (with 3). **Folders open with one click**, both folder tiles in the grid and folders in the side panel (owner, 2026-12-28).
