@@ -89,8 +89,8 @@ object Book {
      * Smart rewind on resume (todo §3.4): nothing after a short pause, a few seconds after a
      * longer one, more after hours, so the listener finds the thread again.
      */
-    fun rewindMs(pausedForMs: Long): Long = when {
-        pausedForMs < 60_000L -> 0L
+    fun rewindMs(pausedForMs: Long, on: Boolean = true): Long = when {
+        !on || pausedForMs < 60_000L -> 0L
         pausedForMs < 3_600_000L -> 5_000L
         else -> 20_000L
     }

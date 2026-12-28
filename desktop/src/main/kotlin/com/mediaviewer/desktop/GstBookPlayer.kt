@@ -268,7 +268,7 @@ class GstBookPlayer(
     override fun connectIfRunning() = Unit
 
     override suspend fun play(folder: String): String? {
-        val point = withContext(Dispatchers.IO) { BookFolder.resume(folder, history, legacyCharset()) } ?: return null
+        val point = withContext(Dispatchers.IO) { BookFolder.resume(folder, history, legacyCharset(), settings.settings.value.smartRewind) } ?: return null
         withContext(thread) { start(point) }
         return point.queue.getOrNull(point.index)?.path
     }
@@ -333,7 +333,7 @@ class GstBookPlayer(
         if (ended) return
         if (pausedAt > 0) {
             // Music mode resumes where it stopped (todo §3.1).
-            val back = if (music) 0L else Book.rewindMs(System.currentTimeMillis() - pausedAt)
+            val back = if (music) 0L else Book.rewindMs(System.currentTimeMillis() - pausedAt, settings.settings.value.smartRewind)
             if (back > 0) a.seek((a.positionMs() - back).coerceAtLeast(0))
             pausedAt = 0
         }

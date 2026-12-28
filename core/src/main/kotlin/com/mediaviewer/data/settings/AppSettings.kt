@@ -83,6 +83,8 @@ data class AppSettings(
     val skipMusicSec: Int = 10,
     /** The player leaves out silent stretches (todo §4.6). */
     val skipSilence: Boolean = false,
+    /** Books go back a little after a pause ([com.mediaviewer.domain.Book.rewindMs], todo §3.4). */
+    val smartRewind: Boolean = true,
     /** The battery-optimisation hint has been shown once (todo §3.3). */
     val batteryHintShown: Boolean = false,
     /** *Recent files* on the home screen (todo §12): on, how many days back, files per group. */
