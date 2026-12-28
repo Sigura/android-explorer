@@ -43,5 +43,6 @@ interface SettingsStorage {
         /** The home panel's width; at most half the window, which only the screen knows. */
         const val HOME_PANEL_MIN_DP = 240
         const val HOME_PANEL_MAX_DP = 2000
+        const val INFO_PANEL_MIN_DP = 240
     }
 }

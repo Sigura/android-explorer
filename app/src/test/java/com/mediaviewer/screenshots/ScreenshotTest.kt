@@ -14,6 +14,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.performMouseInput
@@ -247,6 +249,28 @@ class ScreenshotTest {
         compose.onNodeWithText("Type").assertDoesNotExist()
         compose.onNodeWithText("Modified").assertDoesNotExist()
         compose.onNodeWithText("Size").assertExists()
+    }
+
+    /** Not a screenshot: the information panel's edge drags it wider, and the width is kept (todo §14.6). */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun infoPanelResizes() {
+        val root = File(storage, "Wide").apply { mkdirs() }
+        var model: AppViewModel? = null
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(homePanel = false, infoPanel = true) }
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithContentDescription("Drag to resize the information panel").performTouchInput {
+            down(centerLeft + Offset(4f, 0f))
+            repeat(10) { moveBy(Offset(-10f, 0f)) }
+            up()
+        }
+        settle()
+        // Wider than the default 340 dp; the drag's first few pixels go to the touch slop.
+        val width = model!!.settings.value.infoPanelDp
+        assertTrue("width $width", width in 341..440)
     }
 
     /** The details view (Ctrl + 2) with the pictures' dimensions. */

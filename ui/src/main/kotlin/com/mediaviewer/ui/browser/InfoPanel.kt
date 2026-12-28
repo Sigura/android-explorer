@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.thumbs.Thumb
@@ -43,15 +44,13 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
-val INFO_PANEL_WIDTH = 340.dp
-
 /**
  * Dolphin's information panel (F11): a large preview of the focused or only selected item, then
  * what it is. With nothing chosen, the folder's own count and size. A video plays in the preview,
  * muted and looped; videos and audio files get a Play button ([onPlay]: the slideshow or the player).
  */
 @Composable
-fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, gate: ScrollGate, onPlay: (FileEntry) -> Unit, modifier: Modifier = Modifier) {
+fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, gate: ScrollGate, width: Dp, onPlay: (FileEntry) -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -70,7 +69,7 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
             Text("Focus or select an item to see it here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
-        Preview(entry, gate)
+        Preview(entry, gate, width - 32.dp)
         if (entry.type == MediaType.VIDEO || entry.other == OtherKind.AUDIO) {
             FilledTonalButton(onClick = { onPlay(entry) }) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
@@ -105,12 +104,11 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
 }
 
 @Composable
-private fun Preview(entry: FileEntry, gate: ScrollGate) {
+private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
     val density = LocalDensity.current
     val base = LocalTileConfig.current
-    val width = INFO_PANEL_WIDTH - 32.dp
     // The whole picture, decoded for the panel's width, with names off.
-    val cfg = remember(base, density) {
+    val cfg = remember(base, density, width) {
         with(density) { base.copy(sizePx = IntSize(width.roundToPx(), (width * 0.75f).roundToPx()), cropMode = CropMode.FIT, showNames = false, firstFrameOnly = false) }
     }
     CompositionLocalProvider(LocalTileConfig provides cfg) {
