@@ -56,6 +56,7 @@ object TextFile {
     }
 
     fun load(file: File, fallback: Charset, detector: TextDecode.Detector?): Load {
+        if (Archives.isInside(file.path)) return loadArchived(file.path, fallback, detector)
         if (!file.isFile) return Load.Failed("Not a file")
         val size = file.length()
         if (size > READ_LIMIT) return Load.TooLarge
@@ -73,6 +74,23 @@ object TextFile {
         return Load.Ok(TextDoc(file.path, text, d.charset, d.bom, crlf, size, mtime, readOnly = size > EDIT_LIMIT || !file.canWrite()))
     }
 
+    /** A file in an archive (todo §14.12): read whole; read-only in a RAR or when too large to edit. */
+    private fun loadArchived(path: String, fallback: Charset, detector: TextDecode.Detector?): Load {
+        val bytes = try {
+            val item = Archives.stat(path)?.takeIf { !it.dir } ?: return Load.Failed("Not a file")
+            if (item.size > READ_LIMIT) return Load.TooLarge
+            Archives.read(path, READ_LIMIT) ?: return Load.TooLarge
+        } catch (e: IOException) {
+            return Load.Failed(e.message ?: "Read error")
+        }
+        val item = Archives.stat(path) ?: return Load.Failed("Not a file")
+        val d = TextDecode.decodeFull(bytes, bytes.size, fallback, detector) ?: return Load.NotText
+        val crlf = d.text.contains("\r\n")
+        val text = if (crlf) d.text.replace("\r\n", "\n") else d.text
+        val readOnly = bytes.size > EDIT_LIMIT || !Archives.isWritable(path)
+        return Load.Ok(TextDoc(path, text, d.charset, d.bom, crlf, item.size, item.mtime, readOnly))
+    }
+
     /** A new, empty file: UTF-8 without a BOM, `\n` line endings. */
     fun newDoc(file: File): TextDoc = TextDoc(file.path, "", Charsets.UTF_8, false, false, 0L, file.lastModified(), readOnly = false)
 
@@ -82,6 +100,7 @@ object TextFile {
      * check for changes by other apps.
      */
     fun save(doc: TextDoc, text: String, force: Boolean = false, charset: Charset = doc.charset): Save {
+        if (Archives.isInside(doc.path)) return saveArchived(doc, text, force, charset)
         val file = File(doc.path)
         if (!force && file.exists() && (file.length() != doc.size || file.lastModified() != doc.mtime)) return Save.Changed
         val bytes = encode(text, charset, doc.bom && charset == doc.charset, doc.crlf) ?: return Save.Unencodable
@@ -99,6 +118,20 @@ object TextFile {
         }
         FileChanges.changed(file.path)
         return Save.Ok(file.length(), file.lastModified())
+    }
+
+    /** Back into its archive (todo §14.12), which is written again; there is no undo but the editor's. */
+    private fun saveArchived(doc: TextDoc, text: String, force: Boolean, charset: Charset): Save {
+        return try {
+            val now = Archives.stat(doc.path)
+            if (!force && now != null && (now.size != doc.size || now.mtime != doc.mtime)) return Save.Changed
+            val bytes = encode(text, charset, doc.bom && charset == doc.charset, doc.crlf) ?: return Save.Unencodable
+            Archives.discard(Archives.write(doc.path, bytes))
+            val saved = Archives.stat(doc.path) ?: return Save.Failed("The archive lost the file")
+            Save.Ok(saved.size, saved.mtime)
+        } catch (e: IOException) {
+            Save.Failed(e.message ?: "Write error")
+        }
     }
 
     private fun write(f: File, bytes: ByteArray) {
@@ -146,7 +179,11 @@ object TextFile {
 
     /** Creates an empty file; never overwrites. Null on success, else the reason. */
     fun create(file: File): String? = try {
-        if (file.createNewFile()) null else "${file.name} already exists"
+        when {
+            !Archives.isInside(file.path) -> if (file.createNewFile()) null else "${file.name} already exists"
+            Archives.stat(file.path) != null -> "${file.name} already exists"
+            else -> null.also { Archives.discard(Archives.write(file.path, ByteArray(0))) }
+        }
     } catch (e: IOException) {
         e.message ?: "Can't create ${file.name}"
     }
@@ -156,6 +193,7 @@ object TextFile {
      * only goes through a temporary name, which FAT and exFAT need. Null on success, else the reason.
      */
     fun rename(from: File, name: String): String? {
+        if (Archives.isInside(from.path)) return renameArchived(from.path, name)
         val to = File(from.parentFile, name)
         return renameTo(from, to, name).also { if (it == null && to.path != from.path) FileChanges.changed(from.path, to.path) }
     }
@@ -185,6 +223,13 @@ object TextFile {
         }
     }
 
+    /** An entry in an archive; its Undo is a second rename, as for files. */
+    private fun renameArchived(path: String, name: String): String? = try {
+        if (path.substringAfterLast('/') == name) null else null.also { Archives.discard(Archives.rename(path, name)) }
+    } catch (e: IOException) {
+        e.message ?: "Can't rename ${path.substringAfterLast('/')}"
+    }
+
     private fun sameFile(a: File, b: File): Boolean = try {
         java.nio.file.Files.isSameFile(a.toPath(), b.toPath())
     } catch (e: IOException) {
@@ -193,6 +238,11 @@ object TextFile {
 
     /** Creates a folder. Null on success, else the reason. */
     fun mkdir(dir: File): String? = when {
+        Archives.isInside(dir.path) -> try {
+            null.also { Archives.discard(Archives.mkdir(dir.path)) }
+        } catch (e: IOException) {
+            e.message ?: "Can't create ${dir.name}"
+        }
         dir.exists() -> "${dir.name} already exists"
         dir.mkdir() -> null
         else -> "Can't create ${dir.name}"

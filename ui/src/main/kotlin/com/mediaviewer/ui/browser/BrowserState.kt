@@ -283,8 +283,14 @@ class BrowserState(
     /** Delete key and `Ctrl` + C: the selection, or the focused tile. */
     fun keyTargets(): List<FileEntry> = if (selectionMode) selectedEntries() else listOfNotNull(focused)
 
+    /** An archive that takes changes (todo §14.12), set by the folder view: Delete works in it. */
+    var archiveWritable by mutableStateOf(false)
+
+    /** Delete in the menus and the Delete key: not in an archive that can't be changed (RAR). */
+    val canDelete: Boolean get() = !inArchive || archiveWritable
+
     fun delete(list: List<FileEntry>) {
-        if (list.isEmpty() || inArchive) return
+        if (list.isEmpty() || !canDelete) return
         clearSelection()
         vm.delete(list)
     }

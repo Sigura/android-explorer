@@ -14,6 +14,20 @@ import org.apache.commons.compress.archivers.zip.ZipFile
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
+import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
+import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+import java.io.BufferedOutputStream
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
+import java.util.Date
+import java.util.concurrent.CopyOnWriteArrayList
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -27,7 +41,7 @@ import com.mediaviewer.data.thumbs.DocCovers
 import com.mediaviewer.domain.NaturalOrder
 
 /**
- * Archives open like folders (todo §14.1), read-only. A path inside one is the archive's own path
+ * Archives open like folders (todo §14.1); all but RAR can be changed (§14.12). A path inside one is the archive's own path
  * followed by the entry's: `/Download/trip.zip/day 1/IMG_1.jpg`, so breadcrumbs, Up and recent folders
  * need nothing of their own. The format comes from the first bytes, not the name. An archive's list of
  * entries is read once and kept; previews read single entries, up to [PREVIEW_MAX] bytes; the slideshow
@@ -341,6 +355,271 @@ object Archives {
             total += n
             if (total > max) throw IOException("Larger than ${max / (1024 * 1024)} MB")
             out.write(buf, 0, n)
+        }
+    }
+
+    // ------------------------------------------------------------------ writing (todo §14.12)
+
+    /** The archive as it was before a change, kept beside it until [discard]; [restore] puts it back. */
+    class Backup internal constructor(val archive: String, internal val file: File)
+
+    /** The newest [Backup] of each archive: an older one can't be restored over later changes. */
+    private val backups = ConcurrentHashMap<String, Backup>()
+
+    /** Called with the archive's path after it was rewritten or restored, from the thread that did it. */
+    val onChanged = CopyOnWriteArrayList<(String) -> Unit>()
+
+    /** Whether [path] is in (or is) an archive this app can rewrite: any format but RAR, in a folder it can write to. */
+    fun isWritable(path: String): Boolean {
+        val (archive, _) = split(path) ?: return false
+        val f = File(archive)
+        if (!f.canWrite() || f.parentFile?.canWrite() != true) return false
+        return try {
+            index(archive).format != Format.RAR
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    /** An entry's size and date, or null when [path] isn't one. */
+    fun stat(path: String): Item? {
+        val (archive, inner) = split(path) ?: return null
+        return index(archive).items[inner]
+    }
+
+    /** Writes [bytes] as the file [path] in its archive, new or replacing the one there. */
+    fun write(path: String, bytes: ByteArray): Backup {
+        val (archive, inner) = split(path) ?: throw IOException("Not in an archive")
+        if (inner.isEmpty() || index(archive).items[inner]?.dir == true) throw IOException("Not a file")
+        return rewrite(archive, listOf(Change.Data(inner, bytes)))
+    }
+
+    /** [files] (folders with what is in them) into the folder [dir] of an archive; an entry of the same name is replaced. */
+    fun add(dir: String, files: List<File>): Backup {
+        val (archive, inner) = split(dir) ?: throw IOException("Not in an archive")
+        if (inner.isNotEmpty() && index(archive).items[inner]?.dir != true) throw IOException("Not a folder")
+        return rewrite(archive, files.map { Change.Put(join(inner, it.name), it) })
+    }
+
+    /** Removes [paths], folders with what is in them, all in one archive. */
+    fun delete(paths: List<String>): Backup {
+        val parts = paths.map { split(it) ?: throw IOException("Not in an archive: $it") }
+        val archive = parts.first().first
+        if (parts.any { it.first != archive || it.second.isEmpty() }) throw IOException("Not all in one archive")
+        return rewrite(archive, parts.map { Change.Delete(it.second) })
+    }
+
+    /** Renames the entry [path] (a folder with what is in it) to [name]; never over another entry. */
+    fun rename(path: String, name: String): Backup {
+        val (archive, inner) = split(path) ?: throw IOException("Not in an archive")
+        val index = index(archive)
+        if (inner !in index.items) throw IOException("${inner.substringAfterLast('/')} is gone")
+        val to = join(inner.substringBeforeLast('/', ""), name)
+        if (to in index.items) throw IOException("$name already exists")
+        return rewrite(archive, listOf(Change.Rename(inner, to)))
+    }
+
+    /** A new, empty folder [path] in its archive. */
+    fun mkdir(path: String): Backup {
+        val (archive, inner) = split(path) ?: throw IOException("Not in an archive")
+        if (inner.isEmpty() || inner in index(archive).items) throw IOException("${inner.substringAfterLast('/')} already exists")
+        return rewrite(archive, listOf(Change.Mkdir(inner)))
+    }
+
+    /** Puts the archive back as it was before the change [b] made; false when a later change came since. */
+    fun restore(b: Backup): Boolean {
+        if (!backups.remove(b.archive, b) || !b.file.isFile) return false
+        val f = File(b.archive)
+        if (!f.delete() || !b.file.renameTo(f)) return false
+        synchronized(indexes) { indexes.remove(b.archive) }
+        FileChanges.changed(b.archive)
+        onChanged.forEach { it(b.archive) }
+        return true
+    }
+
+    /** The change [b] made stays: its copy of the old archive goes. */
+    fun discard(b: Backup) {
+        backups.remove(b.archive, b)
+        b.file.delete()
+    }
+
+    private fun join(dir: String, name: String) = if (dir.isEmpty()) name else "$dir/$name"
+
+    private sealed interface Change {
+        /** A file, or a folder and everything in it. */
+        class Put(val name: String, val file: File) : Change
+        class Data(val name: String, val bytes: ByteArray) : Change
+        class Delete(val name: String) : Change
+        class Rename(val from: String, val to: String) : Change
+        class Mkdir(val name: String) : Change
+    }
+
+    /** An entry to write after the kept ones: a folder, a file's content or bytes. */
+    private class New(val name: String, val dir: Boolean, val mtime: Long, val file: File? = null, val bytes: ByteArray? = null) {
+        val size: Long get() = bytes?.size?.toLong() ?: file?.length() ?: 0L
+        fun open(): InputStream = bytes?.inputStream() ?: file!!.inputStream()
+    }
+
+    /**
+     * Writes the archive again with [changes]: kept entries are copied (ZIP entries without unpacking them),
+     * new ones go at the end. The new archive is written next to the old one, which stays as the [Backup].
+     */
+    private fun rewrite(archive: String, changes: List<Change>): Backup {
+        val f = File(archive)
+        val format = index(archive).format
+        if (format == Format.RAR) throw IOException("RAR archives can't be changed")
+        val adds = ArrayList<New>()
+        fun put(name: String, file: File) {
+            if (file.isDirectory) {
+                adds += New(name, true, file.lastModified())
+                file.listFiles()?.sortedBy { it.name }?.forEach { put("$name/${it.name}", it) }
+            } else if (file.isFile) {
+                adds += New(name, false, file.lastModified(), file = file)
+            }
+        }
+        for (c in changes) when (c) {
+            is Change.Put -> put(c.name, c.file)
+            is Change.Data -> adds += New(c.name, false, System.currentTimeMillis(), bytes = c.bytes)
+            is Change.Mkdir -> adds += New(c.name, true, System.currentTimeMillis())
+            else -> Unit
+        }
+        val deleted = changes.filterIsInstance<Change.Delete>().map { it.name }
+        val renamed = changes.filterIsInstance<Change.Rename>()
+        val replaced = adds.filter { !it.dir }.map { it.name }.toSet()
+        // The new name of a kept entry; null drops it.
+        fun target(name: String): String? {
+            if (deleted.any { name == it || name.startsWith("$it/") }) return null
+            var n = name
+            for (r in renamed) if (n == r.from || n.startsWith("${r.from}/")) n = r.to + n.substring(r.from.length)
+            return n.takeIf { it !in replaced }
+        }
+        val tmp = File(f.parentFile, ".${f.name.take(200)}.${System.nanoTime()}.part")
+        val old = File(f.parentFile, ".${f.name.take(200)}.${System.nanoTime()}.undo")
+        try {
+            when (format) {
+                Format.ZIP -> rewriteZip(f, tmp, adds, ::target)
+                Format.SEVEN_Z -> rewrite7z(f, tmp, adds, ::target)
+                else -> rewriteTar(f, format, tmp, adds, ::target)
+            }
+            FileChannel.open(tmp.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
+            if (!f.renameTo(old)) throw IOException("Can't replace ${f.name}")
+            if (!tmp.renameTo(f)) {
+                old.renameTo(f)
+                throw IOException("Can't replace ${f.name}")
+            }
+        } finally {
+            tmp.delete()
+        }
+        synchronized(indexes) { indexes.remove(archive) }
+        val backup = Backup(archive, old)
+        backups.put(archive, backup)?.file?.delete()
+        FileChanges.changed(archive)
+        onChanged.forEach { it(archive) }
+        return backup
+    }
+
+    private fun rewriteZip(f: File, tmp: File, adds: List<New>, target: (String) -> String?) {
+        val written = HashSet<String>()
+        ZipFile.builder().setFile(f).get().use { z ->
+            ZipArchiveOutputStream(tmp).use { out ->
+                for (e in z.entries) {
+                    val name = clean(e.name)
+                    // Entries this app doesn't list (`../`) are kept as they are.
+                    val to = if (name == null) e.name else target(name) ?: continue
+                    if (name == null || to == name) {
+                        out.addRawArchiveEntry(e, z.getRawInputStream(e))
+                    } else {
+                        out.putArchiveEntry(ZipArchiveEntry(if (e.isDirectory) "$to/" else to).also { it.time = e.time })
+                        if (!e.isDirectory) z.getInputStream(e).use { it.copyTo(out) }
+                        out.closeArchiveEntry()
+                    }
+                    written += to
+                }
+                for (n in adds) {
+                    if (n.dir && n.name in written) continue
+                    out.putArchiveEntry(ZipArchiveEntry(if (n.dir) "${n.name}/" else n.name).also { it.time = n.mtime })
+                    if (!n.dir) n.open().use { it.copyTo(out) }
+                    out.closeArchiveEntry()
+                }
+            }
+        }
+    }
+
+    private fun rewrite7z(f: File, tmp: File, adds: List<New>, target: (String) -> String?) {
+        val written = HashSet<String>()
+        val buf = ByteArray(64 * 1024)
+        SevenZFile.builder().setFile(f).get().use { z ->
+            SevenZOutputFile(tmp).use { out ->
+                fun entry(name: String, dir: Boolean, stream: Boolean, mtime: Date?) = SevenZArchiveEntry().also {
+                    it.name = name
+                    it.setDirectory(dir)
+                    it.setHasStream(stream)
+                    if (mtime != null) it.lastModifiedDate = mtime
+                }
+                while (true) {
+                    val e = z.nextEntry ?: break
+                    val name = clean(e.name)
+                    val to = if (name == null) e.name else target(name) ?: continue
+                    out.putArchiveEntry(entry(to, e.isDirectory, e.hasStream(), if (e.hasLastModifiedDate) e.lastModifiedDate else null))
+                    if (e.hasStream()) {
+                        while (true) {
+                            val n = z.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                        }
+                    }
+                    out.closeArchiveEntry()
+                    written += to
+                }
+                for (n in adds) {
+                    if (n.dir && n.name in written) continue
+                    out.putArchiveEntry(entry(n.name, n.dir, !n.dir && n.size > 0, Date(n.mtime)))
+                    if (!n.dir) n.open().use { input ->
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r < 0) break
+                            out.write(buf, 0, r)
+                        }
+                    }
+                    out.closeArchiveEntry()
+                }
+            }
+        }
+    }
+
+    private fun rewriteTar(f: File, format: Format, tmp: File, adds: List<New>, target: (String) -> String?) {
+        val written = HashSet<String>()
+        val raw = BufferedOutputStream(tmp.outputStream(), 64 * 1024)
+        val compressed: OutputStream = when (format) {
+            Format.TAR_GZ -> GzipCompressorOutputStream(raw)
+            Format.TAR_XZ -> XZCompressorOutputStream(raw)
+            Format.TAR_BZ2 -> BZip2CompressorOutputStream(raw)
+            else -> raw
+        }
+        TarArchiveInputStream(decompressed(f, format)).use { input ->
+            TarArchiveOutputStream(compressed).use { out ->
+                out.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                out.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+                while (true) {
+                    val e = input.nextEntry ?: break
+                    val name = clean(e.name)
+                    val to = if (name == null) e.name else target(name) ?: continue
+                    if (name != null && to != name) e.name = if (e.isDirectory) "$to/" else to
+                    out.putArchiveEntry(e)
+                    if (e.isFile) input.copyTo(out)
+                    out.closeArchiveEntry()
+                    written += to
+                }
+                for (n in adds) {
+                    if (n.dir && n.name in written) continue
+                    val e = TarArchiveEntry(if (n.dir) "${n.name}/" else n.name)
+                    e.setModTime(n.mtime)
+                    if (!n.dir) e.size = n.size
+                    out.putArchiveEntry(e)
+                    if (!n.dir) n.open().use { it.copyTo(out) }
+                    out.closeArchiveEntry()
+                }
+            }
         }
     }
 }
