@@ -507,7 +507,7 @@ abstract class ThumbnailEngine<F>(
         OtherKind.PDF -> pdfCover(entry.path, w, h)
         OtherKind.AUDIO -> audioCover(entry.path, w, h)
         OtherKind.BOOK, OtherKind.DOCUMENT -> docCover(entry, w, h)
-        OtherKind.APK -> watchdog(DECODE_MS) { apk(entry.path, w, h) }
+        OtherKind.APK -> watchdog(DECODE_MS) { bundleIcon(entry, w, h) ?: apk(entry.path, w, h) }
         OtherKind.VECTOR -> svgCover(entry, w, h)
         else -> text(entry, w, h)
     }
@@ -526,6 +526,17 @@ abstract class ThumbnailEngine<F>(
 
     /** APK: the app's icon on the tile, its name as the badge. Null = the icon. */
     protected abstract fun apk(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>?
+
+    /** An XAPK's own `icon.png`, with the app's name from its `manifest.json` (todo §1.0); null otherwise. */
+    private fun bundleIcon(entry: FileEntry, w: Int, h: Int): Thumb.Cover<ImageBitmap>? {
+        if (FileTypes.extension(entry.name) != "xapk") return null
+        return FileSource(File(entry.path)).use { src ->
+            val zip = ZipIndex.open(src) ?: return null
+            val icon = zip.find("icon.png")?.let { zip.read(it) }?.let { decodeBytes(it, w / 2, h / 2) } ?: return null
+            val label = zip.readText("manifest.json", 256 * 1024)?.let { Regex(""""name"\s*:\s*"([^"]+)"""").find(it)?.groupValues?.get(1) }
+            Thumb.Cover(icon, label ?: "XAPK", fit = true)
+        }
+    }
 
     /** SVG / SVGZ ([gzip]) drawn into the tile; null = the icon. */
     protected abstract fun svg(file: File, gzip: Boolean, w: Int, h: Int): Thumb.Cover<ImageBitmap>?

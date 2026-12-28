@@ -43,6 +43,7 @@ import java.io.RandomAccessFile
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.mediaviewer.data.fs.Archives
 
 /** Thumbnails on Android: [ThumbnailEngine] with the platform's decoders (ImageDecoder, MediaMetadataRetriever, MediaStore, PdfRenderer, AndroidSVG). */
 class Thumbnails(
@@ -396,6 +397,8 @@ class Thumbnails(
     }
 
     override fun apk(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? {
+        val ext = path.substringAfterLast('.').lowercase()
+        if (ext == "apks" || ext == "xapk") return bundleApk(path, w, h)
         val pm = packageManager ?: return null
         val info = pm.getPackageArchiveInfo(path, 0)?.applicationInfo ?: return null
         // The archive isn't installed: point the resources at it so the icon and label load.
@@ -407,6 +410,27 @@ class Thumbnails(
         icon.setBounds(0, 0, size, size)
         icon.draw(Canvas(bmp))
         return Thumb.Cover(Still(bmp.asImageBitmap(), size, size), info.loadLabel(pm).toString(), fit = true)
+    }
+
+    /**
+     * A split-APK bundle (`.apks`, `.xapk`; todo §1.0): the icon of its base APK, copied out when it is at
+     * most [BUNDLE_BASE_MAX] bytes, since Android reads app icons only from a file.
+     */
+    private fun bundleApk(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap>? {
+        val dir = Archives.cacheDir ?: return null
+        java.util.zip.ZipFile(path).use { z ->
+            val base = z.getEntry("base.apk")
+                ?: z.entries().asSequence().filter { it.name.endsWith(".apk") && !it.name.substringAfterLast('/').startsWith("config.") }.maxByOrNull { it.size }
+                ?: return null
+            if (base.size !in 1..BUNDLE_BASE_MAX) return null
+            val tmp = File.createTempFile("bundle", ".apk", dir)
+            try {
+                z.getInputStream(base).use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                return apk(tmp.path, w, h)
+            } finally {
+                tmp.delete()
+            }
+        }
     }
 
     /** AndroidSVG (todo §10.10); no file resolver is set, so no external resources are fetched. */
@@ -458,3 +482,5 @@ class Thumbnails(
         private const val MEDIASTORE_MS = 1_500L
     }
 }
+/** Base APKs of bundles up to this size are copied out for their icon. */
+private const val BUNDLE_BASE_MAX = 64L * 1024 * 1024

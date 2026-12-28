@@ -246,6 +246,7 @@ Tiles of other files show a picture when the file has one (todo §1.0), with a b
 | ODT / ODS / ODP | `Thumbnails/thumbnail.png` | the format |
 | DOCX / XLSX / PPTX | `docProps/thumbnail.*` when the app saved one; a DOCX without one shows its paragraphs as a text preview | the format |
 | APK | the app's icon (`getPackageArchiveInfo`, with the archive as its source) | the app's name |
+| XAPK, APKS | an XAPK's own `icon.png` (also on Linux), else the base APK's icon, copied out when it is at most 64 MB (Android) | the app's name |
 | SVG, SVGZ | the drawing scaled into the tile (AndroidSVG 1.4; no external resources are fetched; files over 8 MB keep the icon) | `SVG` |
 | HTML, HTM | the text a reader sees: the title, then a line per block; scripts, styles and comments left out, entities decoded (`DocCovers.htmlText`), in the text font | — |
 | CSV / TSV | the first lines as an aligned table (`CsvPreview`: tab, `;`, `,` or `|` sniffed, quotes kept, cells cut at 18 characters) | `CSV` |

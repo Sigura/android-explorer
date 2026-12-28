@@ -46,7 +46,7 @@ Contents
 
 ### 1.0 Previews for documents, books and folders without media — done (2026-10-29)
 
-Built as planned (README §3.15): PDF, audio covers, EPUB / FB2 / CBZ, ODF and OOXML thumbnails, DOCX text, APK icons, aligned CSV, collages for folders without media. Pure parts tested in `PreviewTest` and `FileTypesTest`. **Still open:** SVG (AndroidSVG, ~100 KB: owner's decision), fonts, ZIP listings, CBR (RAR), split APKs (`.apks` / `.xapk`).
+Built as planned (README §3.15): PDF, audio covers, EPUB / FB2 / CBZ, ODF and OOXML thumbnails, DOCX text, APK icons, aligned CSV, collages for folders without media. Pure parts tested in `PreviewTest` and `FileTypesTest`. **Still open:** fonts. SVG, ZIP listings (archives as folders, §14.1), CBR and split APKs (`.apks` / `.xapk`) done, the last two 2026-12-28 (PR #30).
 
 ### 1a. Text previews — done (README §3.10)
 
