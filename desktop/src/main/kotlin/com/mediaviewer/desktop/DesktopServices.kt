@@ -117,6 +117,8 @@ class LocalFiles(private val paths: List<String>) : DroppedFiles {
 
     override fun ownPaths(): List<String> = paths
 
+    override suspend fun bytes(): Long = paths.sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+
     override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
         FileOps.transfer(paths, destDir, move = false, onProgress)
 }

@@ -1,6 +1,8 @@
 package com.mediaviewer.ui.editor
 
 import androidx.compose.material.icons.rounded.Print
+import com.mediaviewer.data.fs.FileOperations
+import com.mediaviewer.ui.browser.OperationsBar
 import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.domain.model.FileEntry
@@ -142,6 +144,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
     val settings by vm.settings.collectAsState()
+    val operations by FileOperations.ops.collectAsState()
     val busy by vm.busy.collectAsState()
     // Kept in the view model: unsaved text survives the activity being recreated (font size, language).
     val state = remember {
@@ -262,20 +265,22 @@ fun EditorScreen(vm: AppViewModel, screen: Screen.Editor) {
                 }
             }
             if (state.findOpen) FindBar(state, findFocus)
-            Box(
+            Column(
                 Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .imePadding()
                     .background(colours.background)
-                    .textSizeGestures(::zoom),
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .imePadding(),
             ) {
-                val code = LocalCodeFont.current(settings.codeFontBundled)
-                val view = EditorView(colours, settings.editorLineNumbers, settings.editorWhitespace)
-                // A chosen theme's selection colours; *Default* keeps the app's.
-                CompositionLocalProvider(LocalTextSelectionColors provides (colours.selection ?: LocalTextSelectionColors.current)) {
-                    if (state.doc.readOnly) ReadOnlyText(state, settings.editorTextSp, settings.editorWrap, code, view) else EditText(state, settings.editorTextSp, settings.editorWrap, code, view)
+                Box(Modifier.fillMaxWidth().weight(1f).textSizeGestures(::zoom)) {
+                    val code = LocalCodeFont.current(settings.codeFontBundled)
+                    val view = EditorView(colours, settings.editorLineNumbers, settings.editorWhitespace)
+                    // A chosen theme's selection colours; *Default* keeps the app's.
+                    CompositionLocalProvider(LocalTextSelectionColors provides (colours.selection ?: LocalTextSelectionColors.current)) {
+                        if (state.doc.readOnly) ReadOnlyText(state, settings.editorTextSp, settings.editorWrap, code, view) else EditText(state, settings.editorTextSp, settings.editorWrap, code, view)
+                    }
                 }
+                OperationsBar(operations, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh))
             }
         }
         Dialogs(state)

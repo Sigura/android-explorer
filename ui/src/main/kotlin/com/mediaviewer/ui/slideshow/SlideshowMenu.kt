@@ -45,7 +45,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.domain.TextFormat
+import com.mediaviewer.ui.browser.OperationsBar
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.AppViewModel
@@ -63,6 +65,7 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
     val first = remember { FocusRequester() }
     var showInfo by remember { mutableStateOf(false) }
     val e = c.current
+    val operations by FileOperations.ops.collectAsState()
 
     LaunchedEffect(Unit) {
         try {
@@ -153,6 +156,7 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
                 }
                 Text(lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
             }
+            OperationsBar(operations, Modifier.fillMaxWidth())
         }
     }
 }

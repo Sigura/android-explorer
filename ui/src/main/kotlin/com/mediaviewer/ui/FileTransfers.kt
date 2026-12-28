@@ -43,7 +43,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             try {
                 // What is left is written again.
-                op.total(bytesOrUnknown { Archives.contentSize(archive) - (bytesIn(entries) ?: 0L) })
+                op.total(bytesOrUnknown { Archives.contentSize(archive) - bytesIn(entries) })
                 val backup = try {
                     Archives.delete(entries.map { it.path }, archiveCheck(op)) { n -> op.addBytes(n) }
                 } catch (e: java.io.IOException) {
@@ -90,6 +90,8 @@ internal class FileTransfers(private val vm: AppViewModel) {
         destDir: String,
         local: List<File>?,
         stage: (suspend (String, (Int, Int, String) -> Unit) -> FileOps.Result)? = null,
+        /** What [stage] copies, null when it isn't known. */
+        stagedBytes: (suspend () -> Long?)? = null,
         move: Boolean = false,
         after: () -> Unit = {},
     ) {
@@ -107,6 +109,8 @@ internal class FileTransfers(private val vm: AppViewModel) {
             val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "adding-${System.nanoTime()}")
             try {
                 val files = local ?: run {
+                    // Copied into the staging folder, then copied again into the archive with what it holds.
+                    if (stagedBytes != null) op.total(bytesOrUnknown { stagedBytes()?.let { 2 * it + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) } })
                     staging.mkdirs()
                     val r = stage!!(staging.path) { i, n, name -> op.progress(i, n, name) }
                     r.failed.forEach { (p, why) -> errors.readError(p, why) }
@@ -149,20 +153,22 @@ internal class FileTransfers(private val vm: AppViewModel) {
     }
 
     /** An archive that can't be read leaves the total unknown; the operation itself then reports why. */
-    private fun bytesOrUnknown(count: () -> Long?): Long? = try {
+    private inline fun bytesOrUnknown(count: () -> Long?): Long? = try {
         count()
     } catch (e: java.io.IOException) {
         null
     }
 
-    /** The bytes of [entries]: local files and folders, archive entries, files on a device; null when a device folder is among them. */
-    private fun bytesIn(entries: List<FileEntry>): Long? = entries.sumOf { e ->
+    /** The bytes of [entries]: local files and folders, archive entries, files and folders on a device (listed first). */
+    private suspend fun bytesIn(entries: List<FileEntry>): Long = entries.sumOf { e ->
         when {
             Archives.isInside(e.path) -> Archives.sizeOf(e.path) ?: 0L
-            MtpPaths.isMtp(e.path) -> if (e.isFolder) return null else e.size
+            MtpPaths.isMtp(e.path) -> deviceBytes(e)
             else -> File(e.path).walkTopDown().filter { it.isFile }.sumOf { it.length() }
         }
     }
+
+    private suspend fun deviceBytes(e: FileEntry): Long = if (e.isFolder) mtp.list(e.path).sumOf { deviceBytes(it) } else e.size
 
     /**
      * What an archive rewrite runs between entries for [op]: Stop throws, and a pause holds the
@@ -216,7 +222,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         var backup: Archives.Backup? = null
         copyWithSummary(
             destDir, entries.size, move,
-            bytes = { bytesIn(entries)?.let { b -> b + if (move) archiveOf(entries[0].path)!!.let(Archives::contentSize) - b else 0L } },
+            bytes = { bytesIn(entries).let { b -> b + if (move) archiveOf(entries[0].path)!!.let(Archives::contentSize) - b else 0L } },
             undo = if (!move) null else ({
                 val b = backup
                 if (b != null) vm.viewModelScope.launch {
@@ -339,7 +345,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
     private fun transferArchivedToDevice(entries: List<FileEntry>, destDir: String, move: Boolean) {
         val listing = vm.listing.value
         val moved = java.util.Collections.synchronizedList(ArrayList<String>())
-        copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }, bytes = { bytesIn(entries)?.let { b -> 2 * b + if (move) Archives.contentSize(archiveOf(entries[0].path)!!) - b else 0L } }) { progress ->
+        copyWithSummary(destDir, entries.size, move, after = { moved.forEach { listing?.remove(it) } }, bytes = { bytesIn(entries).let { b -> 2 * b + if (move) Archives.contentSize(archiveOf(entries[0].path)!!) - b else 0L } }) { progress ->
             val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "sending-${System.nanoTime()}")
             try {
                 staging.mkdirs()
@@ -375,7 +381,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
     fun importDropped(files: DroppedFiles, destDir: String, shift: Boolean, release: () -> Unit) {
         if (files.count == 0) return release()
         // Into an archive (todo §14.12): always copied in.
-        if (Archives.isKnown(destDir)) return addToArchive(destDir, null, stage = { dir, progress -> files.copyIn(dir, progress) }, after = release)
+        if (Archives.isKnown(destDir)) return addToArchive(destDir, null, stage = { dir, progress -> files.copyIn(dir, progress) }, stagedBytes = { files.bytes() }, after = release)
         val own = if (shift) files.ownPaths() else null
         val plan = DropRules.plan(own, destDir, MtpPaths.isMtp(destDir), shift)
         when (plan.action) {
@@ -388,7 +394,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
                 release()
             }
             DropRules.Action.MOVE -> moveDropped(plan, destDir, release)
-            DropRules.Action.COPY -> copyWithSummary(destDir, files.count, move = false, quietIfNothing = true, after = release) { progress ->
+            DropRules.Action.COPY -> copyWithSummary(destDir, files.count, move = false, quietIfNothing = true, after = release, bytes = { files.bytes() }) { progress ->
                 files.copyIn(destDir, progress)
             }
         }
@@ -508,7 +514,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         undo: (() -> Unit)? = null,
         undoDismissed: () -> Unit = {},
         /** What the work will write, for the speed chart; null when it isn't known. */
-        bytes: (() -> Long?)? = null,
+        bytes: (suspend () -> Long?)? = null,
         work: suspend (onProgress: (index: Int, total: Int, name: String) -> Unit) -> FileOps.Result,
     ) {
         val verb = if (move) "Moving" else "Copying"
@@ -524,7 +530,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             try {
                 // Bytes make the bar move inside large files; counted for plain copies, which write them all.
-                if (bytes != null) op.total(bytesOrUnknown(bytes))
+                if (bytes != null) op.total(bytesOrUnknown { bytes() })
                 val r = work { i, n, item -> op.progress(i, n, item) }
                 withContext(Dispatchers.Main) {
                     when {

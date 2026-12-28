@@ -592,6 +592,39 @@ class ScreenshotTest {
         }
     }
 
+    /** Operations as a bar on the home screen and in the editor; a tap opens their list. Images go to build/. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun operationsShowOnOtherScreens() {
+        val dir = File(storage, "Documents").apply { mkdirs() }
+        val file = File(dir, "Notes.txt").apply { writeText("Shopping list\n") }
+        val copy = com.mediaviewer.data.fs.FileOperations.start(com.mediaviewer.data.fs.FileOperations.Kind.COPY, "Copying 2 items to Photos", count = 2, bytesTotal = 10_000_000L) {}
+        copy.progress(0, 2, "IMG_0001.jpg")
+        copy.addBytes(4_000_000L)
+        try {
+            lateinit var model: AppViewModel
+            launch { vm -> model = vm }
+            compose.onNodeWithText("Copying 2 items to Photos", substring = true).assertExists().performClick()
+            settle()
+            compose.onNodeWithText("1 operation").assertExists()
+            compose.onRoot().captureRoboImage(File("build/operations-home.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            compose.runOnUiThread {
+                model.openFolder(dir.path)
+                model.openText(FolderScanner.entryFor(file, showHidden = false)!!, orElse = { error("not text") })
+            }
+            settle()
+            compose.onNode(hasText("Shopping list", substring = true)).assertExists()
+            compose.onNodeWithText("1 operation").assertDoesNotExist()
+            compose.onNodeWithText("Copying 2 items to Photos", substring = true).assertExists().performClick()
+            settle()
+            compose.onNodeWithText("1 operation").assertExists()
+            compose.onRoot().captureRoboImage(File("build/operations-editor.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        } finally {
+            copy.finish()
+        }
+    }
+
     /** Not a screenshot: Settings has tabs, and its Folder view tab turns details view columns off (todo §14.5). */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")
