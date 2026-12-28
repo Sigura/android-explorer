@@ -84,11 +84,11 @@ import androidx.compose.ui.unit.dp
 import com.mediaviewer.domain.BookTimes
 import com.mediaviewer.domain.PlayerSpeed
 import com.mediaviewer.domain.SleepTimer
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.playback.BookPlayback
 import com.mediaviewer.playback.NowPlaying
 import com.mediaviewer.playback.SleepMode
 import com.mediaviewer.ui.common.TipIconButton
-import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.middleEllipsis
 import kotlinx.coroutines.delay
 import java.io.File
@@ -205,7 +205,7 @@ private fun CompactPlayer(now: NowPlaying, player: BookPlayback<*>, onCompact: (
         Modifier.height(MINI_PLAYER_HEIGHT - 2.dp).padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val time = if (now.durationMs > 0) "${formatDuration(now.positionMs)} / ${formatDuration(now.durationMs)}" else formatDuration(now.positionMs)
+        val time = if (now.durationMs > 0) "${TextFormat.duration(now.positionMs)} / ${TextFormat.duration(now.durationMs)}" else TextFormat.duration(now.positionMs)
         TitleBlock(now, "${now.index + 1} / ${now.count} · $time", onOpenPlayer, Modifier.weight(1f))
         // Phones: the transport buttons only, so the name keeps some room.
         val b = Modifier.size(if (narrow) 40.dp else 48.dp)
@@ -286,11 +286,11 @@ private fun TitleBlock(now: NowPlaying, info: String, onOpenPlayer: () -> Unit, 
 /** `3 / 24 · 2:13:05 / 9:41:00 · 7:28:10 left`; `≈` until every file's duration is known. Music: the file's time. */
 internal fun bookLine(now: NowPlaying, times: BookTimes?): String {
     val files = "${now.index + 1} / ${now.count}"
-    if (now.music) return if (now.durationMs > 0) "$files · ${formatDuration(now.durationMs)}" else files
+    if (now.music) return if (now.durationMs > 0) "$files · ${TextFormat.duration(now.durationMs)}" else files
     if (now.count < 2 || times == null) return files
     val p = times.progress(now.index, now.positionMs, now.durationMs)
     val about = if (p.exact) "" else "≈"
-    return "$files · ${formatDuration(p.elapsedMs)} / $about${formatDuration(p.totalMs)} · $about${formatDuration(p.leftMs(now.speed))} left"
+    return "$files · ${TextFormat.duration(p.elapsedMs)} / $about${TextFormat.duration(p.totalMs)} · $about${TextFormat.duration(p.leftMs(now.speed))} left"
 }
 
 internal fun trackFraction(now: NowPlaying): Float =
@@ -362,7 +362,7 @@ internal fun SeekRow(now: NowPlaying, player: BookPlayback<*>, modifier: Modifie
     val labelStyle = MaterialTheme.typography.labelMedium
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(
-            formatDuration(pos),
+            TextFormat.duration(pos),
             Modifier.width(56.dp),
             textAlign = TextAlign.End,
             maxLines = 1,
@@ -392,7 +392,7 @@ internal fun SeekRow(now: NowPlaying, player: BookPlayback<*>, modifier: Modifie
                             modifier = Modifier.wrapContentSize(unbounded = true).offset(y = (-32).dp),
                         ) {
                             Text(
-                                formatDuration(d.toLong()),
+                                TextFormat.duration(d.toLong()),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -420,10 +420,10 @@ internal fun SeekRow(now: NowPlaying, player: BookPlayback<*>, modifier: Modifie
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 8.dp)
-                .semantics { stateDescription = "${formatDuration(pos)} of ${formatDuration(dur)}" },
+                .semantics { stateDescription = "${TextFormat.duration(pos)} of ${TextFormat.duration(dur)}" },
         )
         Text(
-            if (dur > 0) "−" + formatDuration(((dur - pos).coerceAtLeast(0) / now.speed).toLong()) else "",
+            if (dur > 0) "−" + TextFormat.duration(((dur - pos).coerceAtLeast(0) / now.speed).toLong()) else "",
             Modifier.width(56.dp),
             maxLines = 1,
             style = labelStyle,

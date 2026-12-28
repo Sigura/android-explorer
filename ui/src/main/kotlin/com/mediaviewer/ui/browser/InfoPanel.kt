@@ -28,9 +28,9 @@ import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.thumbs.Thumb
 import com.mediaviewer.domain.CropMode
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
-import com.mediaviewer.ui.common.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,7 +56,7 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
                 listOf(
                     "Folders" to entries.count { it.isFolder }.toString(),
                     "Files" to files.size.toString(),
-                    "Size of files" to formatSize(files.sumOf { it.size }),
+                    "Size of files" to TextFormat.size(files.sumOf { it.size }),
                     "Path" to folderPath,
                 ),
             )
@@ -81,9 +81,9 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
         Rows(
             listOfNotNull(
                 "Type" to typeOf(entry),
-                if (entry.isFolder) inside?.let { "Items" to it.toString() } else "Size" to "${formatSize(entry.size)} (${"%,d".format(entry.size)} bytes)",
+                if (entry.isFolder) inside?.let { "Items" to it.toString() } else "Size" to "${TextFormat.size(entry.size)} (${"%,d".format(entry.size)} bytes)",
                 dims?.let { "Dimensions" to "${it.first} × ${it.second}" },
-                length?.let { "Length" to duration(it) },
+                length?.let { "Length" to TextFormat.duration(it) },
                 entry.mtime.takeIf { it > 0 }?.let { "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) },
                 "Folder" to (File(entry.path).parent ?: ""),
             ),
@@ -127,9 +127,4 @@ private fun typeOf(e: FileEntry): String = when (e.type) {
     else -> FileTypes.mimeType(e.name, e.type).takeIf { it != "*/*" }
         ?: FileTypes.extension(e.name)?.let { "${it.uppercase()} file" }
         ?: "File"
-}
-
-private fun duration(ms: Long): String {
-    val s = ms / 1000
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

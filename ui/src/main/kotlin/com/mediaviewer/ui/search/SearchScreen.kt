@@ -94,6 +94,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.fs.FileFinder
 import com.mediaviewer.data.fs.TextFile
@@ -113,7 +114,6 @@ import com.mediaviewer.ui.browser.ScrollGate
 import com.mediaviewer.ui.browser.StillTileContent
 import com.mediaviewer.ui.browser.TileConfig
 import com.mediaviewer.ui.LocalUiPlatform
-import com.mediaviewer.ui.common.formatSize
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -529,7 +529,7 @@ private fun HitRow(vm: AppViewModel, hit: FileFinder.Hit, q: SearchQuery?, gate:
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                if (!e.isFolder) Text(formatSize(e.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!e.isFolder) Text(TextFormat.size(e.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (e.mtime > 0) {
                     Text(DateFormat.getDateInstance(DateFormat.SHORT).format(Date(e.mtime)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -15,6 +15,7 @@ import com.mediaviewer.data.tags.FileSource
 import com.mediaviewer.domain.Companions
 import com.mediaviewer.domain.CsvPreview
 import com.mediaviewer.domain.RecentPaths
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
@@ -491,7 +492,7 @@ abstract class ThumbnailEngine<F>(
             val name = folderCovers.get(dir) ?: (Companions.coverFor(File(dir).list()?.toList().orEmpty()) ?: "").also { folderCovers.put(dir, it) }
             if (name.isEmpty()) null else decodeStill(File(dir, name).path, w, h)
         } ?: return@watchdog null
-        Thumb.Cover(still, durationMs.takeIf { it > 0 }?.let(::durationLabel), fit = false)
+        Thumb.Cover(still, durationMs.takeIf { it > 0 }?.let(TextFormat::duration), fit = false)
     }
 
     /**
@@ -534,11 +535,6 @@ abstract class ThumbnailEngine<F>(
         val f = File(entry.path)
         if (f.length() > MAX_SVG_BYTES) return@watchdog null
         svg(f, entry.name.endsWith(".svgz", ignoreCase = true), w, h)
-    }
-
-    private fun durationLabel(ms: Long): String {
-        val s = ms / 1000
-        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
     }
 
     // ---------------------------------------------------------------- folders

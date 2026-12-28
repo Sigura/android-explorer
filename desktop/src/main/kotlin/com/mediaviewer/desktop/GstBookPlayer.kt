@@ -20,6 +20,7 @@ import com.mediaviewer.domain.PlayerSpeed
 import com.mediaviewer.domain.ShuffleOrder
 import com.mediaviewer.domain.Skip
 import com.mediaviewer.domain.SleepTimer
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.playback.BookPlayback
 import com.mediaviewer.playback.NowPlaying
@@ -152,7 +153,7 @@ class GstAudio(audioSink: String? = null) : AutoCloseable {
                 p.pause()
                 if (p.getState(ClockTime.fromMillis(PROBE_MS)) != State.PAUSED) return emptyList()
                 val out = ArrayList<Pair<String, String>>()
-                p.queryDuration(Format.TIME).takeIf { it > 0 }?.let { out += "Duration" to durationText(TimeUnit.NANOSECONDS.toMillis(it)) }
+                p.queryDuration(Format.TIME).takeIf { it > 0 }?.let { out += "Duration" to TextFormat.duration(TimeUnit.NANOSECONDS.toMillis(it)) }
                 val tags = if (p.nAudio > 0) p.getAudioTags(0) else null
                 fun string(tag: String) = tags?.takeIf { it.getValueCount(tag) > 0 }?.getString(tag, 0)?.trim()?.takeIf { it.isNotEmpty() }
                 fun number(tag: String) = tags?.takeIf { it.getValueCount(tag) > 0 }?.getNumber(tag, 0)?.toLong()?.takeIf { it > 0 }
@@ -174,11 +175,6 @@ class GstAudio(audioSink: String? = null) : AutoCloseable {
                 p.setState(State.NULL)
                 p.dispose()
             }
-        }
-
-        private fun durationText(ms: Long): String {
-            val s = ms / 1000
-            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
         }
 
         /** An audio file's length from GStreamer, or 0; blocking, at most [PROBE_MS]. */

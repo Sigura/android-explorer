@@ -1,6 +1,7 @@
 package com.mediaviewer.ui.editor
 
 import androidx.compose.material.icons.rounded.Print
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
@@ -127,7 +128,6 @@ import com.mediaviewer.ui.LocalCodeFont
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.common.StepSlider
 import com.mediaviewer.ui.common.TipIconButton
-import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.middleEllipsis
 import com.mediaviewer.ui.common.stepIn
 import com.mediaviewer.ui.common.topInset
@@ -715,7 +715,7 @@ private fun EditorBar(
 private fun info(state: EditorState): String {
     val d = state.doc
     val parts = ArrayList<String>()
-    if (d.readOnly) parts.add(if (d.size > TextFile.EDIT_LIMIT) "Read-only, ${formatSize(d.size)}" else "Read-only")
+    if (d.readOnly) parts.add(if (d.size > TextFile.EDIT_LIMIT) "Read-only, ${TextFormat.size(d.size)}" else "Read-only")
     parts.add(state.language.label)
     parts.add(d.charset.name().uppercase().replace("WINDOWS", "Windows") + if (d.bom) " BOM" else "")
     if (d.crlf) parts.add("CRLF")

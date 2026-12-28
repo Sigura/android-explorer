@@ -45,11 +45,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.AppViewModel
-import com.mediaviewer.ui.common.formatDuration
-import com.mediaviewer.ui.common.formatSize
 import java.text.DateFormat
 import java.util.Date
 
@@ -147,9 +146,9 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
                 val lines = buildList {
                     add(e.path)
                     if (m != null && m.width > 0) add("${m.width} × ${m.height}")
-                    if (e.size > 0) add(formatSize(e.size))
+                    if (e.size > 0) add(TextFormat.size(e.size))
                     if (e.mtime > 0) add(DateFormat.getDateTimeInstance().format(Date(e.mtime)))
-                    if (m != null && m.durationMs > 0) add("Duration ${formatDuration(m.durationMs)}")
+                    if (m != null && m.durationMs > 0) add("Duration ${TextFormat.duration(m.durationMs)}")
                     if (m != null && m.frameCount > 1) add("${m.frameCount} frames")
                 }
                 Text(lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall)

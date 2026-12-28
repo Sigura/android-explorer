@@ -242,18 +242,6 @@ fun middleEllipsis(name: String, max: Int): String {
     return name.take(head) + "…" + name.takeLast(tail)
 }
 
-fun formatSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "%.0f KB".format(bytes / 1024.0)
-    bytes < 1024L * 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
-    else -> "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
-}
-
-fun formatDuration(ms: Long): String {
-    val s = (ms + 500) / 1000
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
-}
-
 /** Local PDFs, text and code, and still images (README §3.11). */
 fun canPrint(e: FileEntry): Boolean = !MtpPaths.isMtp(e.path) && !e.isFolder && when (e.type) {
     MediaType.IMAGE, MediaType.ANIMATED -> true

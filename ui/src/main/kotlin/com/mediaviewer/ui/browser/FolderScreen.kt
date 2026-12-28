@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.canPrint
 import androidx.compose.animation.AnimatedVisibility
@@ -149,7 +150,6 @@ import com.mediaviewer.ui.common.StepSlider
 import com.mediaviewer.ui.common.stepIn
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import com.mediaviewer.ui.common.TipIconButton
-import com.mediaviewer.ui.common.formatSize
 import com.mediaviewer.ui.common.topInset
 import com.mediaviewer.ui.common.volumeIcon
 import kotlinx.coroutines.FlowPreview
@@ -1238,7 +1238,7 @@ private fun FastScroller(grid: LazyGridState, entries: List<FileEntry>, sortBy: 
 private fun bubbleLabel(e: FileEntry, sortBy: SortBy): String = when (sortBy) {
     SortBy.NAME -> e.name.firstOrNull()?.uppercaseChar()?.toString() ?: ""
     SortBy.DATE -> SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date(e.mtime))
-    SortBy.SIZE -> formatSize(e.size)
+    SortBy.SIZE -> TextFormat.size(e.size)
     SortBy.TYPE -> File(e.name).extension.lowercase().ifEmpty { "—" }
 }
 

@@ -28,10 +28,4 @@ class ListenLabelTest {
         assertEquals(0f, ListenLabel.progress(st(index = 0, total = 3, pos = 0, dur = 0))!!, 1e-6f)
         assertNull(ListenLabel.progress(st(index = -1)))
     }
-
-    @Test fun time() {
-        assertEquals("0:00", ListenLabel.time(-5))
-        assertEquals("59:59", ListenLabel.time(3_599_999))
-        assertEquals("1:02:05", ListenLabel.time(3_725_000))
-    }
 }

@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.canPrint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -105,8 +106,6 @@ import com.mediaviewer.domain.SmartCrop
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.domain.model.OtherKind
-import com.mediaviewer.ui.common.formatDuration
-import com.mediaviewer.ui.common.formatSize
 import kotlinx.coroutines.delay
 import kotlin.math.min
 
@@ -698,7 +697,7 @@ private fun BoxScope.StripContent(entry: FileEntry, input: TileInput, gate: Scro
     if (!strip.complete && wantFull && strip.gif) {
         CircularProgressIndicator(Modifier.align(Alignment.TopStart).padding(6.dp).size(18.dp), strokeWidth = 2.dp, color = Color.White)
     }
-    if (strip.gif) Badge(strip.badge) else strip.durationMs?.let { Badge(formatDuration(it)) }
+    if (strip.gif) Badge(strip.badge) else strip.durationMs?.let { Badge(TextFormat.duration(it)) }
 }
 
 /**
@@ -807,7 +806,7 @@ private fun BoxScope.PreviewContent(entry: FileEntry, gate: ScrollGate) {
     }
     val text = thumb as? Thumb.Text
     if (text == null) {
-        OtherContent(entry, iconFor(entry.other), formatSize(entry.size))
+        OtherContent(entry, iconFor(entry.other), TextFormat.size(entry.size))
         return
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
