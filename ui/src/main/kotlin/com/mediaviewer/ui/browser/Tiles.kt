@@ -451,12 +451,10 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         }
         if (!browser.remote) Item(if (many) "Copy ${targets.size} paths" else "Copy path") { browser.copyPaths(targets, platform) }
         if (browser.canCompress) Item("Compress…") { browser.compressing = targets }
-        // Entries in archives don't move out (todo §14.1); all but RAR can be deleted (§14.12).
-        if (!browser.inArchive) {
-            Item("Move to…") { browser.transfer(targets, move = true) }
-            Item("Copy to…") { browser.transfer(targets, move = false) }
-            if (browser.canTrash(targets, platform)) Item("Move to trash") { browser.trash(targets, platform) }
-        }
+        // Out of an archive they are unpacked; they move only out of one that can be written (todo §14.12).
+        if (browser.canDelete) Item("Move to…") { browser.transfer(targets, move = true) }
+        Item("Copy to…") { browser.transfer(targets, move = false) }
+        if (!browser.inArchive && browser.canTrash(targets, platform)) Item("Move to trash") { browser.trash(targets, platform) }
         if (browser.canDelete) Item(if (many) "Delete ${targets.size} items (Del)" else "Delete (Del)") { browser.delete(targets) }
     }
 }

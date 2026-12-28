@@ -323,7 +323,7 @@ class BrowserState(
     }
 
     fun transfer(list: List<FileEntry>, move: Boolean) {
-        if (list.isNotEmpty() && !inArchive) pendingTransfer = Transfer(move, list)
+        if (list.isNotEmpty() && (!move || canDelete)) pendingTransfer = Transfer(move, list)
     }
 
     fun toggle(e: FileEntry) {

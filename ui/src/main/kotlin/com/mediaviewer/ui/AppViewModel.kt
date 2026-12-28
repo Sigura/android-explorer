@@ -1308,6 +1308,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             // Into an archive (todo §14.12): a move takes the files away once they are in it.
             return addToArchive(destDir, entries.map { File(it.path) }, move = move)
         }
+        if (entries.any { Archives.isInside(it.path) }) return transferOutOfArchive(entries, destDir, move)
         if (MtpPaths.isMtp(destDir) || entries.any { MtpPaths.isMtp(it.path) }) {
             // A device on either side (todo §9.5, §9.8 item 2); moved files leave the listing.
             val moved = java.util.Collections.synchronizedList(ArrayList<String>())
@@ -1319,6 +1320,47 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         copyWithSummary(destDir, entries.size, move, after = {
             if (move) entries.forEach { e -> if (!File(e.path).exists()) listing?.remove(e.path) }
         }) { progress -> FileOps.transfer(entries.map { it.path }, destDir, move, progress) }
+    }
+
+    /**
+     * *Copy to…* and *Move to…* from an archive into a folder (todo §14.12): the entries are unpacked
+     * there. A move then writes the archive again without them; its *Undo* puts the old archive back
+     * and deletes the unpacked copies.
+     */
+    private fun transferOutOfArchive(entries: List<FileEntry>, destDir: String, move: Boolean) {
+        if (MtpPaths.isMtp(destDir) || Archives.isKnown(destDir)) {
+            return errors.notify("Entries in an archive can only go to a folder, not to a device or another archive", destDir, log = false)
+        }
+        val out = java.util.Collections.synchronizedList(ArrayList<Pair<String, File>>())
+        var backup: Archives.Backup? = null
+        copyWithSummary(
+            destDir, entries.size, move,
+            undo = if (!move) null else ({
+                val b = backup
+                if (b != null) viewModelScope.launch {
+                    val back = withContext(Dispatchers.IO) {
+                        Archives.restore(b).also { ok ->
+                            if (ok) out.forEach { it.second.deleteRecursively() }
+                            if (ok) FileChanges.changed(*out.map { it.second.path }.toTypedArray())
+                        }
+                    }
+                    if (!back) errors.notify("Can't undo: the archive changed since", b.archive, log = false)
+                }
+            }),
+            undoDismissed = { backup?.let { b -> viewModelScope.launch(Dispatchers.IO) { Archives.discard(b) } } },
+        ) { progress ->
+            val r = Archives.unpack(entries.map { it.path }, File(destDir), progress) { s, t -> out += s to t }
+            if (move && out.isNotEmpty()) {
+                try {
+                    val b = Archives.delete(out.map { it.first })
+                    // Undo is offered only when all of it moved.
+                    if (r.failed.isEmpty()) backup = b else Archives.discard(b)
+                } catch (e: java.io.IOException) {
+                    return@copyWithSummary FileOps.Result(0, out.map { it.first to "unpacked, but the archive couldn't be written: ${e.message}" } + r.failed)
+                }
+            }
+            r
+        }
     }
 
     /**
@@ -1574,6 +1616,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         after: () -> Unit = {},
         /** Offered as *Undo* on the summary when everything went (a drop moved with Shift). */
         undo: (() -> Unit)? = null,
+        undoDismissed: () -> Unit = {},
         work: suspend (onProgress: (index: Int, total: Int, name: String) -> Unit) -> FileOps.Result,
     ) {
         val verb = if (move) "Moving" else "Copying"
@@ -1587,7 +1630,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                         val name = destDir.substringAfterLast('/')
                         when {
                             r.failed.isEmpty() && undo != null && r.done > 0 ->
-                                errors.message(UiMessage("Moved ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, important = true))
+                                errors.message(UiMessage("Moved ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, onDismiss = undoDismissed, important = true))
                             r.failed.isEmpty() -> if (r.done > 0 || !quietIfNothing) errors.notify("${if (move) "Moved" else "Copied"} ${r.done} to $name", log = false)
                             else -> {
                                 r.failed.forEach { (p, why) -> errors.readError(p, why) }

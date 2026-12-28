@@ -389,6 +389,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             // From a device (todo §9.5): start in the last local folder.
             vm,
             when {
+                // Out of an archive: start beside it.
+                inArchive -> Archives.split(listing.path)?.first?.let { File(it).parent } ?: "/"
                 remote -> vm.settingsStore.recent.value.firstOrNull { !MtpPaths.isMtp(it.path) }?.path ?: volumes.firstOrNull()?.path ?: "/"
                 inRecent -> File(t.entries.first().path).parent ?: "/"
                 else -> listing.path
@@ -1449,8 +1451,8 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                     if (recent && single != null) DropdownMenuItem(text = { Text("Open folder") }, onClick = { menu = false; browser.openFolderOf(single) })
                     // Device folders (todo §9): no share, the files aren't on this phone.
                     if (!remote && LocalUiPlatform.current.canShare) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; browser.share(browser.selectedEntries()) })
-                    if (!browser.inArchive) DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })
-                    if (!browser.inArchive) DropdownMenuItem(text = { Text("Copy to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), false) })
+                    if (browser.canDelete) DropdownMenuItem(text = { Text("Move to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), true) })
+                    DropdownMenuItem(text = { Text("Copy to…") }, onClick = { menu = false; browser.transfer(browser.selectedEntries(), false) })
                     val platform = LocalUiPlatform.current
                     if (!remote) DropdownMenuItem(text = { Text("Copy path") }, onClick = { menu = false; browser.copyPaths(browser.selectedEntries(), platform); browser.clearSelection() })
                     if (browser.canCompress) DropdownMenuItem(text = { Text("Compress…") }, onClick = { menu = false; browser.compressing = browser.selectedEntries() })

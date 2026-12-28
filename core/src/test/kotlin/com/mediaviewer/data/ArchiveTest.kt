@@ -240,4 +240,37 @@ class ArchiveTest {
         }
         checkWrites(seven)
     }
+
+    @Test
+    fun `zip, tar gz and 7z unpack folders and files elsewhere`() = runBlocking {
+        Archives.cacheDir = tmp.newFolder("cache")
+        val (dir, sources) = tree()
+        val zip = File(tmp.newFolder("uz"), "album.zip").also { Archive.create(sources, it, ArchiveFormat.ZIP) }
+        val tgz = File(tmp.newFolder("ut"), "album.tar.gz").also { Archive.create(sources, it, ArchiveFormat.TAR_GZ) }
+        val seven = File(tmp.newFolder("us"), "album.7z")
+        SevenZOutputFile(seven).use { z ->
+            for (f in dir.walkTopDown().filter { it != dir }) {
+                z.putArchiveEntry(z.createArchiveEntry(f, f.relativeTo(dir).invariantSeparatorsPath))
+                if (f.isFile) z.write(f.readBytes())
+                z.closeArchiveEntry()
+            }
+        }
+        val src = contents(dir)
+        for (archive in listOf(zip, tgz, seven)) {
+            val out = tmp.newFolder("out-${archive.name}")
+            File(out, "big.bin").writeText("already here")
+            val moved = ArrayList<Pair<String, String>>()
+            val r = Archives.unpack(listOf("${archive.path}/Album", "${archive.path}/big.bin"), out, { _, _, _ -> }) { s, t -> moved += s.substringAfterLast('/') to t.name }
+            assertEquals(archive.name, 2, r.done)
+            assertEquals(archive.name, emptyList<Pair<String, String>>(), r.failed)
+            // The clash gets a number, nothing is overwritten.
+            assertEquals(listOf("Album" to "Album", "big.bin" to "big (1).bin"), moved)
+            assertEquals("already here", File(out, "big.bin").readText())
+            val got = contents(out).filterKeys { it != "big.bin" }.mapKeys { (k, _) -> k.replace("big (1).bin", "big.bin") }
+            assertEquals(archive.name, src, got)
+        }
+        val gone = Archives.unpack(listOf("${zip.path}/nothing.txt"), tmp.newFolder("none"), { _, _, _ -> })
+        assertEquals(0, gone.done)
+        assertEquals("gone from the archive", gone.failed.single().second)
+    }
 }
