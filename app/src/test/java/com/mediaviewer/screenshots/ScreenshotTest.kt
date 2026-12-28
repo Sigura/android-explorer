@@ -14,6 +14,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToNode
+import com.mediaviewer.ui.Overlay
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.geometry.Offset
@@ -271,6 +276,35 @@ class ScreenshotTest {
         // Wider than the default 340 dp; the drag's first few pixels go to the touch slop.
         val width = model!!.settings.value.infoPanelDp
         assertTrue("width $width", width in 341..440)
+    }
+
+    /** Not a screenshot: Settings has tabs, and its Folder view tab turns details view columns off (todo §14.5). */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun settingsTurnColumnsOff() {
+        val root = File(storage, "Columns").apply { mkdirs() }
+        File(root, "Notes.txt").writeText("")
+        var model: AppViewModel? = null
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(detailsView = true, homePanel = false, infoPanel = false) }
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithText("Type").assertExists()
+        compose.runOnUiThread { model!!.showOverlay(Overlay.SETTINGS) }
+        settle()
+        compose.onNodeWithText("Interval").assertExists()
+        compose.onNodeWithText("Folder view").performClick()
+        settle()
+        compose.onNodeWithText("Interval").assertDoesNotExist()
+        // The settings list lies over the folder grid, so it is the last list on screen; the header's "Type" comes first too.
+        compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("Details view columns"))
+        compose.onAllNodesWithText("Type").onLast().performClick()
+        settle()
+        compose.runOnUiThread { model!!.showOverlay(null) }
+        settle()
+        compose.onNodeWithText("Type").assertDoesNotExist()
+        compose.onNodeWithText("Size").assertExists()
     }
 
     /** The details view (Ctrl + 2) with the pictures' dimensions. */

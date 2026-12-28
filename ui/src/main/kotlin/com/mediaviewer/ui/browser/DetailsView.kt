@@ -60,16 +60,31 @@ private const val NAME_MAX = 125
  * Names also come before Type and then Modified: those hide while the name column is narrower than
  * [nameNeed], the longest name (at most [NAME_MAX] characters) needs (todo §14.4).
  */
-class DetailsColumns(width: Dp, nameNeed: Dp = 0.dp) {
+class DetailsColumns(width: Dp, nameNeed: Dp = 0.dp, private val hidden: Set<String> = emptySet()) {
+    // Columns turned off in Settings take no room, so the ones after them fit sooner.
+    private fun w(c: DetailsColumn, dp: Dp) = if (c.key in hidden) 0.dp else dp
+    private val sizeW = w(DetailsColumn.SIZE, SIZE_W)
+    private val dateW = w(DetailsColumn.DATE, DATE_W)
+    private val typeW = w(DetailsColumn.TYPE, TYPE_W)
+    private val dimensionsW = w(DetailsColumn.DIMENSIONS, DIMENSIONS_W)
     private val room = width - THUMB_W - 24.dp - NAME_MIN_W
-    val size = room >= SIZE_W
-    val dimensions = room >= SIZE_W + DATE_W + TYPE_W + DIMENSIONS_W
-    val duration = room >= SIZE_W + DATE_W + TYPE_W + DIMENSIONS_W + DURATION_W
+    val size = DetailsColumn.SIZE.key !in hidden && room >= sizeW
+    val dimensions = DetailsColumn.DIMENSIONS.key !in hidden && room >= sizeW + dateW + typeW + dimensionsW
+    val duration = DetailsColumn.DURATION.key !in hidden && room >= sizeW + dateW + typeW + dimensionsW + DURATION_W
     // The row's padding (12 dp), the name's (24 dp) and the grid's (4 dp).
     private val nameRoom = width - THUMB_W - 40.dp -
         (if (size) SIZE_W else 0.dp) - (if (dimensions) DIMENSIONS_W else 0.dp) - (if (duration) DURATION_W else 0.dp)
-    val type = room >= SIZE_W + DATE_W + TYPE_W && nameRoom - DATE_W - TYPE_W >= nameNeed
-    val date = room >= SIZE_W + DATE_W && (type || nameRoom - DATE_W >= nameNeed)
+    val type = DetailsColumn.TYPE.key !in hidden && room >= sizeW + dateW + TYPE_W && nameRoom - dateW - TYPE_W >= nameNeed
+    val date = DetailsColumn.DATE.key !in hidden && room >= sizeW + DATE_W && (type || nameRoom - DATE_W >= nameNeed)
+}
+
+/** The details view's optional columns, as Settings lists them; [key] is what the setting stores. */
+enum class DetailsColumn(val key: String, val title: String) {
+    SIZE("size", "Size"),
+    DIMENSIONS("dimensions", "Dimensions"),
+    DURATION("duration", "Duration"),
+    DATE("modified", "Modified"),
+    TYPE("type", "Type"),
 }
 
 /** How wide the details view's longest name is, shortened to [NAME_MAX] characters. */
