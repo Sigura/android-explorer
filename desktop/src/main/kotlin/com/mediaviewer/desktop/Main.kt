@@ -33,6 +33,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -46,6 +47,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.rememberWindowState
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.platform.Log
@@ -89,6 +94,8 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 private object StderrLog : LogSink {
     override fun d(tag: String, msg: String, t: Throwable?) = Unit
@@ -160,6 +167,59 @@ fun main(args: Array<String>) {
     }
 }
 
+/**
+ * Where the last window was, and how large, in `$XDG_STATE_HOME/media-viewer/window.properties`: new windows
+ * open there, or maximised. The slideshow's full screen isn't kept, and a maximised window keeps the size
+ * it goes back to.
+ */
+private object WindowPlace {
+    private val file get() = File(DesktopPaths.state, "window.properties")
+
+    fun read(): WindowState {
+        val p = java.util.Properties()
+        try {
+            file.inputStream().use(p::load)
+        } catch (e: IOException) {
+            // First start, or unreadable: the default place.
+        }
+        fun dp(key: String) = p.getProperty(key)?.toFloatOrNull()?.dp
+        val w = dp("width") ?: 1200.dp
+        val h = dp("height") ?: 800.dp
+        val x = dp("x")
+        val y = dp("y")
+        return WindowState(
+            placement = if (p.getProperty("maximized") == "true") WindowPlacement.Maximized else WindowPlacement.Floating,
+            position = if (x != null && y != null) WindowPosition(x, y) else WindowPosition.PlatformDefault,
+            size = DpSize(w, h),
+        )
+    }
+
+    fun write(state: WindowState) {
+        if (state.placement == WindowPlacement.Fullscreen || state.isMinimized) return
+        val p = java.util.Properties()
+        try {
+            file.inputStream().use(p::load)
+        } catch (e: IOException) {
+            // Nothing kept yet.
+        }
+        p["maximized"] = (state.placement == WindowPlacement.Maximized).toString()
+        if (state.placement == WindowPlacement.Floating) {
+            p["width"] = state.size.width.value.toString()
+            p["height"] = state.size.height.value.toString()
+            if (state.position.isSpecified) {
+                p["x"] = state.position.x.value.toString()
+                p["y"] = state.position.y.value.toString()
+            }
+        }
+        try {
+            file.parentFile.mkdirs()
+            file.outputStream().use { p.store(it, null) }
+        } catch (e: IOException) {
+            Log.w("WindowPlace", "can't keep the window's place: ${e.message}")
+        }
+    }
+}
+
 /** MPRIS *Raise*: the app's front window, out of the minimised state. */
 private fun raiseWindow() = java.awt.EventQueue.invokeLater {
     val f = java.awt.Frame.getFrames().firstOrNull { it.isShowing } ?: return@invokeLater
@@ -175,7 +235,13 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
     LaunchedEffect(Unit) { w.start?.let { vm.openGiven(it.path) } }
     val listing by vm.listing.collectAsState()
     val title = listing?.path?.let { File(it).name.ifEmpty { it } }
-    val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
+    val windowState = remember { WindowPlace.read() }
+    LaunchedEffect(windowState) {
+        snapshotFlow { Triple(windowState.placement, windowState.size, windowState.position) }.collectLatest {
+            delay(500)
+            WindowPlace.write(windowState)
+        }
+    }
     val slideshow = remember(windowState) { DesktopSlideshowPlatform(windowState) }
     Window(
         onCloseRequest = onClose,
