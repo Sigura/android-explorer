@@ -120,6 +120,9 @@ object FileSearch {
         return compile(source, matchCase, Pattern.MULTILINE)
     }
 
+    /** The folder filter: the entries [re] finds a match in the name of (a [contentRegex]), in order. */
+    fun keepNames(entries: List<FileEntry>, re: Regex): List<FileEntry> = entries.filter { re.containsMatchIn(it.name) }
+
     private fun compile(source: String, matchCase: Boolean, extra: Int = 0): Regex {
         val flags = extra or if (matchCase) 0 else Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
         return Pattern.compile(source, flags).toRegex()

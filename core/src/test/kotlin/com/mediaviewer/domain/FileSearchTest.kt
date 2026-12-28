@@ -1,5 +1,7 @@
 package com.mediaviewer.domain
 
+import com.mediaviewer.domain.model.FileEntry
+import com.mediaviewer.domain.model.MediaType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -31,6 +33,15 @@ class FileSearchTest {
         assertTrue(re.containsMatchIn("a+b (1).txt"))
         assertFalse(re.containsMatchIn("aab 1.txt"))
         assertTrue(name("[draft]*").containsMatchIn("[draft] plan.md"))
+    }
+
+    @Test fun folderFilterPlainTextOrRegex() {
+        val files = listOf("IMG_0012.jpg", "a.b.txt", "axb.txt", "Notes.md").map { FileEntry("/f/$it", it, MediaType.IMAGE, 1, 0) }
+        fun keep(text: String, regex: Boolean) = FileSearch.keepNames(files, FileSearch.contentRegex(text, regex, matchCase = false, wholeWord = false)!!).map { it.name }
+        assertEquals(listOf("a.b.txt"), keep("a.b", regex = false))
+        assertEquals(listOf("a.b.txt", "axb.txt"), keep("a.b", regex = true))
+        assertEquals(listOf("IMG_0012.jpg"), keep("^img_\\d+\\.jpg$", regex = true))
+        assertEquals(listOf("Notes.md"), keep("NOTES", regex = false))
     }
 
     @Test fun cyrillicIgnoresCase() {
