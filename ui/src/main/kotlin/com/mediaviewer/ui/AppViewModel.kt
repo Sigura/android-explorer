@@ -1291,6 +1291,15 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         _undoRequests.tryEmit(Unit)
     }
 
+    private val _folderTyping = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** Letters typed while focus was outside the file list (side panel, toolbar, none): the open folder filters by them. */
+    val folderTyping: SharedFlow<String> = _folderTyping.asSharedFlow()
+
+    fun typeInFolder(text: String) {
+        if (screen.value is Screen.Folder) _folderTyping.tryEmit(text)
+    }
+
     /** F5: the open folder listed again from disk. */
     fun reload() {
         val l = _listing.value ?: return

@@ -101,6 +101,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -319,6 +320,14 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
     }
     platform.BackHandler(enabled = filtering || filterBar) { clearFilter() }
+    LaunchedEffect(Unit) {
+        vm.folderTyping.collect { typed ->
+            if (browser.placing || browser.arranging) return@collect
+            filter += typed
+            filterBar = true
+            filterFocus++
+        }
+    }
     // … and *Place before…* before that.
     platform.BackHandler(enabled = browser.placing) { browser.placing = false }
     // A favourite placed from the menu: the grid follows it once the listing has its new order.
@@ -456,7 +465,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 val ctrl = ev.isCtrlPressed
                 val shift = ev.isShiftPressed
                 val alt = ev.isAltPressed
-                val typed = ev.utf16CodePoint.takeIf { !ctrl && !alt && it >= 0x20 && it != 0x7f }?.let { String(Character.toChars(it)) }
+                val typed = typedText(ev)
                 val canMake = makeIn != null && !browser.selectionMode
                 // Keys as in Dolphin (README §2, "Desktops"); letters and digits without Ctrl or Alt filter the folder.
                 when {
@@ -1297,3 +1306,7 @@ private fun listenStatus(path: String, now: NowPlaying?, books: Map<String, Fold
     if (h.currentPath == null && !h.finished) return null
     return ListenStatus(h.index, h.total, h.positionMs, h.durationMs, h.finished)
 }
+
+/** The character a key press types, without Ctrl or Alt held; null for other keys. */
+fun typedText(ev: KeyEvent): String? =
+    ev.utf16CodePoint.takeIf { !ev.isCtrlPressed && !ev.isAltPressed && it >= 0x20 && it != 0x7f }?.let { String(Character.toChars(it)) }
