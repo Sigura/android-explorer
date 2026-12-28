@@ -725,7 +725,7 @@ class GstBookPlayer(
     }
 }
 
-/** Covers on Linux: image files through Skia, a video's frame at 10 % through GStreamer. Pictures inside audio files aren't read yet. */
+/** Covers on Linux: the picture inside an audio file ([MediaTags]) and image files through Skia, a video's frame at 10 % through GStreamer. */
 object DesktopTrackPictures : TrackPictures<ImageBitmap> {
     override fun tags(file: File, px: Int, frame: Boolean): TrackTags<ImageBitmap> {
         if (!frame) {

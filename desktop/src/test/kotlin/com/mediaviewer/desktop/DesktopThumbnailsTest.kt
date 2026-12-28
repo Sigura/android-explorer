@@ -85,4 +85,25 @@ class DesktopThumbnailsTest {
         assertEquals(3, folder.itemCount)
         assertEquals(3, folder.groups[0]!!.size)
     }
+
+    @Test
+    fun audioTileShowsThePictureInsideAndTheLength() {
+        assertTrue("GStreamer must be installed for this test", GstRuntime.available)
+        val png = png(File(tmp.root, "art.png"), 40, 20).readBytes()
+        fun be32(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
+        val apic = byteArrayOf(0) + "image/png".toByteArray() + byteArrayOf(0, 3, 0) + png
+        val frame = "APIC".toByteArray() + be32(apic.size) + byteArrayOf(0, 0) + apic
+        val syncsafe = byteArrayOf((frame.size ushr 21 and 0x7F).toByte(), (frame.size ushr 14 and 0x7F).toByte(), (frame.size ushr 7 and 0x7F).toByte(), (frame.size and 0x7F).toByte())
+        // A 2 s silent WAV behind the ID3 tag: GStreamer strips the tag and finds the WAV.
+        val rate = 8_000
+        val pcm = 2 * rate * 2
+        fun le(v: Int, n: Int) = ByteArray(n) { (v ushr (8 * it)).toByte() }
+        val wav = "RIFF".toByteArray() + le(36 + pcm, 4) + "WAVEfmt ".toByteArray() + le(16, 4) + le(1, 2) + le(1, 2) +
+            le(rate, 4) + le(rate * 2, 4) + le(2, 2) + le(16, 2) + "data".toByteArray() + le(pcm, 4) + ByteArray(pcm)
+        val f = File(tmp.root, "song.wav").apply { writeBytes("ID3".toByteArray() + byteArrayOf(3, 0, 0) + syncsafe + frame + wav) }
+        val cover = load(thumbs(), f).last() as Thumb.Cover
+        assertEquals(40, cover.still.srcWidth)
+        assertEquals(20, cover.still.srcHeight)
+        assertEquals("0:02", cover.badge)
+    }
 }
