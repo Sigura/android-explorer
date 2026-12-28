@@ -612,13 +612,13 @@ private fun BoxScope.PlayingBadge() {
 
 /** A file's still thumbnail and name, without the tile's gestures: the tiles of *Arrange favourites* and of search results. */
 @Composable
-internal fun BoxScope.StillTileContent(entry: FileEntry, gate: ScrollGate, name: Boolean = true) {
+internal fun BoxScope.StillTileContent(entry: FileEntry, gate: ScrollGate, name: Boolean = true, thumb: TileState? = null) {
     val input = remember(entry.path) { TileInput() }
     when (entry.type) {
         MediaType.FOLDER -> CenterIcon(Icons.Rounded.Folder, null)
-        MediaType.IMAGE, MediaType.ANIMATED, MediaType.VIDEO -> ImageContent(entry, input, gate)
+        MediaType.IMAGE, MediaType.ANIMATED, MediaType.VIDEO -> ImageContent(entry, input, gate, thumb ?: rememberThumb(entry, gate))
         MediaType.PARTIAL -> OtherContent(entry, Icons.Rounded.Downloading, "incomplete")
-        MediaType.OTHER -> PreviewContent(entry, gate)
+        MediaType.OTHER -> PreviewContent(entry, gate, thumb ?: rememberThumb(entry, gate))
     }
     if (name) NameOverlay(entry.name)
 }
@@ -637,8 +637,7 @@ private fun iconFor(kind: OtherKind): ImageVector = when (kind) {
 }
 
 @Composable
-private fun BoxScope.ImageContent(entry: FileEntry, input: TileInput, gate: ScrollGate) {
-    val st = rememberThumb(entry, gate)
+private fun BoxScope.ImageContent(entry: FileEntry, input: TileInput, gate: ScrollGate, st: TileState = rememberThumb(entry, gate)) {
     SideEffect { input.noThumb = st is TileState.Failed }
     when (st) {
         is TileState.Ready -> when (val t = st.thumb) {
@@ -800,8 +799,8 @@ internal fun BoxScope.Collage(stills: List<Still<ImageBitmap>>) {
  * cover, page or icon with a badge (todo §1.0). The icon stays until a preview is ready, and when there is none.
  */
 @Composable
-private fun BoxScope.PreviewContent(entry: FileEntry, gate: ScrollGate) {
-    val thumb = (rememberThumb(entry, gate) as? TileState.Ready)?.thumb
+private fun BoxScope.PreviewContent(entry: FileEntry, gate: ScrollGate, st: TileState = rememberThumb(entry, gate)) {
+    val thumb = (st as? TileState.Ready)?.thumb
     if (thumb is Thumb.Cover) {
         CoverContent(thumb)
         return

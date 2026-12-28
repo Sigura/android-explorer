@@ -63,12 +63,30 @@ class ScreenshotTest {
             File(root, name).apply { mkdirs() }.also { dir -> repeat(count) { j -> landscape(File(dir, "IMG_%04d.png".format(i * 10 + j)), seed = i * 4 + j) } }
         }
         launch { vm ->
+            // Settings and recent folders outlive a test in this JVM: detailsView() turns the panel off.
+            vm.settingsStore.update { it.copy(detailsView = false, homePanel = true) }
+            vm.settingsStore.recent.value.forEach { vm.removeRecent(it.path) }
             dirs.forEach { vm.openFolder(it.path) }
             vm.toggleFavourite(dirs[2].path)
             vm.openFolder(dirs[0].path)
         }
         compose.onNodeWithText("Choose a folder").assertDoesNotExist()
         capture("home-panel.png")
+    }
+
+    /** The details view (Ctrl + 2) with the pictures' dimensions. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun detailsView() {
+        val root = File(storage, "Pictures").apply { mkdirs() }
+        File(root, "Alps").mkdirs()
+        repeat(6) { landscape(File(root, "PXL_2026%04d.png".format(it)), seed = it, w = 1200 + it * 160, h = 800 + it * 90) }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(detailsView = true, homePanel = false) }
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithText("1200 × 800").assertExists()
+        capture("details.png")
     }
 
     /** The editor's Kotlin colouring, on one of the app's own files. */

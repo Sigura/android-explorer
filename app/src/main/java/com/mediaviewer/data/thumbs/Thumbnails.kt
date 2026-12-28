@@ -66,7 +66,7 @@ class Thumbnails(
                 dec.setTargetSize(max(1, (sw * s).roundToInt()), max(1, (sh * s).roundToInt()))
                 dec.setOnPartialImageListener { true } // show what was decoded of a truncated file
             }
-            return Still(bmp.asImageBitmap(), bmp.width, bmp.height)
+            return Still(bmp.asImageBitmap(), sw, sh)
         }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, o)
@@ -76,7 +76,7 @@ class Thumbnails(
         while (o.outWidth / (sample * 2) >= o.outWidth * s && o.outHeight / (sample * 2) >= o.outHeight * s) sample *= 2
         val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw IllegalStateException("decode failed")
-        return Still(bmp.asImageBitmap(), bmp.width, bmp.height)
+        return Still(bmp.asImageBitmap(), o.outWidth, o.outHeight)
     }
 
     override fun decodeRemote(bytes: ByteArray, w: Int, h: Int): Still<ImageBitmap> {
