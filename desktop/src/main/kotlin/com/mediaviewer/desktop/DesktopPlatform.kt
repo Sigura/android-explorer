@@ -71,6 +71,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.io.IOException
 import java.net.URI
+import com.mediaviewer.ui.VideoControls
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 
 /** [UiPlatform] of the Linux window: always mouse and keyboard, never a TV. */
 class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, private val onNewWindow: (String) -> Unit) : UiPlatform {
@@ -207,7 +210,7 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
      * scaled by GStreamer to the size the tile shows. GIFs keep their strip.
      */
     @Composable
-    override fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) {
+    override fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int, controls: VideoControls?) {
         if (entry.type != MediaType.VIDEO || !GstRuntime.available) return
         DisposableEffect(entry.path) {
             liveSlots.add(entry.path)
@@ -223,10 +226,12 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
             val s = maxOf(tileW.toFloat() / srcW, tileH.toFloat() / srcH)
             (srcW * s).roundToInt().coerceAtLeast(1) to (srcH * s).roundToInt().coerceAtLeast(1)
         } else tileW to tileH
-        val player = remember(entry.path, w, h) { GstVideo(w, h, audio = false) }
+        // Tiles decode no sound at all; the information panel's video can be unmuted.
+        val player = remember(entry.path, w, h, controls != null) { GstVideo(w, h, audio = controls != null) }
         DisposableEffect(player) {
             val opened = scope.launch(Dispatchers.IO) {
                 player.open(File(entry.path))
+                if (controls != null) player.volume = if (controls.muted) 0.0 else 1.0
                 player.play()
                 player.ended.collect { if (it) { player.seekTo(0); player.play() } }
             }
@@ -235,6 +240,29 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
                 scope.launch(Dispatchers.IO) {
                     opened.cancelAndJoin()
                     player.close()
+                }
+            }
+        }
+        if (controls != null) {
+            LaunchedEffect(player) {
+                while (true) {
+                    val (pos, dur) = withContext(Dispatchers.IO) { player.positionMs() to player.durationMs() }
+                    if (controls.seekTo == null) controls.positionMs = pos
+                    controls.durationMs = dur
+                    delay(250)
+                }
+            }
+            // The first values were applied when the video opened.
+            LaunchedEffect(player) {
+                snapshotFlow { controls.playing }.drop(1).collect { play -> withContext(Dispatchers.IO) { if (play) player.play() else player.pause() } }
+            }
+            LaunchedEffect(player) {
+                snapshotFlow { controls.muted }.drop(1).collect { m -> withContext(Dispatchers.IO) { player.volume = if (m) 0.0 else 1.0 } }
+            }
+            LaunchedEffect(player) {
+                snapshotFlow { controls.seekTo }.filterNotNull().collect { ms ->
+                    withContext(Dispatchers.IO) { player.seekTo(ms) }
+                    controls.seekTo = null
                 }
             }
         }

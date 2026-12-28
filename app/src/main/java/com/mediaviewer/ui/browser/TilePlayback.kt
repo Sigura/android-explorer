@@ -35,6 +35,11 @@ import com.mediaviewer.domain.SmartCrop
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
 import java.io.File
+import com.mediaviewer.ui.VideoControls
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * Live playback slots for selected GIF / video tiles (README §4.3). Tiles queue in the order they
@@ -58,7 +63,7 @@ private const val TILE_BUFFER_BYTES = 8 * 1024 * 1024
  * crop. Draws over the strip frame, which stays visible until the first frame is ready.
  */
 @Composable
-fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) {
+fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int, controls: VideoControls? = null) {
     DisposableEffect(entry.path) {
         LiveSlots.queue.add(entry.path)
         onDispose { LiveSlots.queue.remove(entry.path) }
@@ -68,7 +73,7 @@ fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) {
     val cfg = LocalTileConfig.current
     val crop = SmartCrop.shouldCrop(srcW, srcH, cfg.sizePx.width.toFloat(), cfg.sizePx.height.toFloat(), cfg.cropMode, cfg.cropThresholdPct)
     if (entry.type == MediaType.VIDEO) {
-        LiveVideo(entry, srcW, srcH, crop)
+        LiveVideo(entry, srcW, srcH, crop, controls)
     } else {
         val ctx = LocalContext.current
         val request = remember(entry.path, cfg.sizePx) {
@@ -84,19 +89,22 @@ fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int) {
 }
 
 @Composable
-private fun BoxScope.LiveVideo(entry: FileEntry, srcW: Int, srcH: Int, crop: Boolean) {
+private fun BoxScope.LiveVideo(entry: FileEntry, srcW: Int, srcH: Int, crop: Boolean, controls: VideoControls?) {
     val ctx = LocalContext.current
     var shown by remember(entry.path) { mutableStateOf(false) }
-    val player = remember(entry.path) {
+    val player = remember(entry.path, controls != null) {
         val renderers = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         ExoPlayer.Builder(ctx, renderers)
             .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(TILE_BUFFER_BYTES).build())
             .build().apply {
                 volume = 0f
-                // Muted anyway: skip the audio decoder and its share of the buffer.
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-                    .build()
+                // Tiles stay muted: skip the audio decoder and its share of the buffer. The information
+                // panel's video can be unmuted (todo §14.7).
+                if (controls == null) {
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                        .build()
+                }
                 repeatMode = Player.REPEAT_MODE_ONE
                 setMediaItem(MediaItem.fromUri(Uri.fromFile(File(entry.path))))
                 addListener(object : Player.Listener {
@@ -113,7 +121,7 @@ private fun BoxScope.LiveVideo(entry: FileEntry, srcW: Int, srcH: Int, crop: Boo
         val obs = LifecycleEventObserver { _, ev ->
             when (ev) {
                 Lifecycle.Event.ON_STOP -> player.pause()
-                Lifecycle.Event.ON_START -> player.play()
+                Lifecycle.Event.ON_START -> if (controls?.playing != false) player.play()
                 else -> Unit
             }
         }
@@ -121,6 +129,23 @@ private fun BoxScope.LiveVideo(entry: FileEntry, srcW: Int, srcH: Int, crop: Boo
         onDispose {
             lifecycle.removeObserver(obs)
             player.release()
+        }
+    }
+    if (controls != null) {
+        LaunchedEffect(player) {
+            while (true) {
+                if (controls.seekTo == null) controls.positionMs = player.currentPosition
+                controls.durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+                delay(250)
+            }
+        }
+        LaunchedEffect(player) { snapshotFlow { controls.playing }.collect { player.playWhenReady = it } }
+        LaunchedEffect(player) { snapshotFlow { controls.muted }.collect { player.volume = if (it) 0f else 1f } }
+        LaunchedEffect(player) {
+            snapshotFlow { controls.seekTo }.filterNotNull().collect { ms ->
+                player.seekTo(ms)
+                controls.seekTo = null
+            }
         }
     }
     // A TextureView (not a SurfaceView) so the tile's clip, rounding and focus scale apply.
