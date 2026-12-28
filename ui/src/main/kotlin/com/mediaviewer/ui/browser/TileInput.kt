@@ -146,17 +146,30 @@ fun Modifier.tileGestures(
                 onDragOut()
                 return@awaitEachGesture
             }
-            if (mods.isCtrlPressed || mods.isShiftPressed || isSelectionMode()) {
+            val plain = !mods.isCtrlPressed && !mods.isShiftPressed
+            val now = SystemClock.uptimeMillis()
+            // The second click of a double-click that toggled or opened at once: on this tile, or on the
+            // one in the same place in the folder it opened.
+            if (plain && now - lastInstantClick < viewConfiguration.doubleTapTimeoutMillis) return@awaitEachGesture
+            if (!plain || isSelectionMode()) {
+                lastInstantClick = if (plain) now else 0L
                 onDesktopClick(mods.isCtrlPressed, mods.isShiftPressed)
                 return@awaitEachGesture
             }
             val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitAnyButtonDown() }
-            if (second != null) {
-                second.consume()
-                onSelect()
-                waitForUpOrCancellation()
-            } else {
-                onTap()
+            when {
+                second == null -> onTap()
+                // Left, then right: the context menu, not a double-click.
+                currentEvent.buttons.isSecondaryPressed -> {
+                    second.consume()
+                    onContextMenu(second.position)
+                    waitForUpOrCancellation()
+                }
+                else -> {
+                    second.consume()
+                    onSelect()
+                    waitForUpOrCancellation()
+                }
             }
             return@awaitEachGesture
         }
@@ -228,6 +241,9 @@ fun Modifier.tileGestures(
         }
     }
 }
+
+/** When a desktop click last toggled or opened at once, for every tile: the next folder's tiles too. */
+private var lastInstantClick = 0L
 
 /**
  * [awaitFirstDown] without its button filter: on the desktop (Compose Multiplatform) it waits for the

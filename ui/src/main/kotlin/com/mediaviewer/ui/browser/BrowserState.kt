@@ -74,7 +74,8 @@ class BrowserState(
     private fun selectable(e: FileEntry) = !RecentPaths.isRecent(e.path)
 
     private var dragAnchor = -1
-    private var clickAnchor = -1
+    /** Where `Shift` + arrows start ([extendTo]): the last clicked item, or the focused one when the range began. */
+    private var rangeAnchor: String? = null
     private var dragSelecting = true
     private var dragBase: Set<String> = emptySet()
 
@@ -192,7 +193,7 @@ class BrowserState(
             selectionMode && e.isFolder -> open(e)
             selectionMode -> toggle(e)
         }
-        clickAnchor = entries.indexOfFirst { it.path == e.path }
+        rangeAnchor = e.path
     }
 
     /**
@@ -202,8 +203,15 @@ class BrowserState(
     fun extendTo(e: FileEntry) {
         val idx = entries.indexOfFirst { it.path == e.path }
         if (idx < 0) return
-        if (clickAnchor !in entries.indices) clickAnchor = focused?.let { f -> entries.indexOfFirst { it.path == f.path } }?.takeIf { it >= 0 } ?: idx
-        selection = (minOf(clickAnchor, idx)..maxOf(clickAnchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }.toSet()
+        val anchorPath = rangeAnchor?.takeIf { a -> entries.any { it.path == a } } ?: focused?.path ?: e.path
+        rangeAnchor = anchorPath
+        val anchor = entries.indexOfFirst { it.path == anchorPath }.takeIf { it >= 0 } ?: idx
+        selection = (minOf(anchor, idx)..maxOf(anchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }.toSet()
+    }
+
+    /** A plain arrow, Esc or a new selection: the next `Shift` + arrow starts from the focused item. */
+    fun resetRange() {
+        rangeAnchor = null
     }
 
     /** What a context-menu action applies to: the selection if [e] is part of it, else [e] alone. */
@@ -294,6 +302,7 @@ class BrowserState(
 
     fun clearSelection() {
         selection = emptySet()
+        rangeAnchor = null
         placing = false
     }
 

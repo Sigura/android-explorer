@@ -109,7 +109,8 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
  * an arrow moves into the folder (README §2, "Desktops"). The file list takes its own keys first.
  */
 fun folderKeyFromOutside(vm: AppViewModel, ev: KeyEvent, arrows: Boolean): Boolean {
-    if (ev.type != KeyEventType.KeyDown || vm.screen.value !is Screen.Folder) return false
+    // Settings, search, trash and the player lie over the folder and keep their keys.
+    if (ev.type != KeyEventType.KeyDown || vm.screen.value !is Screen.Folder || vm.overlay.value != null) return false
     val typed = typedText(ev)
     val plain = !ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed && !ev.isMetaPressed
     when {
