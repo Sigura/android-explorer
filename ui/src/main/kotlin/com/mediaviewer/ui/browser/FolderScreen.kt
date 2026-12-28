@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
@@ -88,6 +89,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -136,6 +138,7 @@ import com.mediaviewer.data.history.LECTURE_YES
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.domain.Book
 import com.mediaviewer.domain.BookKind
+import com.mediaviewer.domain.FileSearch
 import com.mediaviewer.domain.ListenStatus
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SortBy
@@ -152,12 +155,15 @@ import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import com.mediaviewer.ui.common.TipIconButton
 import com.mediaviewer.ui.common.topInset
 import com.mediaviewer.ui.common.volumeIcon
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.regex.PatternSyntaxException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -193,9 +199,27 @@ fun autoTileDp(width: Dp, tv: Boolean): Int {
 fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val settings by vm.settings.collectAsState()
     val listed by listing.entries.collectAsState()
-    // Type to filter (as in Dolphin): typed text keeps the names that contain it; Esc clears it.
+    // Dolphin's filter bar (Ctrl + I, or typing): plain text or a regular expression, matched off the UI thread.
     var filter by remember(listing.path) { mutableStateOf("") }
-    val entries = remember(listed, filter) { if (filter.isEmpty()) listed else listed.filter { it.name.contains(filter, ignoreCase = true) } }
+    var filterRegex by remember { mutableStateOf(false) }
+    var filterBar by remember(listing.path) { mutableStateOf(false) }
+    var filterFocus by remember { mutableIntStateOf(0) }
+    val pattern = remember(filter, filterRegex) {
+        try {
+            Result.success(FileSearch.contentRegex(filter, filterRegex, matchCase = false, wholeWord = false))
+        } catch (e: PatternSyntaxException) {
+            Result.failure(e)
+        }
+    }
+    val filterError = pattern.exceptionOrNull()?.let { (it as PatternSyntaxException).description }
+    // A bad expression keeps the last result; the field says why.
+    val filtered by produceState<List<FileEntry>?>(null, listed, pattern) {
+        if (pattern.isFailure) return@produceState
+        val re = pattern.getOrNull()
+        value = if (re == null) null else withContext(Dispatchers.Default) { FileSearch.keepNames(listed, re) }
+    }
+    val filtering = filter.isNotEmpty()
+    val entries = if (filtering) filtered ?: listed else listed
     val status by listing.status.collectAsState()
     val focusTarget by vm.focusTarget.collectAsState()
     val volumes by vm.volumes.collectAsState()
@@ -294,7 +318,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     LaunchedEffect(status) { if (status == FolderListing.Status.DONE) browser.restoreSelection() }
     // Back leaves selection mode first, instead of going up and losing the selection.
     platform.BackHandler(enabled = browser.selectionMode) { browser.clearSelection() }
-    platform.BackHandler(enabled = filter.isNotEmpty()) { filter = "" }
+    fun clearFilter() {
+        filter = ""
+        filterBar = false
+        try {
+            rootFocus.requestFocus()
+        } catch (e: IllegalStateException) {
+        }
+    }
+    platform.BackHandler(enabled = filtering || filterBar) { clearFilter() }
     // … and *Place before…* before that.
     platform.BackHandler(enabled = browser.placing) { browser.placing = false }
     // A favourite placed from the menu: the grid follows it once the listing has its new order.
@@ -436,12 +468,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 val canMake = makeIn != null && !browser.selectionMode
                 // Keys as in Dolphin (README §2, "Desktops"); letters and digits without Ctrl or Alt filter the folder.
                 when {
-                    typed != null && (typed != " " || filter.isNotEmpty()) && !browser.placing && !browser.arranging -> {
+                    typed != null && (typed != " " || filtering) && !browser.placing && !browser.arranging -> {
                         filter += typed
+                        filterBar = true
+                        filterFocus++
                         true
                     }
-                    ev.key == Key.Escape && filter.isNotEmpty() && !browser.placing && !browser.selectionMode -> { filter = ""; true }
-                    ev.key == Key.Backspace && filter.isNotEmpty() -> { filter = filter.dropLast(1); true }
+                    ctrl && ev.key == Key.I && !browser.placing && !browser.arranging -> { filterBar = true; filterFocus++; true }
+                    ev.key == Key.Escape && (filtering || filterBar) && !browser.placing && !browser.selectionMode -> { clearFilter(); true }
+                    ev.key == Key.Backspace && filtering -> { filter = filter.dropLast(1); true }
                     ctrl && (ev.key == Key.Plus || ev.key == Key.Equals || ev.key == Key.NumPadAdd) -> zoom(1).let { true }
                     ctrl && (ev.key == Key.Minus || ev.key == Key.NumPadSubtract) -> zoom(-1).let { true }
                     ctrl && (ev.key == Key.Zero || ev.key == Key.NumPad0) -> vm.settingsStore.update { it.copy(tileAuto = true) }.let { true }
@@ -622,6 +657,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     playLabel = if (bookKind != null) "Listen" else "Slideshow",
                     lecture = lectureChoice,
                     onNew = { newItem = it },
+                    onFilter = {
+                        filterBar = true
+                        filterFocus++
+                    },
                     details = if (wide) details else null,
                     sort = SortChoice(
                         sort, own = listing.path in folderSorts, open = sortMenu,
@@ -668,10 +707,29 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             }
         }
         if (entries.isEmpty() && status == FolderListing.Status.DONE) {
-            Text(if (filter.isEmpty()) "Empty folder" else "No names contain \u201c$filter\u201d", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                when {
+                    !filtering -> "Empty folder"
+                    filterRegex -> "No names match \u201c$filter\u201d"
+                    else -> "No names contain \u201c$filter\u201d"
+                },
+                Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        if (filter.isNotEmpty()) {
-            FilterChip(filter, entries.size, listed.size, onClear = { filter = "" }, Modifier.align(Alignment.BottomCenter).padding(bottom = navBottom + miniHeight + 12.dp))
+        if (filtering || filterBar) {
+            FilterBar(
+                filter, filterRegex, filterError, entries.size, listed.size, filterFocus,
+                onText = { filter = it },
+                onRegex = { filterRegex = it },
+                onToGrid = {
+                    try {
+                        rootFocus.requestFocus()
+                    } catch (e: IllegalStateException) {
+                    }
+                },
+                onClear = ::clearFilter,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = navBottom + miniHeight + 12.dp),
+            )
         }
         if (entries.isEmpty() && status == FolderListing.Status.FAILED) {
             Text(
@@ -715,17 +773,6 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 }
 
 internal val TOP_BAR_HEIGHT = 44.dp
-
-/** The type-to-filter text, how many names it keeps, and a way to clear it with the mouse. */
-@Composable
-private fun FilterChip(text: String, shown: Int, total: Int, onClear: () -> Unit, modifier: Modifier) {
-    Surface(shape = RoundedCornerShape(50), tonalElevation = 6.dp, shadowElevation = 2.dp, modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
-            Text("Filter: $text  \u00b7  $shown of $total", style = MaterialTheme.typography.bodyMedium)
-            TipIconButton("Clear the filter (Esc)", onClick = onClear) { Icon(Icons.Rounded.Close, contentDescription = "Clear the filter") }
-        }
-    }
-}
 
 /**
  * Grid-level touch (README §2, "Folder view"): pinch and `Ctrl` + wheel change the thumbnail size, and a
@@ -804,6 +851,7 @@ private fun TopBar(
     /** Folders of videos: listen to them as lectures or not (todo §3.6); null = not offered. */
     lecture: LectureChoice?,
     onNew: (NewItem) -> Unit,
+    onFilter: () -> Unit,
     sort: SortChoice,
     /** Whether the details view shows, in windows wide enough to offer it; null otherwise. */
     details: Boolean? = null,
@@ -916,6 +964,7 @@ private fun TopBar(
                 },
             )
             if (!compact) {
+                TipIconButton("Filter names (Ctrl+I)", onClick = onFilter) { Icon(Icons.Rounded.FilterList, contentDescription = "Filter names") }
                 TipIconButton("Search files (Ctrl+F)", onClick = { vm.showOverlay(Overlay.SEARCH) }) { Icon(Icons.Rounded.Search, contentDescription = "Search files") }
             }
             if (compact) {
@@ -924,6 +973,7 @@ private fun TopBar(
                 Box {
                     TipIconButton("More", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        Item("Filter names", Icons.Rounded.FilterList, onFilter)
                         Item("Search files", Icons.Rounded.Search) { vm.showOverlay(Overlay.SEARCH) }
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
                         if (!remote && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
