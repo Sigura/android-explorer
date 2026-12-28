@@ -38,6 +38,9 @@ compose.desktop {
     application {
         mainClass = "com.mediaviewer.desktop.MainKt"
         buildTypes.release.proguard {
+            // ProGuard's optimiser broke FolderScreen: it drops a dead store into half of a long's two
+            // local slots and writes a stack map that still says long, so the JVM rejects the class (VerifyError).
+            optimize.set(false)
             configurationFiles.from(project.file("rules.pro"))
         }
         nativeDistributions {
