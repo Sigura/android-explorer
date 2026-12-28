@@ -200,6 +200,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         viewModelScope.launch {
             settingsStore.load()
             thumbnails.largeGifBytes = settings.value.largeGifMb * 1024L * 1024L
+            thumbnails.onRetype = { e -> _listing.value?.replace(e) }
             launch(Dispatchers.IO) { mv.trash } // purge leftovers off the main thread
             if (hasStoragePermission()) start() else _screen.value = Screen.Permission
             _ready.value = true

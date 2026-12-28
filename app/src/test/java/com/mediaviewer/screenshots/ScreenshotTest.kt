@@ -257,6 +257,22 @@ class ScreenshotTest {
         compose.onNodeWithText("New folder (F10)").assertDoesNotExist()
     }
 
+    /** Not a screenshot: a ZIP named `.jpg` fails as a picture, so its first bytes are read and it opens as a folder (todo §14.13). */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun wrongExtensionGivesWayToTheContent() {
+        val root = File(storage, "Misnamed").apply { mkdirs() }
+        java.util.zip.ZipOutputStream(File(root, "holiday.jpg").outputStream()).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("inside.txt"))
+            z.write("hello".toByteArray())
+            z.closeEntry()
+        }
+        launch { vm -> vm.openFolder(root.path) }
+        compose.onNodeWithText("holiday.jpg").performClick()
+        settle()
+        compose.onNodeWithText("inside.txt").assertExists()
+    }
+
     /** Not a screenshot: a long name hides Type, then Modified, before it is shortened further (todo §14.4). */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

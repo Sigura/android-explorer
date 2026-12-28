@@ -135,6 +135,8 @@ A tap (on Linux, a double-click) on a ZIP, 7z, RAR or tar archive (also `.tar.gz
 
 The archive's tile, and each folder in it, shows a collage of its first pictures. Pictures up to 24 MB get a thumbnail; other files keep their icon. A tap on a picture or video starts the slideshow over that folder of the archive. Each slide is unpacked as it comes up, the first one with the wait indicator and Stop. Other files open with other apps from an unpacked copy. Unpacked files stay in the app's cache for the 8 archives used last.
 
+A file whose extension lies works too. When its preview fails, or a "text" file turns out to be binary, its first bytes are read once. If they give another type (a JPEG named `.txt`, a ZIP named `.jpg`), the tile switches to that type, and so do a tap and the slideshow. EPUB, DOCX and other formats that are ZIPs inside keep their own type.
+
 Archives are read-only for now: nothing can be added, renamed, moved or deleted inside. RAR 5 archives (made by WinRAR 5 and later) can't be read yet.
 
 ## Text editor

@@ -132,7 +132,7 @@ Real storage contains junk files, broken folders, slow SD cards and USB drives t
 | Folder | — | Preview collage (see §4.1) |
 | Other / unknown | — | Material Symbols icon by type: `description` (text/pdf), `audio_file`, `folder_zip` (archive), `apk_document`, `draft` (unknown) |
 
-The type is detected by extension first (fast). A content check (magic bytes) runs only when the extension is missing or doesn't match what the file can decode.
+The type is detected by extension first (fast). A content check (magic bytes) runs only when the extension is missing or unknown, or when the file fails as its extension says (`FileTypes.recheck`, todo §14.13). The listing then takes the entry with its real type (`FolderListing.replace`).
 
 Real folders are messy. The scanner and decoders must handle all of these, which all appear in the reference folder (§8.1):
 
