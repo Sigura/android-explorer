@@ -11,6 +11,17 @@ abstract class ActivityResultLauncher<I> {
 
 fun ActivityResultLauncher<Unit>.launch(options: androidx.core.app.ActivityOptionsCompat? = null) {}
 
+fun interface ActivityResultCallback<O> {
+    fun onActivityResult(result: O)
+}
+
+interface ActivityResultCaller {
+    fun <I, O> registerForActivityResult(
+        contract: ActivityResultContract<I, O>,
+        callback: ActivityResultCallback<O>,
+    ): ActivityResultLauncher<I>
+}
+
 class ActivityResult(val resultCode: Int, val data: android.content.Intent?)
 
 class IntentSenderRequest private constructor() {

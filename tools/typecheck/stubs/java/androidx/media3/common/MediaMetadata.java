@@ -8,6 +8,7 @@ public final class MediaMetadata {
   @Nullable public final CharSequence albumArtist = null;
   @Nullable public final CharSequence displayTitle = null;
   @Nullable public final byte[] artworkData = null;
+  @Nullable public final android.net.Uri artworkUri = null;
   @Nullable public final Boolean isPlayable = null;
   @Nullable public final Boolean isBrowsable = null;
   public Builder buildUpon() { return null; }

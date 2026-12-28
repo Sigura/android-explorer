@@ -1,15 +1,23 @@
 // androidx.activity 1.10.1 (Google Maven only) — the API the app uses.
 package androidx.activity
 
+import androidx.activity.result.ActivityResultCallback
+import androidx.activity.result.ActivityResultCaller
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 
-open class ComponentActivity : android.app.Activity(), LifecycleOwner, ViewModelStoreOwner, OnBackPressedDispatcherOwner {
+open class ComponentActivity : android.app.Activity(), LifecycleOwner, ViewModelStoreOwner, OnBackPressedDispatcherOwner, ActivityResultCaller {
     override val lifecycle: Lifecycle get() = TODO()
     override val onBackPressedDispatcher: OnBackPressedDispatcher get() = TODO()
+    override fun <I, O> registerForActivityResult(
+        contract: ActivityResultContract<I, O>,
+        callback: ActivityResultCallback<O>,
+    ): ActivityResultLauncher<I> = TODO()
 }
 
 interface OnBackPressedDispatcherOwner : LifecycleOwner {
