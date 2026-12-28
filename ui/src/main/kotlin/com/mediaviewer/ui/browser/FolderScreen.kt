@@ -448,8 +448,11 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         vm.settingsStore.update { it.copy(tileDp = stepTile(layout[0], dir), tileAuto = false) }
     }
 
-    /** Page Up / Down, Home / End: move the focus by a screen, or to the ends (README §2, "Desktops"). */
-    fun focusBy(page: Int?, end: Int = 0) {
+    /**
+     * Page Up / Down, Home / End: move the focus by a screen, or to the ends (README §2, "Desktops"). With
+     * [extend] (`Shift` held) the selection becomes the range to there, as with `Shift` + arrows.
+     */
+    fun focusBy(page: Int?, end: Int = 0, extend: Boolean = false) {
         val cols = layout[1]
         val visible = grid.layoutInfo.visibleItemsInfo.size
         val current = browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } + 1 } ?: grid.firstVisibleItemIndex
@@ -458,6 +461,11 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             end < 0 -> 0
             else -> entries.size
         }.coerceIn(0, entries.size)
+        if (extend) {
+            entries.getOrNull(max(target, 1) - 1)?.let(browser::extendTo)
+        } else {
+            browser.resetRange()
+        }
         vm.setFocusTarget(if (target == 0) BACK_KEY else entries[target - 1].path)
     }
 
@@ -573,10 +581,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         browser.resetRange()
                         true
                     }
-                    ev.key == Key.PageDown -> focusBy(1).let { true }
-                    ev.key == Key.PageUp -> focusBy(-1).let { true }
-                    ev.key == Key.MoveHome -> focusBy(null, -1).let { true }
-                    ev.key == Key.MoveEnd -> focusBy(null, 1).let { true }
+                    ev.key == Key.PageDown -> focusBy(1, extend = shift).let { true }
+                    ev.key == Key.PageUp -> focusBy(-1, extend = shift).let { true }
+                    ev.key == Key.MoveHome -> focusBy(null, -1, extend = shift).let { true }
+                    ev.key == Key.MoveEnd -> focusBy(null, 1, extend = shift).let { true }
                     !gridHasFocus && ev.key in setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight) -> {
                         val first = grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: BACK_KEY
                         vm.setFocusTarget(first)

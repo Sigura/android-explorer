@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -112,6 +113,31 @@ class ScreenshotTest {
         val cols = 1 + compose.onAllNodes(hasText("Dir", substring = true)).fetchSemanticsNodes()
             .map { it.boundsInRoot.top }.let { tops -> tops.count { it == tops.first() } }
         assertTrue("${focused()} cols=$cols", "Dir%02d".format(cols + 1) in focused())
+    }
+
+    /** Not a screenshot: `Shift` + End selects from the focused item to the last, `Shift` + Home back to the first. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun shiftHomeEndSelectRanges() {
+        val root = File(storage, "Ranges").apply { mkdirs() }
+        (1..20).forEach { File(root, "Dir%02d".format(it)).mkdirs() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(homePanel = false) }
+            vm.openFolder(root.path)
+        }
+        fun press(key: Key, shift: Boolean = false) {
+            compose.onAllNodes(isFocused())[0].performKeyInput {
+                if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+            }
+            settle()
+        }
+        press(Key.DirectionRight) // the Back tile
+        repeat(3) { press(Key.DirectionRight) } // Dir03
+        press(Key.MoveEnd, shift = true)
+        compose.onNodeWithText("18 selected").assertExists()
+        press(Key.MoveHome, shift = true)
+        compose.onNodeWithText("3 selected").assertExists()
     }
 
     /** The details view (Ctrl + 2) with the pictures' dimensions. */
