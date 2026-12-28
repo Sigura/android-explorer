@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.domain.OpenWith
 import com.mediaviewer.domain.model.FileEntry
+import com.mediaviewer.domain.model.MediaType
 import com.mediaviewer.platform.OtherApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,10 +32,11 @@ object ExternalApps {
 
     /**
      * Opens [e] in another app. A plain `ACTION_VIEW` keeps the system's "Always" choice;
-     * [chooser] always asks. For video, [positionMs] is passed so the player resumes there.
-     * Returns false when no app could open it (the caller shows a snackbar).
+     * [chooser] always asks. For video, [positionMs] is passed so the player resumes there, and
+     * with [forResult] the player is started for its result, which reports where it stopped
+     * (todo §13.4). Returns false when no app could open it (the caller shows a snackbar).
      */
-    suspend fun open(context: Context, e: FileEntry, chooser: Boolean = false, positionMs: Long = 0): Boolean {
+    suspend fun open(context: Context, e: FileEntry, chooser: Boolean = false, positionMs: Long = 0, forResult: ((Intent) -> Unit)? = null): Boolean {
         val uri = try {
             FileProvider.getUriForFile(context, context.packageName + ".files", File(e.path))
         } catch (ex: IllegalArgumentException) {
@@ -57,6 +59,9 @@ object ExternalApps {
             .setDataAndType(uri, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .putExtras(videoExtras(e, positionMs, intPosition = target in INT_POSITION_PACKAGES))
+        val launch = forResult?.takeIf { e.type == MediaType.VIDEO }
+        // MX Player (and players copying its API) return a result only when asked.
+        if (launch != null) view.putExtra("return_result", true)
         val intent = if (chooser) {
             Intent.createChooser(view, null).apply {
                 if (positionMs > 0) {
@@ -69,7 +74,7 @@ object ExternalApps {
         } else {
             view
         }
-        if (start(context, intent)) return true
+        if (if (launch != null) start(launch, intent) else start(context, intent)) return true
         // No app for this type: let the user pick any app.
         if (mime != "*/*") {
             val any = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -106,6 +111,13 @@ object ExternalApps {
         }
     }
 
+    private fun start(launch: (Intent) -> Unit, intent: Intent): Boolean = try {
+        launch(intent)
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    }
+
     private fun start(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent)
         true
@@ -132,8 +144,13 @@ object ExternalApps {
 }
 
 /** [OtherApps] through intents started from [context] (an activity). */
-class AndroidOtherApps(private val context: Context) : OtherApps {
-    override suspend fun open(e: FileEntry, chooser: Boolean, positionMs: Long): Boolean = ExternalApps.open(context, e, chooser, positionMs)
+class AndroidOtherApps(
+    private val context: Context,
+    /** Starts a video player for its result (todo §13.4), so the position it stopped at can be read back. */
+    private val forResult: ((Intent, FileEntry) -> Unit)? = null,
+) : OtherApps {
+    override suspend fun open(e: FileEntry, chooser: Boolean, positionMs: Long): Boolean =
+        ExternalApps.open(context, e, chooser, positionMs, forResult?.let { f -> { intent: Intent -> f(intent, e) } })
     override suspend fun openAll(entries: List<FileEntry>): Boolean = ExternalApps.openAll(context, entries)
     override fun share(entries: List<FileEntry>) = shareFiles(context, entries)
     override fun print(e: FileEntry, text: () -> String?) = Printing.print(context, e, text)

@@ -79,6 +79,7 @@ import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.browser.FileDrop
 import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
+import com.mediaviewer.domain.PlayerReturn
 import com.mediaviewer.ui.common.AndroidOtherApps
 import com.mediaviewer.ui.common.CodeFonts
 import com.mediaviewer.ui.common.LocalOtherApps
@@ -117,11 +118,38 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels {
         viewModelFactory { initializer { AppViewModel(application as MediaViewerApp, HandleValues(createSavedStateHandle())) } }
     }
-    private val otherApps = AndroidOtherApps(this)
+    /** The video an external player is playing (todo §13.4); kept across a recreated activity. */
+    private var watching: String? = null
+    private val playerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val path = watching ?: return@registerForActivityResult
+        watching = null
+        val data = r.data?.extras ?: return@registerForActivityResult
+        vm.externalPlayerReturned(path, playerExtras(data))
+    }
+    private val otherApps = AndroidOtherApps(this) { intent, e ->
+        playerResult.launch(intent)
+        watching = e.path
+    }
+
+    /** The result extras [PlayerReturn] reads; players put milliseconds as `Int` or `Long`. */
+    private fun playerExtras(b: Bundle): Map<String, Any?> = buildMap {
+        for (k in PlayerReturn.NUMBER_KEYS) {
+            if (!b.containsKey(k)) continue
+            val l = b.getLong(k, Long.MIN_VALUE)
+            put(k, if (l != Long.MIN_VALUE) l else b.getInt(k, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE })
+        }
+        for (k in PlayerReturn.TEXT_KEYS) b.getString(k)?.let { put(k, it) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        watching?.let { outState.putString(WATCHING, it) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        watching = savedInstanceState?.getString(WATCHING)
         // A crash whose screen couldn't open (the app was in the background): show it now.
         if (CrashHandler.hasPending(this)) {
             startActivity(Intent(this, CrashActivity::class.java))
@@ -374,3 +402,6 @@ private fun systemColours(dark: Boolean): ColorScheme? {
     val ctx = LocalContext.current
     return if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
 }
+
+/** Instance state key: the video an external player is playing. */
+private const val WATCHING = "watchingExternal"

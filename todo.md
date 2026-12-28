@@ -22,7 +22,7 @@ Priority order: **3 → 4 → 1b** — all three done on 2026-10-29 (§3.0, §3.
 
 **Next session:** prompt in [docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md](docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md).
 
-**Still open in §3 / §4:** artwork in the notification (§4.6), the external player's position read back (§3.6), detecting that a battery saver stopped playback (§3.3), a TalkBack check (§4.6), and the optional extras of §5.
+**Still open in §3 / §4:** detecting that a battery saver stopped playback (§3.3), a TalkBack check (§4.6), and the optional extras of §5.
 
 Contents
 
@@ -90,7 +90,7 @@ Built as planned (README §2 *Listening*, §3.12): the tile ▶ (§3.2), *Start 
 
 ### 3.0b Lectures and the player's last pieces — done (2026-10-29, third step)
 
-Built as planned (README §2 *Listening*, §3.11, §3.12): the lecture override, positions shared with the slideshow and the external player, video frames as covers, subtitle tracks inside MKV / MP4, CC per folder, the seek bubble, *File info*, *Share*, moved books. Pure parts tested in `PlayerTest` (`BookMatch`) and `MediaTagsTest` (Matroska and MP4 subtitle tracks, ASS cleaning, the read window). **Still open:** the notification's artwork; reading the external player's position back (VLC and MX Player return it through `startActivityForResult`).
+Built as planned (README §2 *Listening*, §3.11, §3.12): the lecture override, positions shared with the slideshow and the external player, video frames as covers, subtitle tracks inside MKV / MP4, CC per folder, the seek bubble, *File info*, *Share*, moved books. Pure parts tested in `PlayerTest` (`BookMatch`) and `MediaTagsTest` (Matroska and MP4 subtitle tracks, ASS cleaning, the read window). The notification's artwork and the external player's position read back: §13.2, §13.4.
 
 ### 3.1 What counts as an audio folder
 
@@ -163,7 +163,7 @@ Built as planned (README §2 *Listening*, §3.11, §3.12): the lecture override,
   3. **all videos are long** (decided): each one is longer than the long-video setting (README §3.11, default 3 min). Durations come from `MetaStore`; until all are known, the folder is not a lecture folder yet.
   - Per-folder override in ⋮: *Listen as audio* / *Not a lecture folder* — **done** (§3.0b).
 - **A tap on a video still watches it** (slideshow, or the external player for long videos). Listening starts only from the Play button.
-- **Shared position** — **done** (§3.0b), except reading the external player's position back.
+- **Shared position** — **done** (§3.0b); the external player's position read back: §13.4.
 - **Cover:** a frame of the video — **done** for the player screen and *Continue listening* (§3.0b); the lock screen and notification too (§13.2).
 - **Subtitles:** `.vtt` / `.srt` companions and embedded text tracks (MKV / MP4) — **done** (§3.0b).
 - **No video in the player** (decided): the player never shows the picture, it only plays the sound. Watching stays in the folder view (tap the video).
@@ -461,6 +461,8 @@ Built as planned, with a block cache (`BlockSource`, 64 KB blocks) instead of `M
 
 **Verify on a device:** a phone with an M4B and a folder of MP3s, an MP3 player, a lecture folder of MP4s on a phone; how long the book bar takes for 100 files.
 
-### 13.4 The external player's position read back (§3.6)
+### 13.4 The external player's position read back (§3.6) — done (README §2 *Listening*, §3.11)
 
-- `ExternalApps.open` through an `ActivityResultLauncher`; a pure reader in `domain/` of each player's result extras (MX Player `position` / `end_by`, VLC `extra_position` / `extra_duration`, Just Player and mpv where documented), saved to `history.db`, finished by `Book.isFinished`.
+Built as planned; `PlayerReturn` in `domain/`, tested in `PlayerReturnTest`. One reader for all players: their keys don't overlap, and through the chooser the app doesn't know which one ran.
+
+**Verify on a device:** MX Player, VLC and Just Player (and mpv-android) each return a position, a finished video counts as finished, a player that returns nothing keeps the old position, and the system chooser forwards the result.
