@@ -197,10 +197,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     private var mounts: AutoCloseable? = null
 
     init {
+        // Before anything lists a folder: the first previews may fail already.
+        thumbnails.onRetype = { e -> _listing.value?.replace(e) }
         viewModelScope.launch {
             settingsStore.load()
             thumbnails.largeGifBytes = settings.value.largeGifMb * 1024L * 1024L
-            thumbnails.onRetype = { e -> _listing.value?.replace(e) }
             launch(Dispatchers.IO) { mv.trash } // purge leftovers off the main thread
             if (hasStoragePermission()) start() else _screen.value = Screen.Permission
             _ready.value = true

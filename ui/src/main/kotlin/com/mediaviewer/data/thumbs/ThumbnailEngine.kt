@@ -645,6 +645,8 @@ abstract class ThumbnailEngine<F>(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                // A misnamed file found by a collage first (the side panel's previews) is retyped here too.
+                if (e !is DecodeTimeout && e is Exception && retype(c)) continue
                 failed[c.path] = e is DecodeTimeout
                 Log.w(TAG, "Folder preview failed: ${c.path}", e)
             }
