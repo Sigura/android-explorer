@@ -16,6 +16,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -136,6 +138,12 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
                     c.paused = !c.paused
                 }
                 MenuButton(Icons.Rounded.Info, "File info") { showInfo = !showInfo }
+                // The setting of Settings › Slideshow, also F or F11 (it stays for the next slideshow). Phones
+                // full screen have no room for a seventh button and little use for it; windows (DeX, Linux) do.
+                if (!LocalUiPlatform.current.canShare || LocalSlideshowPlatform.current.isWindowed()) MenuButton(
+                    if (settings.fullScreenSlideshow) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    if (settings.fullScreenSlideshow) "Leave full screen" else "Full screen",
+                ) { vm.settingsStore.update { it.copy(fullScreenSlideshow = !it.fullScreenSlideshow) } }
                 // Device files aren't on this phone to share (as in the folder view).
                 if (!c.onDevice && LocalUiPlatform.current.canShare) MenuAction(c, Icons.Rounded.Share, "Share") { e?.let { apps.share(listOf(it)) } }
                 MenuButton(

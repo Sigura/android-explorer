@@ -384,7 +384,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
     fun importDropped(files: DroppedFiles, destDir: String, shift: Boolean, release: () -> Unit) {
         if (files.count == 0) return release()
         // Into an archive (todo §14.12): always copied in.
-        if (Archives.isKnown(destDir)) return addToArchive(destDir, null, stage = { dir, progress -> files.copyIn(dir, progress) }, stagedBytes = { files.bytes() }, after = release)
+        if (Archives.isKnown(destDir)) return addToArchive(destDir, null, stage = { dir, progress -> files.copyIn(dir, progress) }, stagedBytes = { files.bytes(destDir) }, after = release)
         val own = if (shift) files.ownPaths() else null
         val plan = DropRules.plan(own, destDir, MtpPaths.isMtp(destDir), shift)
         when (plan.action) {
@@ -397,7 +397,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
                 release()
             }
             DropRules.Action.MOVE -> moveDropped(plan, destDir, release)
-            DropRules.Action.COPY -> copyWithSummary(destDir, files.count, move = false, quietIfNothing = true, after = release, bytes = { files.bytes() }) { progress ->
+            DropRules.Action.COPY -> copyWithSummary(destDir, files.count, move = false, quietIfNothing = true, after = release, bytes = { files.bytes(destDir) }) { progress ->
                 files.copyIn(destDir, progress)
             }
         }
