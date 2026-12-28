@@ -1218,7 +1218,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             try {
                 // What is left is written again.
-                op.total(Archives.contentSize(archive) - (bytesIn(entries) ?: 0L))
+                op.total(bytesOrUnknown { Archives.contentSize(archive) - (bytesIn(entries) ?: 0L) })
                 val backup = try {
                     Archives.delete(entries.map { it.path }, archiveCheck(op)) { n -> op.addBytes(n) }
                 } catch (e: java.io.IOException) {
@@ -1321,6 +1321,13 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 withContext(NonCancellable + Dispatchers.Main) { after() }
             }
         }
+    }
+
+    /** An archive that can't be read leaves the total unknown; the operation itself then reports why. */
+    private fun bytesOrUnknown(count: () -> Long?): Long? = try {
+        count()
+    } catch (e: java.io.IOException) {
+        null
     }
 
     /** The bytes of [entries]: local files and folders, archive entries, files on a device; null when a device folder is among them. */
@@ -1463,7 +1470,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val op = FileOperations.current()
         if (move && from == Archives.split(destDir)?.first) {
             progress(0, 1, destDir.substringAfterLast('/'))
-            op?.total(Archives.contentSize(from!!))
+            op?.total(bytesOrUnknown { Archives.contentSize(from!!) })
             return try {
                 backups += Archives.move(entries.map { it.path }, destDir, check) { n -> op?.addBytes(n) }
                 moved += entries.map { it.path }
@@ -1476,8 +1483,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         return try {
             staging.mkdirs()
             // Unpacked, then the other archive written with them, then for a move this one without them.
-            val size = bytesIn(entries) ?: 0L
-            op?.total(size + Archives.contentSize(archiveOf(destDir)!!) + size + if (move && from != null) Archives.contentSize(from) - size else 0L)
+            val size = bytesOrUnknown { bytesIn(entries) } ?: 0L
+            op?.total(bytesOrUnknown { size + Archives.contentSize(archiveOf(destDir)!!) + size + if (move && from != null) Archives.contentSize(from) - size else 0L })
             val out = ArrayList<Pair<String, File>>()
             val r = Archives.unpack(entries.map { it.path }, staging, progress) { s, t -> out += s to t }
             if (out.isEmpty()) return r
@@ -1837,7 +1844,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             try {
                 // Bytes make the bar move inside large files; counted for plain copies, which write them all.
-                if (bytes != null) op.total(bytes())
+                if (bytes != null) op.total(bytesOrUnknown(bytes))
                 val r = work { i, n, item -> op.progress(i, n, item) }
                 withContext(Dispatchers.Main) {
                     when {
