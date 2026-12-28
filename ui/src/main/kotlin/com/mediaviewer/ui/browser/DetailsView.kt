@@ -20,7 +20,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -154,8 +160,12 @@ fun DetailsHeader(sort: SortSpec, columns: DetailsColumns, onSort: (SortBy, desc
 
 /** One item of the details view: the tile's thumbnail small, then the columns. Input is the tile's ([TileFrame]). */
 @Composable
-fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, columns: DetailsColumns, requestFocus: Boolean, modifier: Modifier = Modifier) {
+fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, columns: DetailsColumns, now: LongState, requestFocus: Boolean, modifier: Modifier = Modifier) {
     val input = remember(entry.path) { TileInput() }
+    // Read from the folder's clock ([agoClock]): the row draws again only when its own words change.
+    val modified by remember(entry.mtime) {
+        derivedStateOf { if (entry.mtime > 0) TextFormat.ago(entry.mtime, now.longValue) ?: DATE.format(Date(entry.mtime)) else "" }
+    }
     // Loaded once here, for the thumbnail and for the dimensions and duration it carries.
     val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
     val thumb = (st as? TileState.Ready)?.thumb
@@ -174,10 +184,30 @@ fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, column
             if (columns.size) Cell(if (entry.isFolder) "" else TextFormat.size(entry.size), SIZE_W)
             if (columns.dimensions) Cell(dimensions(thumb), DIMENSIONS_W)
             if (columns.duration) Cell(duration(entry, thumb), DURATION_W)
-            if (columns.date) Cell(if (entry.mtime > 0) DATE.format(Date(entry.mtime)) else "", DATE_W)
+            if (columns.date) Cell(modified, DATE_W)
             if (columns.type) Cell(typeLabel(entry), TYPE_W)
         }
     }
+}
+
+/**
+ * The time the details view's `5 min ago` are counted to (owner, 2026-12-28). One loop for the whole
+ * folder: it sleeps until the next moment any of [entries]' words change, then moves the clock on.
+ */
+@Composable
+fun agoClock(entries: List<FileEntry>, on: Boolean): LongState {
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(entries, on) {
+        if (!on) return@LaunchedEffect
+        val mtimes = entries.mapNotNull { e -> e.mtime.takeIf { it > 0 } }
+        while (true) {
+            val t = System.currentTimeMillis()
+            now.longValue = t
+            // A little past the change, so the new words are there when the rows read them.
+            delay((TextFormat.nextAgoChange(mtimes, t) ?: break) + 5)
+        }
+    }
+    return now
 }
 
 /** The Back item ("..") as a row. */
