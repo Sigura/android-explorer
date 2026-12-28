@@ -270,14 +270,15 @@ An item that can't be read is skipped. An item reached automatically that isn't 
 
 In DeX the app opens full screen; on Chromebooks and in Android desktop windowing its first window fills the screen. Windows can be resized freely: the grid reflows, and thumbnails that became too small are decoded again once the window stops changing size.
 
-**Desktop clicks.** In DeX and on Chromebooks, mouse clicks follow desktop rules ("Mouse clicks" setting: auto / gallery / desktop). Touch, keyboard and TV input don't change.
+**Desktop clicks.** In DeX, on Chromebooks and in the Linux app, mouse clicks follow desktop rules ("Mouse clicks" setting: auto / gallery / desktop). Touch, keyboard and TV input don't change.
 
 | Action                                                              | Desktop clicks                                                                                                      |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Focus a tile                                                        | Click                                                                                                               |
-| Open                                                                | Double-click, or Enter on the focused tile                                                                          |
-| Toggle selection                                                    | `Ctrl` + click; a plain click toggles while in selection mode                                                       |
-| Select a range                                                      | `Shift` + click (from the last clicked tile)                                                                        |
+| Open                                                                | Click (after the double-click timeout, ~300 ms), or Enter on the focused tile. In selection mode a click opens a folder; the selection there is kept for a minute and comes back if you return within it |
+| Enter selection mode with this item                                 | Double-click                                                                                                        |
+| Focus a tile                                                        | `Shift` + click                                                                                                     |
+| Toggle selection                                                    | `Ctrl` + click; a plain click toggles a file while in selection mode                                                |
+| Select a range                                                      | `Shift` + arrows, from the last clicked or focused tile. On a video tile `Shift` + ←/→ steps through its frames instead |
 | Context menu: Open, Select, Share, Copy, Copy path, Move to…, Copy to…, Delete | Right-click; actions apply to the whole selection if the tile is part of it                                         |
 | Hand files to another app (My Files, mail, chat)                    | Press on a tile and drag it out of the window; drags the selection if the tile is selected. Folders are not dragged |
 | Bring files in from another app                                     | Drag them from My Files, a browser or mail onto the folder grid (it gets an outline): they are copied into the open folder, as with *Copy to…*; folders too when the other app shares them as a folder. Onto a folder tile, or onto a recent folder, favourite or volume on the home screen: into that folder |
