@@ -75,6 +75,7 @@ class BookTest {
         assertEquals(0L, Book.rewindMs(30_000))
         assertEquals(5_000L, Book.rewindMs(10 * 60_000))
         assertEquals(20_000L, Book.rewindMs(5 * 3_600_000L))
+        assertEquals(0L, Book.rewindMs(5 * 3_600_000L, on = false))
         assertTrue(Book.isFinished(3_590_000, 3_600_000))
         assertFalse(Book.isFinished(3_000_000, 3_600_000))
         assertTrue(Book.isFinished(99_000, 100_000)) // 2 % of a short file

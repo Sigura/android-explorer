@@ -95,7 +95,7 @@ class BookPlayer(private val app: MediaViewerApp) : BookPlayback<ImageBitmap> {
 
     /** Starts or continues the book in [folder]. Returns the file it starts with, or null when it has nothing to play. */
     override suspend fun play(folder: String): String? {
-        val point = withContext(Dispatchers.IO) { BookFolder.resume(folder, app.history, app.legacyCharset()) } ?: return null
+        val point = withContext(Dispatchers.IO) { BookFolder.resume(folder, app.history, app.legacyCharset(), app.settings.settings.value.smartRewind) } ?: return null
         start(point)
         return point.queue.getOrNull(point.index)?.path
     }

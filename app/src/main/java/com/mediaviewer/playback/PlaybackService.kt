@@ -159,7 +159,7 @@ class PlaybackService : MediaSessionService() {
             val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
             scope.launch {
                 val point = withContext(Dispatchers.IO) {
-                    app.history.recentFolders(1).firstOrNull()?.let { BookFolder.resume(it.folder, app.history, app.legacyCharset()) }
+                    app.history.recentFolders(1).firstOrNull()?.let { BookFolder.resume(it.folder, app.history, app.legacyCharset(), app.settings.settings.value.smartRewind) }
                 }
                 if (point == null) {
                     result.setException(IllegalStateException("Nothing to resume"))
@@ -192,7 +192,7 @@ class PlaybackService : MediaSessionService() {
                 idleJob?.cancel()
                 if (pausedAt > 0) {
                     // Music mode resumes where it stopped (todo §3.1).
-                    val back = if (musicMode) 0L else Book.rewindMs(System.currentTimeMillis() - pausedAt)
+                    val back = if (musicMode) 0L else Book.rewindMs(System.currentTimeMillis() - pausedAt, app.settings.settings.value.smartRewind)
                     if (back > 0) player.seekTo((player.currentPosition - back).coerceAtLeast(0))
                     pausedAt = 0
                 }

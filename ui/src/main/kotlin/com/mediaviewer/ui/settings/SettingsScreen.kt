@@ -223,6 +223,9 @@ fun SettingsScreen(vm: SettingsHost) {
         item {
             SwitchRow("Skip silence", "Leaves out silent stretches; also in the speed dialog", s.skipSilence) { v -> up { it.copy(skipSilence = v) } }
         }
+        item {
+            SwitchRow("Go back after a pause", "Books replay 5 s after a pause of a minute, 20 s after an hour", s.smartRewind) { v -> up { it.copy(smartRewind = v) } }
+        }
         }
 
         if (tab == 4) {

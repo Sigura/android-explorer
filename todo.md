@@ -133,7 +133,7 @@ Built as planned (README §2 *Listening*, §3.11, §3.12): the lecture override,
   - `audio_file`: path + size + mtime, saved position, finished flag.
   - Per-file positions let a book be continued from any file, and show per-file progress in the list.
 - Save every ~5 s while playing, and at once on pause, file change, seek and `onTaskRemoved`. Restore after a kill or reboot (same idea as the slideshow restore).
-- **Smart rewind** on resume (common in audiobook apps): go back 0 s if paused < 1 min, 5 s if < 1 h, 15–30 s if longer. Make it a setting.
+- **Smart rewind** on resume (common in audiobook apps): go back 0 s if paused < 1 min, 5 s if < 1 h, 15–30 s if longer. Make it a setting. *Setting done 2026-12-28 (PR #30): on or off.*
 - A file counts as **finished** when played to within 1–2 % (or 30 s) of its end. Book mode moves on to the next file automatically (*Start over?* — **done**, §3.0). At the end of the last file, the book is marked finished, and the next tap asks "Start over?".
 - A renamed or moved folder keeps its history — **done** (§3.0b).
 - **Continue listening** row on the root screen — **done** (§3.0).

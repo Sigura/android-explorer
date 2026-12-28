@@ -117,6 +117,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         val skipBookSec = intPreferencesKey("skip_book_sec")
         val skipMusicSec = intPreferencesKey("skip_music_sec")
         val skipSilence = booleanPreferencesKey("skip_silence")
+        val smartRewind = booleanPreferencesKey("smart_rewind")
         val batteryHint = booleanPreferencesKey("battery_hint_shown")
         val recentFiles = booleanPreferencesKey("recent_files")
         val recentDays = intPreferencesKey("recent_files_days")
@@ -327,6 +328,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
             skipBookSec = (p[K.skipBookSec] ?: d.skipBookSec).coerceIn(5, 60),
             skipMusicSec = (p[K.skipMusicSec] ?: d.skipMusicSec).coerceIn(5, 60),
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
+            smartRewind = p[K.smartRewind] ?: d.smartRewind,
             batteryHintShown = p[K.batteryHint] ?: false,
             recentFiles = p[K.recentFiles] ?: d.recentFiles,
             recentDays = (p[K.recentDays] ?: d.recentDays).coerceIn(1, 365),
@@ -381,6 +383,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         p[K.skipBookSec] = s.skipBookSec
         p[K.skipMusicSec] = s.skipMusicSec
         p[K.skipSilence] = s.skipSilence
+        p[K.smartRewind] = s.smartRewind
         p[K.batteryHint] = s.batteryHintShown
         p[K.recentFiles] = s.recentFiles
         p[K.recentDays] = s.recentDays

@@ -133,7 +133,7 @@ object BookFolder {
      * Continue where the book stopped, with smart rewind (books only: music resumes where it
      * stopped). A finished book, or one whose current file is gone, starts from the beginning.
      */
-    fun resume(folder: String, history: HistoryStorage, legacyCharset: Charset): ResumePoint? {
+    fun resume(folder: String, history: HistoryStorage, legacyCharset: Charset, rewind: Boolean = true): ResumePoint? {
         val plain = queue(folder, legacyCharset)
         if (plain.isEmpty()) return null
         val h = history.folder(folder)?.takeIf { it.currentPath != null || it.finished } ?: adoptMoved(folder, plain, history) ?: history.folder(folder)
@@ -143,7 +143,7 @@ object BookFolder {
             if (h?.finished == true) history.reset(folder)
             return ResumePoint(folder, queue, 0, 0, h?.speed ?: 1f, music, repeatOf(h))
         }
-        val back = if (music) 0 else Book.rewindMs(System.currentTimeMillis() - h.playedAt)
+        val back = if (music) 0 else Book.rewindMs(System.currentTimeMillis() - h.playedAt, rewind)
         val index = queue.indexOfFirst { it.path == h.currentPath }
         if (index < 0) {
             val (i, pos) = (if (music) null else fromWholeBook(folder, queue, h.currentPath, h.positionMs)) ?: return ResumePoint(folder, queue, 0, 0, h.speed, music, repeatOf(h))

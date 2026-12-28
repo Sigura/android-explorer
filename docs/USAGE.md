@@ -223,7 +223,7 @@ Order: the folder's `.m3u` / `.m3u8` playlist if there is one (the one named lik
 
 **Folder tiles** of books show where they stand: a pill over the collage with 🎧 (started), an equalizer (playing now) or ✓ (finished), and the longest label that fits the tile — `12/30` on a small tile, `12/30 · 4:05` on a medium one, `File 12 of 30 · 4:05 / 25:10` on a wide one (`Finished · 30 files` when done) — and a progress line along the bottom of the collage. Books last played before this version show only the position until they are played again.
 
-Resume: the current file and position are saved; resuming after a pause goes back 5 s (pause over 1 min) or 20 s (over 1 h), except in music mode. Play on a finished book asks *Start over?* first.
+Resume: the current file and position are saved; resuming after a pause goes back 5 s (pause over 1 min) or 20 s (over 1 h), except in music mode or with *Go back after a pause* off in Settings › Listening. Play on a finished book asks *Start over?* first.
 
 **Skips** are 30 s in books and 10 s in music mode; Settings → *Listening* sets both (5–60 s), and the notification, the lock screen, Bluetooth and headsets skip the same. **Skip silence** (Settings, or the switch in the speed dialog) leaves out silent stretches in every book.
 
