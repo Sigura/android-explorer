@@ -13,7 +13,8 @@ import java.util.Date
 /**
  * The player screen's ⋮ *File info* (todo §4.6): name, folder, size and date, then what the
  * retriever and the extractor say about the stream — format, codec, bitrate, sample rate,
- * channels, duration — and the tags. Each line is a label and a value; missing ones are left out.
+ * channels, duration — and the tags, with those the retriever doesn't give from [MediaTags]. Each
+ * line is a label and a value; missing ones are left out.
  */
 object FileInfo {
     private const val READ_MS = 8_000L
@@ -28,6 +29,11 @@ object FileInfo {
             if (time > 0) out += "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
         }
         abandonable(READ_MS) { retriever(path) }?.let { out += it }
+        // The retriever leaves out some tags, depending on the format and the Android version.
+        abandonable(READ_MS) { MediaTags.tags(f).fields }?.let { tags ->
+            val given = out.mapTo(HashSet()) { it.first }
+            out += tags.filter { it.first !in given }
+        }
         abandonable(READ_MS) { extractor(path) }?.let { out += it }
         return out
     }
@@ -91,5 +97,4 @@ object FileInfo {
             x.release()
         }
     }
-
 }
