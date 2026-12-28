@@ -273,4 +273,36 @@ class ArchiveTest {
         assertEquals(0, gone.done)
         assertEquals("gone from the archive", gone.failed.single().second)
     }
+    @Test
+    fun `entries move within an archive, and Stop while it is written changes nothing`() = runBlocking {
+        Archives.cacheDir = tmp.newFolder("cache")
+        val (dir, sources) = tree()
+        val zip = File(tmp.newFolder("mz"), "album.zip").also { Archive.create(sources, it, ArchiveFormat.ZIP) }
+        val tgz = File(tmp.newFolder("mt"), "album.tar.gz").also { Archive.create(sources, it, ArchiveFormat.TAR_GZ) }
+        for (archive in listOf(zip, tgz)) {
+            val root = archive.path
+            names(root)
+            Archives.discard(Archives.mkdir("$root/Box"))
+            val before = archive.readBytes()
+            var entries = 0
+            try {
+                Archives.move(listOf("$root/Album", "$root/big.bin"), "$root/Box") { if (++entries == 3) throw CancellationException("Stop") }
+            } catch (e: CancellationException) {
+            }
+            assertTrue(archive.name, before.contentEquals(archive.readBytes()))
+            assertEquals(listOf(archive.name), archive.parentFile.list()!!.toList())
+
+            Archives.discard(Archives.move(listOf("$root/Album", "$root/big.bin"), "$root/Box"))
+            assertEquals(archive.name, setOf("Box"), names(root).map { it.first }.toSet())
+            assertEquals(setOf("Album", "big.bin"), names("$root/Box").map { it.first }.toSet())
+            assertEquals("first", String(Archives.read("$root/Box/Album/a.txt")!!))
+            assertEquals(3_000_001L, Archives.stat("$root/Box/big.bin")!!.size)
+            // Never over an entry of the same name, never into itself.
+            Archives.discard(Archives.mkdir("$root/Album"))
+            val clash = runCatching { Archives.move(listOf("$root/Box/Album"), root) }.exceptionOrNull()
+            assertEquals("Album already exists there", clash?.message)
+            val inside = runCatching { Archives.move(listOf("$root/Box"), "$root/Box/Album") }.exceptionOrNull()
+            assertEquals("Can't move Box into itself", inside?.message)
+        }
+    }
 }

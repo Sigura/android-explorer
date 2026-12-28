@@ -581,12 +581,13 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     ctrl && ev.key == Key.A -> browser.selectAll().let { true }
+                    ctrl && ev.key == Key.C && inArchive -> vm.copyArchived(browser.keyTargets(), platform::copyFiles).let { true }
                     ctrl && ev.key == Key.C && !remote -> {
                         vm.clearCut()
                         platform.copyFiles(browser.keyTargets())
                         true
                     }
-                    ctrl && ev.key == Key.X && !remote && !inRecent -> vm.cut(browser.keyTargets()).let { true }
+                    ctrl && ev.key == Key.X && (!remote || archiveWritable) && !inRecent -> vm.cut(browser.keyTargets()).let { true }
                     ctrl && ev.key == Key.V && writable && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     // Shift + Delete too: Delete already removes for good, with Undo instead of a question.

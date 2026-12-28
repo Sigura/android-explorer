@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
@@ -376,6 +377,64 @@ class ScreenshotTest {
         settle()
         assertEquals(setOf("notes.txt", "readme.txt"), names())
         assertTrue(!File(root, "readme.txt").exists())
+    }
+
+    /** Not a screenshot: `Ctrl` + X, `Ctrl` + V moves an entry into another archive, Undo puts both back; `Ctrl` + C copies one (todo §14.12). */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun archiveEntriesGoToAnotherArchive() {
+        val root = File(storage, "Two").apply { mkdirs() }
+        fun zip(name: String, vararg entries: String) = File(root, name).also { f ->
+            java.util.zip.ZipOutputStream(f.outputStream()).use { z ->
+                for (n in entries) {
+                    z.putNextEntry(java.util.zip.ZipEntry(n))
+                    z.write(n.toByteArray())
+                    z.closeEntry()
+                }
+            }
+        }
+        val a = zip("a.zip", "notes.txt", "readme.txt")
+        val b = zip("b.zip", "other.txt")
+        fun names(f: File) = java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().map { it.name }.toSet() }
+        fun waitShort() = repeat(10) {
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(200)
+            compose.waitForIdle()
+        }
+        lateinit var model: AppViewModel
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(mouseMode = MouseMode.DESKTOP, homePanel = false, infoPanel = false) }
+            vm.openFolder(a.path)
+        }
+        // No settle() after the key: it would run the clock past the 5 s of Undo.
+        fun ctrl(key: Key) = compose.onAllNodes(isFocused())[0].performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(key) } }
+        compose.onNodeWithText("readme.txt").performMouseInput { click() }
+        settle()
+        ctrl(Key.X)
+        settle()
+        compose.runOnUiThread { model.openFolder(b.path) }
+        settle()
+        compose.onNodeWithText("other.txt").performMouseInput { click() }
+        settle()
+        ctrl(Key.V)
+        waitShort()
+        assertEquals(setOf("other.txt", "readme.txt"), names(b))
+        assertEquals(setOf("notes.txt"), names(a))
+        assertEquals("readme.txt", String(com.mediaviewer.data.fs.Archives.read("${b.path}/readme.txt")!!))
+        compose.onNodeWithText("Undo").performClick()
+        waitShort()
+        assertEquals(setOf("other.txt"), names(b))
+        assertEquals(setOf("notes.txt", "readme.txt"), names(a))
+
+        // Ctrl + C: the clipboard gets an unpacked copy.
+        compose.runOnUiThread { model.openFolder(a.path) }
+        settle()
+        var copied: List<String>? = null
+        compose.runOnUiThread { model.copyArchived(listOf(model.listing.value!!.entries.value.first { it.name == "notes.txt" })) { copied = it.map { e -> e.path } } }
+        waitShort()
+        assertEquals("notes.txt", File(copied!!.single()).readText())
     }
 
     /** Not a screenshot: a ZIP named `.jpg` fails as a picture, so its first bytes are read and it opens as a folder (todo §14.13). */
