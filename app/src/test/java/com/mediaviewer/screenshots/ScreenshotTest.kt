@@ -10,6 +10,7 @@ import android.graphics.Shader
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performClick
@@ -517,6 +518,29 @@ class ScreenshotTest {
             settle()
             compose.onRoot().captureRoboImage(File("build/info-panel-$name").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
         }
+    }
+
+    /** Not a screenshot: the focus leaving the file (its video controls, the filter field) keeps it in the information panel. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun infoPanelKeepsTheFileWhenTheFocusLeaves() {
+        val root = File(storage, "Kept").apply { mkdirs() }
+        landscape(File(root, "kept.png"), seed = 3, w = 1600, h = 900)
+        lateinit var model: AppViewModel
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(homePanel = false, infoPanel = true) }
+            vm.openFolder(root.path)
+        }
+        compose.runOnUiThread { model.setFocusTarget(File(root, "kept.png").path) }
+        settle()
+        compose.onNodeWithText("Focus or select an item to see it here.").assertDoesNotExist()
+        compose.onAllNodes(isFocused()).assertCountEquals(1)
+        // The filter's field: unlike buttons, it takes the focus in touch mode.
+        compose.onNodeWithContentDescription("Filter names").performClick()
+        settle()
+        compose.onAllNodes(isFocused()).assertCountEquals(1)
+        compose.onNodeWithText("Focus or select an item to see it here.").assertDoesNotExist()
     }
 
     /** File operations under the information panel, and as one bar in the status line without it (todo §14.18). Images go to build/. */

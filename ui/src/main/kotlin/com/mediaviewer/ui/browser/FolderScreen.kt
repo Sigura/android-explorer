@@ -937,6 +937,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
     // Dolphin's information panel (F11), in windows wide enough for it beside the grid.
     if (settings.infoPanel && wide) {
+        // Focus moving into the panel (its video controls, selecting the name) or out of the folder keeps
+        // the file shown; only another file's focus replaces it.
+        var lastFocused by remember(listing.path) { mutableStateOf<FileEntry?>(null) }
+        LaunchedEffect(browser.focused) { browser.focused?.let { lastFocused = it } }
         // Its edge drags it wider or narrower, as the home panel's does (todo §14.6); saved when the drag ends.
         val density = LocalDensity.current
         val widest = with(density) { LocalWindowInfo.current.containerSize.width.toDp() } / 2
@@ -948,7 +952,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         Box(Modifier.width(panelW).fillMaxHeight()) {
           Column(Modifier.fillMaxSize()) {
             InfoPanel(
-                browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
+                (browser.focused ?: lastFocused)?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
                 listing.path, entries, gate, panelW,
                 onPlay = { e ->
                     if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) }, listed = entries.takeIf { inRecent })
