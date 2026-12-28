@@ -498,6 +498,27 @@ class ScreenshotTest {
         assertTrue("width $width", width in 341..440)
     }
 
+    /** The information panel's preview takes the picture's shape at the panel's full width; tall ones stop at 3:4 (todo §14.19). Images go to build/, not the README. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun infoPanelPreviewFillsTheWidth() {
+        val root = File(storage, "Shapes").apply { mkdirs() }
+        landscape(File(root, "wide.png"), seed = 3, w = 1600, h = 900)
+        landscape(File(root, "tall.png"), seed = 5, w = 900, h = 1600)
+        lateinit var model: AppViewModel
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(homePanel = false, infoPanel = true) }
+            vm.openFolder(root.path)
+        }
+        for (name in listOf("wide.png", "tall.png")) {
+            compose.runOnUiThread { model.setFocusTarget(File(root, name).path) }
+            settle()
+            compose.onRoot().captureRoboImage(File("build/info-panel-$name").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        }
+    }
+
     /** Not a screenshot: Settings has tabs, and its Folder view tab turns details view columns off (todo §14.5). */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")
