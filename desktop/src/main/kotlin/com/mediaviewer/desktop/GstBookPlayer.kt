@@ -209,6 +209,8 @@ class GstBookPlayer(
     private val thumbnails: ThumbnailSource<*, *>,
     private val legacyCharset: () -> Charset,
     audioSink: String? = null,
+    /** A message for the user and the file it is about. */
+    private val notify: (String, String) -> Unit = { _, _ -> },
 ) : BookPlayback<ImageBitmap>, AutoCloseable {
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "book-player").apply { isDaemon = true } }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + thread)
@@ -250,10 +252,8 @@ class GstBookPlayer(
         audio?.onEnd = { scope.launch { onFileEnded() } }
         audio?.onError = { message ->
             scope.launch {
-                playing = false
-                loading = false
                 Log.w(TAG, "Book playback failed: ${current()?.path}: $message")
-                publish()
+                failed(play = true)
             }
         }
     }
@@ -302,10 +302,8 @@ class GstBookPlayer(
         if (sleepMode == SleepMode.END_OF_FILE || sleepMode == SleepMode.END_OF_CHAPTER) sleepPath = e.path
         publish()
         if (!a.open(File(e.path), positionMs, speed)) {
-            loading = false
-            playing = false
             Log.w(TAG, "Can't open ${e.path}")
-            publish()
+            failed(play)
             return
         }
         loading = false
@@ -314,6 +312,18 @@ class GstBookPlayer(
             publish()
         }
         save()
+    }
+
+    /** The current file can't be played: the next one, or a stop when its folder is gone ([Book.afterFailure]). */
+    private fun failed(play: Boolean) {
+        val e = current() ?: return
+        val file = File(e.path)
+        val (skip, message) = Book.afterFailure(file.name, file.exists(), file.parentFile?.isDirectory == true, index + 1 < queue.size)
+        notify(message, e.path)
+        if (skip) return open(index + 1, 0, play)
+        loading = false
+        playing = false
+        publish()
     }
 
     private fun resume() {

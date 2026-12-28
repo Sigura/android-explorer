@@ -44,6 +44,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.random.Random
+import androidx.media3.common.PlaybackException
+import com.mediaviewer.domain.Book
 
 /**
  * The UI side of [PlaybackService] (todo §3.3): one `MediaController` shared by the folder Play
@@ -526,6 +528,18 @@ class BookPlayer(private val app: MediaViewerApp) : BookPlayback<ImageBitmap> {
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
+
+        override fun onPlayerError(error: PlaybackException) {
+            val c = controller ?: return
+            val file = File(c.currentMediaItem?.mediaId ?: return)
+            val (skip, message) = Book.afterFailure(file.name, file.exists(), file.parentFile?.isDirectory == true, c.hasNextMediaItem())
+            app.errors.notify(message, file.path)
+            if (skip) {
+                c.seekToNextMediaItem()
+                c.prepare()
+                c.play()
+            }
+        }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // The file it was set in ended: pause at the start of the next one (the fade may have been cut short).
