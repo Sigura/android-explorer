@@ -367,7 +367,8 @@ fun main() = application {
 | `:desktop:createDistributable` | The unpacked app with its runtime in `desktop/build/compose/binaries/main/app/`, without a package |
 | `:desktop:runDistributable` | Starts that unpacked app |
 | `:desktop:packageDeb` | Debug package in `desktop/build/compose/binaries/main/deb/` |
-| `:desktop:packageReleaseDeb` | Release package (ProGuard) in `desktop/build/compose/binaries/main-release/deb/` |
+| `:desktop:packageReleaseDeb` | Release package (ProGuard shrinking, no optimisation) in `desktop/build/compose/binaries/main-release/deb/`; runs `verifyReleaseJars` first |
+| `:desktop:verifyReleaseJars` | Links every class of the ProGuard output (`VerifyJars.kt`) and fails on bytecode the JVM rejects: ProGuard's optimiser once broke `FolderScreen` |
 | `:desktop:packageUberJarForCurrentOS` | One runnable `.jar` (needs an installed Java) |
 | `:desktop:suggestRuntimeModules` | Lists the Java modules the app needs, for `modules(...)` |
 

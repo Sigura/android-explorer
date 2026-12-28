@@ -71,12 +71,30 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageT
     .configureEach {
         val templates = project.file("deb")
         val out = destinationDir
+        // Shown in the crash report; build-deb.sh passes -PgitHash.
+        val variant = if (name == "packageReleaseDeb") "release" else "debug"
+        val gitHash = providers.gradleProperty("gitHash").orElse("dev")
         inputs.dir(templates)
+        inputs.property("gitHash", gitHash)
         doLast {
-            val p = ProcessBuilder("bash", File(templates, "finish-deb.sh").path, out.get().asFile.path).inheritIO().start()
+            val script = File(templates, "finish-deb.sh").path
+            val p = ProcessBuilder("bash", script, out.get().asFile.path, variant, gitHash.get()).inheritIO().start()
             check(p.waitFor() == 0) { "deb/finish-deb.sh failed" }
         }
     }
+
+// Every class of the release jars has to link (VerifyJars.kt) before jpackage packs them.
+val verifyReleaseJars = tasks.register<JavaExec>("verifyReleaseJars") {
+    group = "verification"
+    description = "Links every class of the ProGuard output; fails on bytecode the JVM rejects"
+    val jars = tasks.named<org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask>("proguardReleaseJars")
+        .flatMap { it.destinationDir }
+    inputs.dir(jars)
+    mainClass.set("com.mediaviewer.desktop.VerifyJarsKt")
+    classpath = sourceSets["main"].runtimeClasspath
+    argumentProviders += CommandLineArgumentProvider { listOf(jars.get().asFile.path) }
+}
+tasks.matching { it.name == "packageReleaseDeb" }.configureEach { dependsOn(verifyReleaseJars) }
 
 // The window's own icon.
 tasks.named<ProcessResources>("processResources") {

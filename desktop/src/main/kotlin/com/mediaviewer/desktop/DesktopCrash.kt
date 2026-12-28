@@ -55,7 +55,10 @@ object DesktopCrash {
 
     private fun report(thread: Thread, e: Throwable): String = buildString {
         val version = System.getProperty("jpackage.app-version") ?: "development build"
-        appendLine("Media Viewer $version (Linux)")
+        // Only the .deb's launcher sets these (deb/finish-deb.sh), not runDistributable's.
+        val commit = System.getProperty("mediaviewer.commit")?.let { "-$it" }.orEmpty()
+        val variant = System.getProperty("mediaviewer.variant")?.let { "$it, " }.orEmpty()
+        appendLine("Media Viewer $version$commit (${variant}Linux)")
         appendLine("${System.getProperty("os.name")} ${System.getProperty("os.version")}, Java ${System.getProperty("java.version")}, ${System.getenv("XDG_CURRENT_DESKTOP") ?: "no desktop"} on ${System.getenv("XDG_SESSION_TYPE") ?: "unknown session"}")
         appendLine("Time: ${DateFormat.getDateTimeInstance().format(Date())}")
         appendLine("Thread: ${thread.name}")
