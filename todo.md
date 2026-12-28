@@ -20,7 +20,7 @@ Priority order: **3 → 4 → 1b** — all three done on 2026-10-29 (§3.0, §3.
 
 **Done (2026-10-29, not yet tried on a device):** slideshow Back / Next wait for the item and go on where it was left, editor wrap by default, drop moves and the home screen, MTP streaming, remembered devices and books from a device (§11; README §2, §3.13, §3.14, §3.16).
 
-**Next session:** prompt in [docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md](docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md).
+**Done (2026-12-28, not yet tried on a device):** APNG in the slideshow, the cover in the notification, chapters, lyrics, covers and durations of books on a device, the external player's position read back (§13; README §1, §2, §3.4, §3.11, §3.12, §3.14).
 
 **Still open in §3 / §4:** detecting that a battery saver stopped playback (§3.3), a TalkBack check (§4.6), and the optional extras of §5.
 
