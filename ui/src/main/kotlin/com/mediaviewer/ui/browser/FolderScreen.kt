@@ -322,7 +322,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
     platform.BackHandler(enabled = filtering || filterBar) { clearFilter() }
     DisposableEffect(listing.path) {
-        onDispose { vm.leaveSelection(listing.path, browser.selection) }
+        onDispose {
+            vm.leaveSelection(listing.path, browser.selection)
+            vm.folderListFocused = false
+        }
     }
     LaunchedEffect(Unit) {
         vm.folderFocus.collect {
@@ -553,6 +556,21 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         }
                         true
                     }
+                    // Arrows move by index, the Back tile first: a row of the grid is `columns` items. The
+                    // focus search Compose does by default lost its way among scaled tiles and off screen.
+                    !shift && !ctrl && !alt && gridHasFocus && !isTv && ev.key in setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight) -> {
+                        val cols = layout[1]
+                        val current = browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } + 1 } ?: 0
+                        val step = when (ev.key) {
+                            Key.DirectionDown -> cols
+                            Key.DirectionUp -> -cols
+                            Key.DirectionRight -> 1
+                            else -> -1
+                        }
+                        val target = current + step
+                        if (target in 0..entries.size) vm.setFocusTarget(if (target == 0) BACK_KEY else entries[target - 1].path)
+                        true
+                    }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
                     ev.key == Key.PageUp -> focusBy(-1).let { true }
                     ev.key == Key.MoveHome -> focusBy(null, -1).let { true }
@@ -610,7 +628,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 modifier = Modifier
                     .fillMaxSize()
                     .onGloballyPositioned { browser.gridOrigin = it.positionInRoot() }
-                    .onFocusChanged { gridHasFocus = it.hasFocus }
+                    .onFocusChanged {
+                        gridHasFocus = it.hasFocus
+                        vm.folderListFocused = it.hasFocus
+                    }
                     .nestedScroll(hideOnScroll)
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
                     .dragAndDropTarget(shouldStartDragAndDrop = { !remote && makeIn != null && platform.acceptsDrop(it) }, target = drop)

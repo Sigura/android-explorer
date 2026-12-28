@@ -1300,6 +1300,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (screen.value is Screen.Folder) _folderTyping.tryEmit(text)
     }
 
+    /** The open folder's file list has the focus: its arrows are its own ([focusFolder] is for the others). */
+    var folderListFocused = false
+
     private val _folderFocus = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** An arrow key pressed while focus was outside the file list: the open folder's first visible item takes the focus. */
