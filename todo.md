@@ -196,7 +196,7 @@ There is no Play button in the folder view today: a slideshow starts by tapping 
 
 - **Gapless playback** between files (ExoPlayer handles it for a playlist set with `setMediaItems`; check MP3 encoder delay / LAME headers). **verify**
 - **Durations of all files** in the list without decoding: read them lazily through `MetaStore` (cache), as GIF/video durations are today. A 1,000-file book must not block the list.
-- **Files changing during playback:** a deleted current file → skip to the next one with a snackbar. A removed SD card → stop and keep the saved position. New files appear in the queue (`FolderListing` live updates).
+- **Files changing during playback:** a deleted current file → skip to the next one with a snackbar. A removed SD card → stop and keep the saved position. *Done 2026-12-28 (PR #30, `Book.afterFailure`), on Android and Linux; verify on a device.* New files appear in the queue (`FolderListing` live updates).
 - **Audio inside the slideshow:** optional background music while a slideshow runs. Pick an audio folder in the slideshow menu; it ducks under video sound. Low priority.
 - **Native crashes:** `PdfRenderer`, `MediaMetadataRetriever` and FFmpeg can crash in native code, which the watchdog can't catch. PDFs are guarded by a marker file instead of a separate process (README §3.11, `PdfGuard`): a PDF that took the app down shows a message next time. If tombstones show up for the other two, decode their thumbnails in a separate process.
 - **Volume boost** for quiet recordings (`LoudnessEnhancer`, ~+6 dB). Optional.

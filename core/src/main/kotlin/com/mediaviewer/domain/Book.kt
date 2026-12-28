@@ -95,6 +95,18 @@ object Book {
         else -> 20_000L
     }
 
+    /**
+     * A file of the book that can't be played (todo §5, *Files changing during playback*): skip to the next one,
+     * unless its folder is gone with it (a removed SD card or drive), which stops, keeping the saved position.
+     * Returns whether to skip and the message for the user.
+     */
+    fun afterFailure(name: String, fileExists: Boolean, folderExists: Boolean, hasNext: Boolean): Pair<Boolean, String> = when {
+        !folderExists -> false to "Playback stopped: the folder of “$name” is gone. The place is kept."
+        !hasNext -> false to (if (fileExists) "Can't play “$name”" else "“$name” is gone")
+        fileExists -> true to "Can't play “$name”: skipped to the next file"
+        else -> true to "“$name” is gone: skipped to the next file"
+    }
+
     /** A file counts as finished within 2 % or 30 s of its end, whichever is less. */
     fun isFinished(positionMs: Long, durationMs: Long): Boolean =
         durationMs > 0 && durationMs - positionMs <= minOf(30_000L, durationMs / 50)

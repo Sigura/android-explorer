@@ -79,4 +79,13 @@ class BookTest {
         assertFalse(Book.isFinished(3_000_000, 3_600_000))
         assertTrue(Book.isFinished(99_000, 100_000)) // 2 % of a short file
     }
+
+    @Test
+    fun `a file that can't play is skipped, a folder that is gone stops`() {
+        assertEquals(true to "“02.mp3” is gone: skipped to the next file", Book.afterFailure("02.mp3", fileExists = false, folderExists = true, hasNext = true))
+        assertEquals(true, Book.afterFailure("02.mp3", fileExists = true, folderExists = true, hasNext = true).first)
+        assertEquals(false, Book.afterFailure("09.mp3", fileExists = true, folderExists = true, hasNext = false).first)
+        // A removed SD card: no skipping through the rest of the book.
+        assertEquals(false, Book.afterFailure("02.mp3", fileExists = false, folderExists = false, hasNext = true).first)
+    }
 }
