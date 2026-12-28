@@ -14,7 +14,7 @@ Requirements: JDK 17+ and an Android SDK with platform 35 or 36 (on the dev mach
 
 ```bash
 ./build-apk.sh                      # debug APK → release/media-viewer-debug.apk
-./build-apk.sh --variant release    # minified release APK (signed with the debug key for now)
+./build-apk.sh --variant release    # minified release APK, signed with the shared release key (--help)
 ./build-apk.sh --install            # build and install with adb
 ./build-apk.sh --help               # all options (--clean, --lint, --ci, …)
 ```
