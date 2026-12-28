@@ -287,6 +287,8 @@ In DeX the app opens full screen; on Chromebooks and in Android desktop windowin
 | Move files between folders or windows of this app                   | Drag tiles onto a folder tile, another window's grid or a home screen folder: they are copied; hold `Shift` while dropping to move them (*Undo* in the message). Device folders take no drops |
 | Scrub a preview                                                     | Hover (as with gallery clicks)                                                                                      |
 
+In windows at least 840 dp wide, a status line under the folder counts its folders and files and adds up the files' sizes (*1 folder, 2 files (4.0 MB)*). While you select, it counts the selection instead (*2 of 3 selected: …*), and with a filter it says how many items are shown.
+
 In the slideshow, the wheel steps through items (at most one step per 250 ms, so a trackpad fling doesn't skip a dozen), and a video keeps playing while another window has focus. If the slideshow runs in a window, a one-time hint says to maximise it: an app can't maximise its own window.
 
 Icon buttons show a tooltip on hover (also on long press), and tiles, breadcrumbs and buttons show a hand cursor.

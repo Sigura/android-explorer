@@ -619,6 +619,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val details = settings.detailsView && wide
         val columns = if (details) 1 else max(1, (maxWidth / tileDp.dp).toInt())
         val headerH = if (details) DETAILS_HEADER_HEIGHT else 0.dp
+        // Counts and sizes under the folder, in desktop-sized windows (todo §14).
+        val statusH = if (wide && !isTv) STATUS_HEIGHT else 0.dp
         val detailsColumns = remember(maxWidth) { DetailsColumns(maxWidth) }
         layout[0] = tileDp
         layout[1] = columns
@@ -652,7 +654,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = grid,
-                contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + 8.dp + miniHeight),
+                contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + 8.dp + miniHeight + statusH),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalArrangement = Arrangement.spacedBy(if (details) 1.dp else 3.dp),
                 modifier = Modifier
@@ -700,6 +702,23 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             }
         }
 
+        if (statusH > 0.dp) {
+            Text(
+                TextFormat.folderStatus(entries, browser.selection, listed.size),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = navBottom + miniHeight)
+                    .fillMaxWidth()
+                    .height(STATUS_HEIGHT)
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+
         folderMenuAt?.let { at ->
             Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
                 FolderMenu(
@@ -727,7 +746,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 
         FastScroller(
             grid, entries, sort.by, gate,
-            Modifier.align(Alignment.CenterEnd).padding(top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + miniHeight),
+            Modifier.align(Alignment.CenterEnd).padding(top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + miniHeight + statusH),
         )
 
         // Qualified: inside the Row, the RowScope overload would be chosen.
@@ -870,6 +889,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 }
 
 internal val TOP_BAR_HEIGHT = 44.dp
+private val STATUS_HEIGHT = 24.dp
 
 /**
  * Grid-level touch (README §2, "Folder view"): pinch and `Ctrl` + wheel change the thumbnail size, and a
