@@ -582,7 +582,9 @@ abstract class ThumbnailEngine<F>(
         for (c in t.candidates.drop(group * 4).take(4)) {
             if (failed.containsKey(c.path)) continue
             try {
-                out.add(previewStill(c, pw, ph))
+                // Empty, unreadable or binary files have no picture: expected, so not logged.
+                val still = previewStill(c, pw, ph)
+                if (still != null) out.add(still) else failed[c.path] = false
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -594,7 +596,7 @@ abstract class ThumbnailEngine<F>(
         return out
     }
 
-    private suspend fun previewStill(e: FileEntry, w: Int, h: Int): Still<ImageBitmap> = if (MtpPaths.isMtp(e.path)) {
+    private suspend fun previewStill(e: FileEntry, w: Int, h: Int): Still<ImageBitmap>? = if (MtpPaths.isMtp(e.path)) {
         remoteStill(e, w, h) ?: throw IllegalStateException("no device thumbnail")
     } else when (e.type) {
         MediaType.ANIMATED -> watchdog(DECODE_MS) {
@@ -602,7 +604,7 @@ abstract class ThumbnailEngine<F>(
             Still(f.first, f.second, f.third)
         }
         MediaType.VIDEO -> watchdog(DECODE_MS) { videoStill(e.path, w, h) }
-        MediaType.OTHER -> otherStill(e, w, h) ?: throw IllegalStateException("no preview")
+        MediaType.OTHER -> otherStill(e, w, h)
         else -> still(e.path, w, h)
     }
 

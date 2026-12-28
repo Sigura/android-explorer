@@ -13,6 +13,7 @@ import org.freedesktop.gstreamer.ClockTime
 import org.freedesktop.gstreamer.FlowReturn
 import org.freedesktop.gstreamer.Format
 import org.freedesktop.gstreamer.Gst
+import org.freedesktop.gstreamer.Registry
 import org.freedesktop.gstreamer.Sample
 import org.freedesktop.gstreamer.event.SeekFlags
 import org.freedesktop.gstreamer.State
@@ -37,6 +38,9 @@ object GstRuntime {
     val available: Boolean by lazy {
         try {
             Gst.init(Version.of(1, 16), "media-viewer")
+            // NVIDIA's nvcodec segfaults the JVM in libnvrtc once playback loads it (gst-inspect-1.0 loads it
+            // fine). Out of the registry before anything plays, decodebin never picks it.
+            Registry.get().findPlugin("nvcodec")?.let { Registry.get().removePlugin(it) }
             true
         } catch (e: Throwable) {
             // UnsatisfiedLinkError or JNA's own errors when libgstreamer-1.0 is missing or too old.
