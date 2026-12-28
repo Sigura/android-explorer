@@ -25,6 +25,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mediaviewer.MainActivity
+import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.ui.AppViewModel
 import java.io.File
@@ -70,9 +71,6 @@ class ScreenshotTest {
             File(root, name).apply { mkdirs() }.also { dir -> repeat(count) { j -> landscape(File(dir, "IMG_%04d.png".format(i * 10 + j)), seed = i * 4 + j) } }
         }
         launch { vm ->
-            // Settings and recent folders outlive a test in this JVM: detailsView() turns the panel off.
-            vm.settingsStore.update { it.copy(detailsView = false, homePanel = true) }
-            vm.settingsStore.recent.value.forEach { vm.removeRecent(it.path) }
             dirs.forEach { vm.openFolder(it.path) }
             vm.toggleFavourite(dirs[2].path)
             vm.openFolder(dirs[0].path)
@@ -86,7 +84,7 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")
     fun arrowsMoveTheFocus() {
-        val root = File(storage, "Pictures").apply { mkdirs() }
+        val root = File(storage, "Arrows").apply { mkdirs() }
         (1..20).forEach { File(root, "Dir%02d".format(it)).mkdirs() }
         launch { vm ->
             vm.settingsStore.update { it.copy(detailsView = false, homePanel = false, infoPanel = false, tileAuto = true) }
@@ -102,7 +100,8 @@ class ScreenshotTest {
                 node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } + node.children.flatMap(::texts)
             return texts(n).joinToString()
         }
-        press(Key.DirectionRight) // into the grid: the Back tile
+        press(Key.DirectionRight) // into the grid: the first visible item, the Back tile
+        assertTrue(focused(), ".." in focused())
         press(Key.DirectionRight)
         assertTrue(focused(), "Dir01" in focused())
         press(Key.DirectionRight)
@@ -130,6 +129,20 @@ class ScreenshotTest {
         capture("details.png")
     }
 
+    /** Not a screenshot: beside the home and information panels, the details view drops columns before names lose their room. */
+    @Test
+    @Config(qualifiers = "w1200dp-h800dp-mdpi")
+    fun detailsNamesKeepTheirRoom() {
+        val root = File(storage, "Trips").apply { mkdirs() }
+        File(root, "Lisbon 2026").mkdirs()
+        launch { vm ->
+            vm.settingsStore.update { it.copy(detailsView = true, homePanel = true, infoPanel = true) }
+            vm.openFolder(root.path)
+        }
+        val name = compose.onNodeWithText("Lisbon 2026").fetchSemanticsNode().boundsInRoot.width
+        assertTrue("\"Lisbon 2026\" is $name px wide", name >= 150f)
+    }
+
     /** The editor's Kotlin colouring, on one of the app's own files. */
     @Test
     fun editor() {
@@ -153,7 +166,13 @@ class ScreenshotTest {
         shadowOf(app.packageManager).setPackagesForUid(uid, app.packageName)
         shadowOf(app.getSystemService(AppOpsManager::class.java))
             .setMode(MANAGE_EXTERNAL_STORAGE, uid, app.packageName, AppOpsManager.MODE_ALLOWED)
-        ActivityScenario.launch(MainActivity::class.java).onActivity { show(ViewModelProvider(it)[AppViewModel::class.java]) }
+        ActivityScenario.launch(MainActivity::class.java).onActivity {
+            val vm = ViewModelProvider(it)[AppViewModel::class.java]
+            // Settings and recent folders outlive a test in this JVM: each test starts from the defaults.
+            vm.settingsStore.update { AppSettings() }
+            vm.settingsStore.recent.value.forEach { r -> vm.removeRecent(r.path) }
+            show(vm)
+        }
         settle()
     }
 
