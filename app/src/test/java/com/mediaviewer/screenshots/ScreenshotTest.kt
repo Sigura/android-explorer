@@ -226,6 +226,29 @@ class ScreenshotTest {
         compose.onNodeWithText("New folder (F10)").assertExists()
     }
 
+    /** Not a screenshot: a long name hides Type, then Modified, before it is shortened further (todo §14.4). */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun longNamesHideTypeThenModified() {
+        val short = File(storage, "Short").apply { mkdirs() }
+        File(short, "Notes.txt").writeText("")
+        val long = File(storage, "Long").apply { mkdirs() }
+        File(long, "A long recording of the evening lecture on the history of photography and film, part two, with questions from the audience and the notes read out at the end.mp4").writeText("")
+        var model: AppViewModel? = null
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(detailsView = true, homePanel = false, infoPanel = false) }
+            vm.openFolder(short.path)
+        }
+        compose.onNodeWithText("Type").assertExists()
+        compose.onNodeWithText("Modified").assertExists()
+        compose.runOnUiThread { model!!.openFolder(long.path) }
+        settle()
+        compose.onNodeWithText("Type").assertDoesNotExist()
+        compose.onNodeWithText("Modified").assertDoesNotExist()
+        compose.onNodeWithText("Size").assertExists()
+    }
+
     /** The details view (Ctrl + 2) with the pictures' dimensions. */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

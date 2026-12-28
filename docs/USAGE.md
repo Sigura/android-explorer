@@ -72,6 +72,8 @@ The **thumbnail size** is automatic until you change it: about 3 columns on a ph
 
 Selection mode also ends once an action on the selection runs: favourites, share, move / copy or delete.
 
+In the details view, names longer than 125 characters are shortened in the middle, keeping the extension. When the window is too narrow for the longest name, the Type column hides first, then Modified; after that, names are shortened further, still in the middle. Duration, Dimensions and Size hide only when the name would get less than 200 dp.
+
 Focused tiles are scaled up with an outline, for keyboard and TV use. With gallery clicks (the default outside DeX and Chromebooks), a mouse click waits for the double-click timeout (~300 ms) before opening, because a double-click enters selection mode; right-click selects at once. Touch taps open at once, and a two-finger tap (both fingers down and up quickly, without moving) selects the tile under the first finger. It never opens anything, even when the fingers land on two different tiles.
 
 **Tiles**
