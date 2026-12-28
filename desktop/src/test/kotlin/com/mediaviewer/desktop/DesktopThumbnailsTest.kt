@@ -1,5 +1,6 @@
 package com.mediaviewer.desktop
 
+import androidx.compose.ui.graphics.toPixelMap
 import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.thumbs.Thumb
@@ -105,5 +106,18 @@ class DesktopThumbnailsTest {
         assertEquals(40, cover.still.srcWidth)
         assertEquals(20, cover.still.srcHeight)
         assertEquals("0:02", cover.badge)
+    }
+
+    @Test
+    fun fontShowsASample() {
+        val f = File("../app/src/main/res/font/jetbrains_mono_regular.ttf").copyTo(File(tmp.root, "mono.ttf"))
+        val t = thumbs()
+        val text = load(t, f).last() as Thumb.Text
+        assertEquals(320, text.image.width)
+        val pixels = text.image.toPixelMap()
+        val inked = (0 until pixels.width).count { x -> pixels[x, pixels.height / 2].alpha > 0.5f }
+        assertTrue("$inked inked px across the middle", inked > 20)
+        val broken = File(tmp.root, "broken.ttf").apply { writeBytes(ByteArray(64)) }
+        assertTrue(load(t, broken).none { it is Thumb.Text })
     }
 }

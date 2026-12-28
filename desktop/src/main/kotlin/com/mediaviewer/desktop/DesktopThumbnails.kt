@@ -309,6 +309,26 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         }
     }
 
+    override fun renderFont(file: File, sample: String, width: Int, height: Int, padPx: Int): ImageBitmap? {
+        val face = FontMgr.default.makeFromFile(file.path) ?: return null
+        val innerW = width - 2 * padPx
+        val innerH = height - 2 * padPx
+        if (innerW <= 0 || innerH <= 0) return null
+        return face.use {
+            val font = org.jetbrains.skia.Font(it, 100f)
+            val measured = font.measureTextWidth(sample)
+            if (measured <= 0f) return null
+            font.size = min(100f * innerW / measured, innerH * 0.45f)
+            val m = font.metrics
+            val x = (width - font.measureTextWidth(sample)) / 2
+            val baseline = (height - (m.descent - m.ascent)) / 2 - m.ascent
+            Surface.makeRasterN32Premul(width, height).use { surface ->
+                surface.canvas.drawString(sample, x, baseline, font, Paint().apply { color = Color.BLACK })
+                surface.makeImageSnapshot().use { snap -> snap.toComposeImageBitmap() }
+            }
+        }
+    }
+
     override fun pdf(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap> {
         val (bmp, size, pages) = PdfBoxFile.firstPage(File(path), w, h)
         return Thumb.Cover(Still(bmp.toComposeImageBitmap(), size.width, size.height), "$pages p.", fit = false)

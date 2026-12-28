@@ -381,6 +381,9 @@ class Thumbnails(
     override fun renderText(text: String, truncated: Boolean, width: Int, height: Int, textPx: Float, padPx: Int, mono: Typeface?, markdown: Boolean): ImageBitmap? =
         TextPreview.render(text, truncated, width, height, textPx, padPx, mono, markdown)?.asImageBitmap()
 
+    override fun renderFont(file: File, sample: String, width: Int, height: Int, padPx: Int): ImageBitmap? =
+        TextPreview.renderSample(file, sample, width, height, padPx)?.asImageBitmap()
+
     override fun pdf(path: String, w: Int, h: Int): Thumb.Cover<ImageBitmap> {
         val p = PdfFile.firstPage(File(path), w, h)
         return Thumb.Cover(Still(p.bitmap.asImageBitmap(), p.size.width, p.size.height), "${p.pageCount} p.", fit = false)

@@ -74,6 +74,18 @@ class ScreenshotTest {
         capture("folder.png")
     }
 
+    /** Font files show "Aa Bb 123" in their own font (todo §1b). */
+    @Test
+    fun fontTiles() {
+        val root = File(storage, "Fonts").apply { mkdirs() }
+        listOf("regular", "bold", "italic").forEach { File("src/main/res/font/jetbrains_mono_$it.ttf").copyTo(File(root, "JetBrains Mono ${it.replaceFirstChar(Char::uppercase)}.ttf")) }
+        File(root, "Broken.ttf").writeBytes(ByteArray(64))
+        launch { it.openFolder(root.path) }
+        settle()
+        compose.onNodeWithText("Broken.ttf").assertExists()
+        capture("fonts.png")
+    }
+
     /** The home panel beside a folder on a wide window, with recent and favourite folders' previews. */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

@@ -61,4 +61,17 @@ class FileTypesTest {
         // Text inside says nothing new.
         assertEquals(null, FileTypes.recheck(file("jpg", "<html>".toByteArray()), FileTypes.Kind(MediaType.IMAGE)))
     }
+
+    @Test fun fontsByNameAndByContent() {
+        assertEquals(OtherKind.FONT, FileTypes.byExtension("Inter.TTF")?.other)
+        assertEquals(OtherKind.FONT, FileTypes.byExtension("SourceSans.otf")?.other)
+        assertEquals("font/otf", FileTypes.mimeType("SourceSans.otf", MediaType.OTHER))
+        fun noExt(bytes: ByteArray) = java.io.File.createTempFile("font", "").apply {
+            deleteOnExit()
+            writeBytes(bytes + ByteArray(40))
+        }
+        assertEquals(OtherKind.FONT, FileTypes.detect(noExt(byteArrayOf(0, 1, 0, 0))).other)
+        assertEquals(OtherKind.FONT, FileTypes.detect(noExt("OTTO".toByteArray())).other)
+        assertEquals(OtherKind.FONT, FileTypes.detect(noExt("ttcf".toByteArray())).other)
+    }
 }

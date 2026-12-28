@@ -46,13 +46,13 @@ Contents
 
 ### 1.0 Previews for documents, books and folders without media — done (2026-10-29)
 
-Built as planned (README §3.15): PDF, audio covers, EPUB / FB2 / CBZ, ODF and OOXML thumbnails, DOCX text, APK icons, aligned CSV, collages for folders without media. Pure parts tested in `PreviewTest` and `FileTypesTest`. **Still open:** fonts. SVG, ZIP listings (archives as folders, §14.1), CBR and split APKs (`.apks` / `.xapk`) done, the last two 2026-12-28 (PR #30).
+Built as planned (README §3.15): PDF, audio covers, EPUB / FB2 / CBZ, ODF and OOXML thumbnails, DOCX text, APK icons, aligned CSV, collages for folders without media. Pure parts tested in `PreviewTest` and `FileTypesTest`. Fonts done 2026-12-28 (PR #30). SVG, ZIP listings (archives as folders, §14.1), CBR and split APKs (`.apks` / `.xapk`) done, the last two 2026-12-28 (PR #30).
 
 ### 1a. Text previews — done (README §3.10)
 
 Nothing left: folder tiles of folders with no media and CSV columns were done with §1.0.
 
-### 1b. Other useful formats — PDF, audio, EPUB, FB2, CBZ, ODF, OOXML, APK done (§1.0); SVG, fonts, ZIP listings open
+### 1b. Other useful formats — PDF, audio, EPUB, FB2, CBZ, ODF, OOXML, APK done (§1.0); SVG, fonts, archives done since
 
 All of these use the platform or small pure-Java code; no large native libraries. Each one runs under the existing decode watchdog.
 
@@ -67,7 +67,7 @@ All of these use the platform or small pure-Java code; no large native libraries
 | **ODT / ODS / ODP** | `Thumbnails/thumbnail.png` inside the ZIP | small | Almost always present. |
 | **DOCX / XLSX / PPTX** | `docProps/thumbnail.jpeg` if saved; otherwise text extracted from `word/document.xml` → text preview (README §3.10) | small | XLSX/PPTX without a thumbnail → icon. |
 | **SVG** | AndroidSVG (`com.caverock:androidsvg-aar`, ~100 KB) | small dep | Optional. |
-| **Fonts** (`ttf otf`) | `Typeface.createFromFile` → render "Aa Bb Cc 123" | none | Optional, cheap. |
+| **Fonts** (`ttf otf ttc`) | `Typeface.Builder(file)` / Skia `FontMgr.makeFromFile` → render "Aa Bb 123" as a text mask | none | Done 2026-12-28 (PR #30). |
 | **ZIP / archives** | List the first entries as a text preview | none for ZIP | 7z/RAR: icon only. |
 | **HTML** | Strip tags, render as text | none | Never run a WebView for thumbnails. Done 2026-12-28 (PR #30). |
 | DjVu, PSD, RAW camera formats | — | heavy | Skip. Some RAW files contain an embedded JPEG; `ExifInterface.getThumbnail()` may be enough. **verify** |
