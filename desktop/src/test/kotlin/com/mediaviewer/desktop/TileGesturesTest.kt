@@ -23,6 +23,7 @@ import org.junit.Test
 @OptIn(ExperimentalComposeUiApi::class)
 class TileGesturesTest {
     private val calls = mutableListOf<String>()
+    private var selecting = false
     private val at = Offset(50f, 50f)
 
     private val scene = ImageComposeScene(400, 400) {
@@ -31,7 +32,7 @@ class TileGesturesTest {
                 scrubbable = false,
                 input = TileInput(),
                 coords = { null },
-                isSelectionMode = { false },
+                isSelectionMode = { selecting },
                 onTap = { calls += "open" },
                 onSelect = { calls += "select" },
                 onDragSelect = {},
@@ -56,6 +57,8 @@ class TileGesturesTest {
     }
 
     init {
+        // Clicks within the double-click timeout of an earlier test's are taken as its second click.
+        Thread.sleep(400)
         scene.render(0)
         scene.sendPointerEvent(PointerEventType.Move, at, type = PointerType.Mouse)
     }
@@ -79,6 +82,23 @@ class TileGesturesTest {
         click()
         settle()
         assertEquals(listOf("select"), calls)
+    }
+
+    @Test
+    fun doubleClickInSelectionModeTogglesOnce() {
+        selecting = true
+        click()
+        click()
+        settle()
+        assertEquals(listOf("click ctrl=false shift=false"), calls)
+    }
+
+    @Test
+    fun leftThenRightClickOpensTheMenu() {
+        click()
+        click(PointerButton.Secondary)
+        settle()
+        assertEquals(listOf("menu"), calls)
     }
 
     @Test

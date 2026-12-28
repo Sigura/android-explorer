@@ -529,6 +529,9 @@ if $DO_INSTALL; then
     # apt needs a path with a slash to treat the argument as a file; --reinstall replaces the same version,
     # --allow-downgrades an older one (jpackage writes 0.1.0 on some hosts and 0.1.0-1 on others).
     APT_LOG="${RELEASE_DIR}/apt-install.log"
+    # dpkg rewrites the package's file list when it unpacks it: newer than this marker = this run installed it.
+    APT_MARK="${RELEASE_DIR}/.apt-install-start"
+    touch "$APT_MARK"
     if ! "${SUDO[@]}" apt-get install -y --reinstall --allow-downgrades "$DEB_DST" 2>&1 | tee "$APT_LOG"; then
         # apt's last line only says dpkg failed; dpkg's reason is further up, among the notices.
         error "apt install failed. What dpkg reported (all of apt's output is in ${APT_LOG}):"
@@ -538,10 +541,12 @@ if $DO_INSTALL; then
         echo "    State of ${PKG_NAME} now: ${PKG_STATE} (ii = installed, rc = removed; anything else = left half-done)"
         # Read from dpkg's database, not apt's output: dpkg's messages follow the system language.
         OTHER_BROKEN=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null |
-            awk -v me="$PKG_NAME" '$2 != me && (substr($1, 2, 1) !~ /[inc]/ || substr($1, 3, 1) == "R") { print $2 }')
+            awk -v me="$PKG_NAME" '$2 != me && (substr($1, 2, 1) !~ /[incWt]/ || substr($1, 3, 1) == "R") { print $2 }')
         INSTALLED_VERSION=$(dpkg-query -W -f='${Version}' "$PKG_NAME" 2>/dev/null) || INSTALLED_VERSION=""
         ONLY_OTHERS_FAILED=false
-        [[ "$PKG_STATE" == ii* && "$INSTALLED_VERSION" == "$PKG_VERSION" && -n "$OTHER_BROKEN" ]] && ONLY_OTHERS_FAILED=true
+        UNPACKED_NOW=false
+        [[ /var/lib/dpkg/info/${PKG_NAME}.list -nt "$APT_MARK" ]] && UNPACKED_NOW=true
+        [[ "$PKG_STATE" == ii* && "$INSTALLED_VERSION" == "$PKG_VERSION" && $UNPACKED_NOW == true && -n "$OTHER_BROKEN" ]] && ONLY_OTHERS_FAILED=true
         if $ONLY_OTHERS_FAILED; then
             warn "${PKG_NAME} itself installed fine. apt failed on other packages of this system, left half-configured:"
             echo "$OTHER_BROKEN" | sed 's/^/        /'

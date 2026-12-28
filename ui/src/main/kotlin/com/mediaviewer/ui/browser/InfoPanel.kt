@@ -115,8 +115,9 @@ private fun Preview(entry: FileEntry, gate: ScrollGate) {
     }
     CompositionLocalProvider(LocalTileConfig provides cfg) {
         Box(Modifier.width(width).aspectRatio(4f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            StillTileContent(entry, gate, name = false)
-            val strip = LocalThumbnails.current.cached(entry.path) as? Thumb.Strip
+            val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
+            StillTileContent(entry, gate, name = false, thumb = st)
+            val strip = (st as? TileState.Ready)?.thumb as? Thumb.Strip
             if (entry.type == MediaType.VIDEO && strip != null) with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight) }
         }
     }

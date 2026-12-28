@@ -567,8 +567,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                             Key.DirectionRight -> 1
                             else -> -1
                         }
-                        val target = current + step
+                        // ↓ from the row above a shorter last one goes to the last item, as in Dolphin.
+                        val target = if (step == cols && current + step > entries.size && current / cols < entries.size / cols) entries.size else current + step
                         if (target in 0..entries.size) vm.setFocusTarget(if (target == 0) BACK_KEY else entries[target - 1].path)
+                        browser.resetRange()
                         true
                     }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
@@ -811,7 +813,11 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         VerticalDivider()
         InfoPanel(
             browser.focused?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
-            listing.path, entries, gate, onPlay = browser::open, modifier = Modifier.width(INFO_PANEL_WIDTH).fillMaxHeight(),
+            listing.path, entries, gate,
+            onPlay = { e ->
+                if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) })
+            },
+            modifier = Modifier.width(INFO_PANEL_WIDTH).fillMaxHeight(),
         )
     }
     }
