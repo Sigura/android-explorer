@@ -247,7 +247,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
             .fillMaxSize()
             .background(Color.Black)
             .onSizeChanged { slideSize = it }
-            .onKeyEvent { ev -> handleKey(c, ev.key, ev.type, settings.invertSwipe) }
+            .onKeyEvent { ev -> handleKey(c, ev.key, ev.type, settings.invertSwipe) { vm.settingsStore.update { it.copy(fullScreenSlideshow = !it.fullScreenSlideshow) } } }
             .focusRequester(focus)
             .focusable()
             .slideGestures(
@@ -414,7 +414,7 @@ private fun ZonesHint(onDone: () -> Unit) {
     }
 }
 
-private fun handleKey(c: SlideshowController, key: Key, type: KeyEventType, invert: Boolean): Boolean {
+private fun handleKey(c: SlideshowController, key: Key, type: KeyEventType, invert: Boolean, toggleFullScreen: () -> Unit): Boolean {
     if (type != KeyEventType.KeyDown) return false
     if (c.menuOpen) {
         return when (key) {
@@ -433,6 +433,7 @@ private fun handleKey(c: SlideshowController, key: Key, type: KeyEventType, inve
             c.paused = !c.paused
             true
         }
+        Key.F, Key.F11 -> toggleFullScreen().let { true }
         Key.Escape, Key.Backspace -> c.close().let { true }
         else -> false
     }

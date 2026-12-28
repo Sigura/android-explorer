@@ -67,8 +67,8 @@ interface DroppedFiles {
     /** The paths of this app's own files among them, or null when any of them is another app's. */
     fun ownPaths(): List<String>?
 
-    /** The bytes [copyIn] will write, folders included; null when the app they come from doesn't tell. Blocking. */
-    suspend fun bytes(): Long?
+    /** The bytes [copyIn] will write into [destDir], folders included; null when the app they come from doesn't tell. Blocking. */
+    suspend fun bytes(destDir: String): Long?
 
     suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result
 }

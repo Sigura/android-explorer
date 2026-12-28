@@ -101,13 +101,15 @@ object DropImport {
     }
 
     /** What [copyIn] will write: local files by their length, others by the size their app gives; null when one doesn't give it. */
-    suspend fun bytes(context: Context, uris: List<Uri>): Long? {
+    suspend fun bytes(context: Context, uris: List<Uri>, destDir: String): Long? {
         val resolver = context.contentResolver
         val own = context.packageName + ".files"
+        val dest = File(destDir).canonicalPath
         return uris.sumOf { uri ->
             coroutineContext.ensureActive()
             val path = localPath(uri, own)
-            if (path != null) return@sumOf if (isShared(context, path)) File(path).walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+            // As [copyIn] skips them: not shared, or dropped back where they are.
+            if (path != null) return@sumOf if (isShared(context, path) && File(path).parentFile?.canonicalPath != dest) File(path).walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
             val doc = treeDocument(uri)
             if (doc != null || type(resolver, uri) == DocumentsContract.Document.MIME_TYPE_DIR) treeBytes(resolver, doc ?: uri) ?: return null
             else query(resolver, uri, OpenableColumns.SIZE) { if (it.isNull(0)) null else it.getLong(0) } ?: return null
@@ -234,7 +236,7 @@ class AndroidDroppedFiles(private val context: Context, private val uris: List<U
 
     override fun ownPaths(): List<String>? = DropImport.ownPaths(context, uris)
 
-    override suspend fun bytes(): Long? = DropImport.bytes(context, uris)
+    override suspend fun bytes(destDir: String): Long? = DropImport.bytes(context, uris, destDir)
 
     override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
         DropImport.copyIn(context, uris, destDir, onProgress)

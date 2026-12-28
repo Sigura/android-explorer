@@ -252,6 +252,7 @@ The screen has three **tap zones** of equal width:
 | Zoom / pan an image                      | Pinch, then drag                              | `Ctrl` + wheel                                                | —          |
 | Pause / resume                           | Menu                                          | `P`                                                           | Play/Pause |
 | Back to the folder view                  | Back                                          | Esc / Backspace                                               | Back       |
+| Full screen on / off                     | Menu (in a window, DeX)                       | `F` / F11, menu                                               | —          |
 
 - Side-zone taps act at once. Double tap and long press only mean "menu", and only in the center zone. The second tap of a double tap is ignored, so it doesn't close the menu it just opened.
 - The zones are always left = back, right = forward. "Invert swipe direction" (swipe left = next, as in most galleries) changes only swipes.
