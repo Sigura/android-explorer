@@ -1091,23 +1091,6 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         }
     }
 
-    /** `Shift` + Delete: gone for good, without the trash; the caller has asked first. */
-    fun deleteForever(entries: List<FileEntry>) {
-        val local = entries.filter { !MtpPaths.isMtp(it.path) && !mtp.isMirror(it.path) && !RecentPaths.isRecent(it.path) }
-        if (local.isEmpty()) return
-        val listing = _listing.value
-        viewModelScope.launch {
-            val failed = withContext(Dispatchers.IO) {
-                local.filter { e -> !File(e.path).deleteRecursively().also { if (it) com.mediaviewer.data.fs.FileChanges.changed(e.path) } }
-            }
-            local.filter { it !in failed }.forEach { listing?.remove(it.path) }
-            when {
-                failed.isEmpty() -> errors.notify(if (local.size == 1) "Deleted ${local[0].name} for good" else "Deleted ${local.size} files for good", log = false)
-                else -> errors.notify("Couldn't delete ${failed.size} of ${local.size}: ${failed[0].name}", failed[0].path, important = true)
-            }
-        }
-    }
-
     /**
      * Delete on a device (todo §9.8 item 1), with the same 5 s *Undo* as local files: there is no
      * trash on a device, so the files only leave the listing until the snackbar closes, and are
