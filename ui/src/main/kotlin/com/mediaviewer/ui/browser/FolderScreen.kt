@@ -528,6 +528,22 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     // Shift + Delete too: Delete already removes for good, with Undo instead of a question.
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
+                    // Shift + arrows select a range; on a video tile Shift + ←/→ steps through its frames first (TileFrame).
+                    shift && !ctrl && !alt && gridHasFocus && ev.key in setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight) -> {
+                        val from = browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } } ?: -1
+                        val step = when (ev.key) {
+                            Key.DirectionDown -> layout[1]
+                            Key.DirectionUp -> -layout[1]
+                            Key.DirectionRight -> 1
+                            else -> -1
+                        }
+                        if (from >= 0) {
+                            val to = entries[(from + step).coerceIn(0, entries.size - 1)]
+                            browser.extendTo(to)
+                            vm.setFocusTarget(to.path)
+                        }
+                        true
+                    }
                     ev.key == Key.PageDown -> focusBy(1).let { true }
                     ev.key == Key.PageUp -> focusBy(-1).let { true }
                     ev.key == Key.MoveHome -> focusBy(null, -1).let { true }
@@ -1307,6 +1323,16 @@ private fun listenStatus(path: String, now: NowPlaying?, books: Map<String, Fold
     return ListenStatus(h.index, h.total, h.positionMs, h.durationMs, h.finished)
 }
 
-/** The character a key press types, without Ctrl or Alt held; null for other keys. */
-fun typedText(ev: KeyEvent): String? =
-    ev.utf16CodePoint.takeIf { !ev.isCtrlPressed && !ev.isAltPressed && it >= 0x20 && it != 0x7f }?.let { String(Character.toChars(it)) }
+/**
+ * The character a key press types into a name, in any keyboard layout, without Ctrl or Alt held; null
+ * for Shift, arrows and other keys that type nothing. Those report 0xFFFF on the desktop (AWT's
+ * CHAR_UNDEFINED), which is why the code point's type is checked, not only its range.
+ */
+fun typedText(ev: KeyEvent): String? = if (ev.isCtrlPressed || ev.isAltPressed) null else typedChar(ev.utf16CodePoint)
+
+fun typedChar(c: Int): String? =
+    if (c < 0x20 || !Character.isValidCodePoint(c) || Character.getType(c) in NOT_TYPED) null else String(Character.toChars(c))
+
+private val NOT_TYPED = setOf(
+    Character.CONTROL, Character.UNASSIGNED, Character.PRIVATE_USE, Character.SURROGATE, Character.FORMAT,
+).map { it.toInt() }.toSet()

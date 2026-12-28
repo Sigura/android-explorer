@@ -17,7 +17,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
@@ -144,6 +143,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.ui.browser.awaitAnyButtonDown
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.pdf.PdfError
 import com.mediaviewer.data.pdf.PagePoint
@@ -930,7 +930,7 @@ private fun Pages(
                     var lastUp = 0L
                     var lastPos = Offset.Zero
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitAnyButtonDown()
                         barsJob?.cancel()
                         // A right-click is not a tap: no link, no double-tap zoom.
                         val secondary = currentEvent.buttons.isSecondaryPressed

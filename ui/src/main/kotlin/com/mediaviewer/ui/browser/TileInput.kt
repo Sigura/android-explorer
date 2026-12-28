@@ -13,7 +13,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -96,9 +98,10 @@ fun Modifier.tileHover(input: TileInput): Modifier = pointerInput(Unit) {
  * - In selection mode a tap or click toggles; the second tap of a double tap is ignored, so a
  *   double tap also toggles exactly once.
  * - After a long press, dragging across tiles selects a range.
- * - With desktop clicks (README §2, "Desktops", mouse only): a click focuses the tile, or applies
- *   [onDesktopClick] (`Ctrl` / `Shift` / selection mode); a double-click opens; right-click opens
- *   the context menu; pressing and dragging drags the file out to another app.
+ * - With desktop clicks (README §2, "Desktops", mouse only): a click opens, after the double-click
+ *   timeout, and a double-click enters selection mode, as in the gallery; `Ctrl` / `Shift` + click
+ *   and a click in selection mode apply [onDesktopClick] at once; right-click opens the context
+ *   menu; pressing and dragging drags the file out to another app.
  */
 fun Modifier.tileGestures(
     scrubbable: Boolean,
@@ -116,9 +119,8 @@ fun Modifier.tileGestures(
     onLongPress: () -> Unit = onSelect,
 ): Modifier = pointerInput(scrubbable) {
     var lastToggle = 0L
-    var lastClick = 0L
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
+        val down = awaitAnyButtonDown()
         val mouse = down.type == PointerType.Mouse
         val desktopClick = mouse && desktop()
         if (mouse && currentEvent.buttons.isSecondaryPressed) {
@@ -144,14 +146,17 @@ fun Modifier.tileGestures(
                 onDragOut()
                 return@awaitEachGesture
             }
-            val now = SystemClock.uptimeMillis()
-            val plain = !mods.isCtrlPressed && !mods.isShiftPressed
-            if (plain && now - lastClick < viewConfiguration.doubleTapTimeoutMillis) {
-                lastClick = 0L
-                if (!isSelectionMode()) onTap()
-            } else {
-                lastClick = now
+            if (mods.isCtrlPressed || mods.isShiftPressed || isSelectionMode()) {
                 onDesktopClick(mods.isCtrlPressed, mods.isShiftPressed)
+                return@awaitEachGesture
+            }
+            val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitAnyButtonDown() }
+            if (second != null) {
+                second.consume()
+                onSelect()
+                waitForUpOrCancellation()
+            } else {
+                onTap()
             }
             return@awaitEachGesture
         }
@@ -221,5 +226,15 @@ fun Modifier.tileGestures(
                 input.swipe = null
             }
         }
+    }
+}
+
+/**
+ * [awaitFirstDown] without its button filter: on the desktop (Compose Multiplatform) it waits for the
+ * primary button only, so a right-click never started a gesture and the context menu never opened.
+ */
+internal suspend fun AwaitPointerEventScope.awaitAnyButtonDown(): PointerInputChange {
+    while (true) {
+        awaitPointerEvent().changes.firstOrNull { it.pressed && !it.previousPressed }?.let { return it }
     }
 }
