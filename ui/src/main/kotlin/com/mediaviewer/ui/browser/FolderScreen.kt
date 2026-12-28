@@ -765,18 +765,16 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             }
         }
         // No status line (phones, TV): a strip of its own, and a tap opens the list over the folder.
-        if (statusH == 0.dp && operations.isNotEmpty()) {
-            var open by remember { mutableStateOf(false) }
-            Column(
+        if (statusH == 0.dp) {
+            OperationsBar(
+                operations,
                 Modifier
                     .align(Alignment.BottomStart)
                     .padding(bottom = navBottom + miniHeight)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            ) {
-                if (open) OperationsList(operations, Modifier.fillMaxWidth().heightIn(max = 320.dp))
-                OperationsSummary(operations, onClick = { open = !open }, modifier = Modifier.fillMaxWidth().height(STATUS_HEIGHT + 8.dp))
-            }
+                height = STATUS_HEIGHT + 8.dp,
+            )
         }
 
         folderMenuAt?.let { at ->

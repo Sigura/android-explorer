@@ -1,6 +1,12 @@
 package com.mediaviewer.ui.browser
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -159,6 +165,17 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
             else -> LinearProgressIndicator(Modifier.width(120.dp))
         }
         Text(summaryOf(ops), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** The operations as one strip, for screens without the information panel: a tap opens their list above it. */
+@Composable
+fun OperationsBar(ops: List<Op>, modifier: Modifier = Modifier, height: Dp = 32.dp) {
+    if (ops.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        if (open) OperationsList(ops, Modifier.fillMaxWidth().heightIn(max = 320.dp))
+        OperationsSummary(ops, onClick = { open = !open }, modifier = Modifier.fillMaxWidth().height(height))
     }
 }
 

@@ -100,6 +100,45 @@ object DropImport {
         return FileOps.Result(done, failed)
     }
 
+    /** What [copyIn] will write: local files by their length, others by the size their app gives; null when one doesn't give it. */
+    suspend fun bytes(context: Context, uris: List<Uri>): Long? {
+        val resolver = context.contentResolver
+        val own = context.packageName + ".files"
+        return uris.sumOf { uri ->
+            coroutineContext.ensureActive()
+            val path = localPath(uri, own)
+            if (path != null) return@sumOf if (isShared(context, path)) File(path).walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+            val doc = treeDocument(uri)
+            if (doc != null || type(resolver, uri) == DocumentsContract.Document.MIME_TYPE_DIR) treeBytes(resolver, doc ?: uri) ?: return null
+            else query(resolver, uri, OpenableColumns.SIZE) { if (it.isNull(0)) null else it.getLong(0) } ?: return null
+        }
+    }
+
+    /** The sizes of a dropped folder's files, through its provider as [copyTree] reads them. */
+    private suspend fun treeBytes(resolver: ContentResolver, uri: Uri): Long? {
+        coroutineContext.ensureActive()
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        // Each child: its URI when it is a folder, else its size.
+        val rows: List<Pair<Uri?, Long?>> = try {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getDocumentId(uri))
+            resolver.query(children, cols, null, null, null)?.use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        if (c.getString(1) == DocumentsContract.Document.MIME_TYPE_DIR) add(DocumentsContract.buildDocumentUriUsingTree(uri, c.getString(0) ?: "") to null)
+                        else add(null to if (c.isNull(2)) null else c.getLong(2))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            null // not a tree URI, or no permission for the children: the copy reports it
+        } ?: return null
+        return rows.sumOf { (dir, size) -> if (dir != null) treeBytes(resolver, dir) ?: return null else size ?: return null }
+    }
+
     /**
      * `content://a/tree/X` (a whole folder, from `ACTION_OPEN_DOCUMENT_TREE` or a drag that shares
      * one) → `content://a/tree/X/document/X`, its top document, which can be queried and listed.
@@ -194,6 +233,8 @@ class AndroidDroppedFiles(private val context: Context, private val uris: List<U
     override val count: Int get() = uris.size
 
     override fun ownPaths(): List<String>? = DropImport.ownPaths(context, uris)
+
+    override suspend fun bytes(): Long? = DropImport.bytes(context, uris)
 
     override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
         DropImport.copyIn(context, uris, destDir, onProgress)

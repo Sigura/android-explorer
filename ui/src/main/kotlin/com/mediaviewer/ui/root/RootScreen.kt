@@ -37,6 +37,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.mediaviewer.data.fs.FileOperations
+import com.mediaviewer.ui.browser.OperationsBar
 import com.mediaviewer.domain.HomeOrder
 import com.mediaviewer.data.UiMessage
 import com.mediaviewer.domain.TextFormat
@@ -50,6 +52,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -192,9 +195,11 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     fun where(path: String, parent: String): String =
         if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
 
+    val operations by FileOperations.ops.collectAsState()
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 16.dp + LocalMiniPlayerHeight.current),
+        contentPadding = PaddingValues(top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 16.dp + LocalMiniPlayerHeight.current + if (operations.isEmpty() || inPanel) 0.dp else 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -362,6 +367,18 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                 RootRow(Icons.Rounded.Delete, "Trash", "Deleted here, in Files or in Dolphin", onClick = { vm.showOverlay(Overlay.TRASH) })
             }
         }
+    }
+    // Beside the folder view, the folder's own status line shows them.
+    if (!inPanel) {
+        OperationsBar(
+            operations,
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalMiniPlayerHeight.current)
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        )
+    }
     }
 }
 

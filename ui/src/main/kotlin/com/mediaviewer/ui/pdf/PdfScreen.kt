@@ -143,6 +143,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.data.fs.FileOperations
+import com.mediaviewer.ui.browser.OperationsBar
 import com.mediaviewer.ui.browser.awaitAnyButtonDown
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.data.pdf.PdfError
@@ -262,6 +264,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
     val viewFocus = remember { FocusRequester() }
     val findFocus = remember { FocusRequester() }
     val settings by vm.settings.collectAsState()
+    val operations by FileOperations.ops.collectAsState()
     val night = settings.pdfNight
 
     // The renderer is open only while the screen is visible: closed on stop, opened again on start.
@@ -445,8 +448,9 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                 )
             }
             if (state.findOpen) FindBar(state, findFocus, onStep = ::findStep, onClose = ::closeFind)
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.navigationBars)) {
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                // The operations' strip, when there is one, sits above the navigation bar instead.
+                Box(Modifier.weight(1f).fillMaxHeight().then(if (operations.isEmpty()) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)) {
                     val err = state.error
                     val sz = sizes
                     when {
@@ -486,6 +490,10 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                     )
                 }
             }
+            OperationsBar(
+                operations,
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).windowInsetsPadding(WindowInsets.navigationBars),
+            )
         }
         if (state.goTo) GoToDialog(state.pageCount, view.page(), onGo = { view.goTo(it); state.goTo = false }, onDismiss = { state.goTo = false })
     }

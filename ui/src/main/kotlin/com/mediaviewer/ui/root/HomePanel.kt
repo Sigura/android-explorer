@@ -3,7 +3,13 @@ package com.mediaviewer.ui.root
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,7 +44,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.settings.SettingsStorage
+import com.mediaviewer.ui.browser.OperationsBar
+import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.Screen
@@ -95,6 +104,16 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
                         content()
                     } else {
                         Text("Choose a folder", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // No folder status line here to show them.
+                        val operations by FileOperations.ops.collectAsState()
+                        OperationsBar(
+                            operations,
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalMiniPlayerHeight.current)
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        )
                     }
                 }
             }
