@@ -438,7 +438,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         }
         // Device folders (todo §9): no share or clipboard, the files aren't on this phone.
         if (!browser.remote) {
-            Item(if (many) "Share ${targets.size} items" else "Share", enabled = files > 0) { browser.share(targets) }
+            if (platform.canShare) Item(if (many) "Share ${targets.size} items" else "Share", enabled = files > 0) { browser.share(targets) }
             Item("Copy (Ctrl+C)", enabled = files > 0) { platform.copyFiles(targets) }
         }
         if (!many && !browser.remote) Item("Copy path") { platform.copyPath(entry.path) }

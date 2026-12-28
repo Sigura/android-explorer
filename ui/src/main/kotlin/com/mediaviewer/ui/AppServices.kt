@@ -24,6 +24,9 @@ interface AppServices {
     val thumbnails: ThumbnailSource<ImageBitmap, *>
     val mtp: MtpDeviceAccess
     val recentFiles: RecentFilesSource
+
+    /** [recentFiles] finds files (MediaStore on Android); false hides the section and its settings. */
+    val hasRecentFiles: Boolean
     val history: HistoryStorage
     val bookPlayer: BookPlayback<ImageBitmap>
 

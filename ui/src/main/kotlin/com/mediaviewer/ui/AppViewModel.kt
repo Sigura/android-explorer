@@ -26,6 +26,7 @@ import com.mediaviewer.data.settings.SlideshowSession
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.DropRules
 import com.mediaviewer.domain.FolderSort
+import com.mediaviewer.domain.HomeOrder
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.domain.SortSpec
@@ -109,6 +110,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** Recent files, grouped by who made them (todo §12). */
     val recentFiles = mv.recentFiles
+
+    override val homeSections = if (mv.hasRecentFiles) HomeOrder.SECTIONS else HomeOrder.SECTIONS - HomeOrder.RECENT_FILES
     val devices: StateFlow<List<MtpDeviceAccess.Device>> = mtp.devices
 
     /** The folder view's selection from before the process was killed, for the folder it was made in to take once. */
@@ -460,7 +463,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         }
         // README §7.2: the first recent folder that is still available.
         if (s.restore != RestoreMode.OFF) {
-            settingsStore.lastRecentFolder?.takeIf { s.recentFiles && hasStoragePermission() }?.let {
+            settingsStore.lastRecentFolder?.takeIf { s.recentFiles && mv.hasRecentFiles && hasStoragePermission() }?.let {
                 openFolder(it, showBusy = false)
                 return
             }
@@ -587,7 +590,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** The newest recent files, for the home screen; null while turned off. Reads MediaStore. */
     suspend fun loadRecentFiles(): com.mediaviewer.data.fs.RecentFilesSource.Result? {
-        if (!settings.value.recentFiles || !hasStoragePermission()) return null
+        if (!settings.value.recentFiles || !mv.hasRecentFiles || !hasStoragePermission()) return null
         return try {
             withContext(Dispatchers.IO) { recentFiles.load() }
         } catch (e: kotlinx.coroutines.CancellationException) {

@@ -439,7 +439,7 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                 TopBar(
                     state, view, compact,
                     onBack = ::close, onFind = { if (state.findOpen) closeFind() else openFind() },
-                    onShare = { apps.share(listOf(state.entry)) }, onOpenWith = ::openWith, onEdit = if (platform.canEdit) ::edit else null, onPrint = ::print,
+                    onShare = if (ui.canShare) ({ apps.share(listOf(state.entry)) }) else null, onOpenWith = ::openWith, onEdit = if (platform.canEdit) ::edit else null, onPrint = ::print,
                     onCopy = ::copySelection, onCopyPage = ::copyPage,
                     night = night, onNight = { vm.settingsStore.update { it.copy(pdfNight = !it.pdfNight) } },
                 )
@@ -573,7 +573,7 @@ private fun TopBar(
     compact: Boolean,
     onBack: () -> Unit,
     onFind: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     onOpenWith: () -> Unit,
     onEdit: (() -> Unit)?,
     onPrint: () -> Unit,
@@ -617,7 +617,7 @@ private fun TopBar(
                     TipIconButton("Zoom out (−)", onClick = { view.zoomTo(view.zoom / PdfLayout.ZOOM_STEP) }) { Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out") }
                     TipIconButton("Zoom in (+)", onClick = { view.zoomTo(view.zoom * PdfLayout.ZOOM_STEP) }) { Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in") }
                 }
-                TipIconButton("Share", onClick = onShare) { Icon(Icons.Rounded.Share, contentDescription = "Share") }
+                if (onShare != null) TipIconButton("Share", onClick = onShare) { Icon(Icons.Rounded.Share, contentDescription = "Share") }
                 TipIconButton("Open with…", onClick = onOpenWith) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open with…") }
                 if (onEdit != null) TipIconButton("Edit in another app", onClick = onEdit) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
                 TipIconButton("Print (Ctrl+P)", onClick = onPrint) { Icon(Icons.Rounded.Print, contentDescription = "Print") }
@@ -640,7 +640,7 @@ private fun TopBar(
                         onClick = { menu = false; onNight() },
                     )
                     if (compact) {
-                        Item("Share", action = onShare)
+                        if (onShare != null) Item("Share", action = onShare)
                         Item("Open with…", action = onOpenWith)
                         if (onEdit != null) Item("Edit in another app", action = onEdit)
                         Item("Print", action = onPrint)

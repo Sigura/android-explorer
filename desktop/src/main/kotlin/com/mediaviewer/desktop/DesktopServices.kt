@@ -73,6 +73,7 @@ class DesktopServices : AppServices {
     override val thumbnails: DesktopThumbnails = DesktopThumbnails(SqliteMetaStore(File(DesktopPaths.cache, "meta.db")), errors)
     override val mtp: MtpDeviceAccess = NoDevices(File(DesktopPaths.cache, "mtp"))
     override val recentFiles: RecentFilesSource = NoRecentFiles
+    override val hasRecentFiles = false
     override val history: HistoryStorage = SqliteHistoryStore(File(DesktopPaths.data, "history.db"))
     override val bookPlayer = GstBookPlayer(history, settings, thumbnails, ::legacyCharset)
     private val systemTrash by lazy {

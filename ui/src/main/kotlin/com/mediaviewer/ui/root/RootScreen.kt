@@ -130,7 +130,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         if (to !in order.indices || from == to) return
         vm.settingsStore.setHomeOrder(section, order.toMutableList().apply { add(to, removeAt(from)) })
     }
-    val sectionOrder = HomeOrder.apply(homeOrders[HomeOrder.SECTIONS_KEY], HomeOrder.SECTIONS)
+    val sectionOrder = HomeOrder.apply(homeOrders[HomeOrder.SECTIONS_KEY], vm.homeSections)
     val shownSections = sectionOrder.filter { it !in settings.homeHidden }
     fun moveSection(id: String, to: Int) {
         if (to !in shownSections.indices) return

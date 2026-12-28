@@ -591,7 +591,7 @@ private fun HitMenu(vm: AppViewModel, e: FileEntry, expanded: Boolean, onDismiss
         fun Item(label: String, action: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() })
         Item("Open folder") { vm.openSearchHitFolder(e) }
         if (local && !e.isFolder) {
-            Item("Share") { apps.share(listOf(e)) }
+            if (platform.canShare) Item("Share") { apps.share(listOf(e)) }
             Item("Open with…") {
                 scope.launch { if (!apps.open(e, chooser = true)) vm.errors.notify("No app can open ${e.name}", e.path, log = false) }
             }

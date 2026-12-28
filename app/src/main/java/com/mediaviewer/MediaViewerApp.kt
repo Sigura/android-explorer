@@ -91,6 +91,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
 
     /** Recent files on the home screen (todo §12). */
     override val recentFiles: RecentFilesSource by lazy { RecentFiles(this) { settings.settings.value } }
+    override val hasRecentFiles = true
 
     /** Listening history (todo §3.4): user data, unlike [meta]. */
     override val history: HistoryStorage by lazy { HistoryStore(this) }
