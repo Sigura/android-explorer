@@ -539,5 +539,5 @@ if $DO_INSTALL; then
     success "${PKG_NAME} ${PKG_VERSION} installed: start it from the applications menu or with ${LAUNCHER#.}"
 fi
 
-echo ""
+success "All done: ${DEB_DST}$($DO_INSTALL && echo " built and installed" || echo " built")"
 

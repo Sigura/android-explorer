@@ -920,4 +920,4 @@ if $DO_INSTALL; then
     success "APK installed on ${DEVICE_NAME}"
 fi
 
-echo ""
+success "All done: ${APK_DST}$($DO_INSTALL && echo " built and installed on ${DEVICE_NAME}" || echo " built")"
