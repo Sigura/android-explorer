@@ -71,6 +71,7 @@ import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.editor.EditorScreen
 import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
+import com.mediaviewer.ui.browser.typedText
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.settings.SettingsScreen
@@ -181,6 +182,8 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
         title = if (title != null) "$title — Media Viewer" else "Media Viewer",
         state = windowState,
         icon = appIcon,
+        // With nothing focused, keys reach only the window.
+        onKeyEvent = { ev -> typedText(ev)?.takeIf { ev.type == KeyEventType.KeyDown && it != " " && vm.screen.value is Screen.Folder }?.let(vm::typeInFolder) != null },
     ) {
         val settings by vm.settings.collectAsState()
         MediaViewerTheme(settings.theme) {
