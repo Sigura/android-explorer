@@ -590,6 +590,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val details = settings.detailsView && wide
         val columns = if (details) 1 else max(1, (maxWidth / tileDp.dp).toInt())
         val headerH = if (details) DETAILS_HEADER_HEIGHT else 0.dp
+        val detailsColumns = remember(maxWidth) { DetailsColumns(maxWidth) }
         layout[0] = tileDp
         layout[1] = columns
         val cellW = maxWidth / columns
@@ -643,7 +644,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 }
                 items(entries, key = { it.path }, contentType = { if (details) "row" else it.type }) { e ->
                     if (details) {
-                        DetailsRow(e, browser, gate, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
+                        DetailsRow(e, browser, gate, detailsColumns, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
                         return@items
                     }
                     EntryTile(
@@ -671,7 +672,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 
         if (details) {
             DetailsHeader(
-                sort, onSort = vm::setFolderSort,
+                sort, detailsColumns, onSort = vm::setFolderSort,
                 Modifier.align(Alignment.TopCenter).padding(top = statusTop + TOP_BAR_HEIGHT),
             )
         }

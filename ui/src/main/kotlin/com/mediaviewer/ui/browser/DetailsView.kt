@@ -49,10 +49,21 @@ private val DURATION_W = 88.dp
 private val DATE_W = 168.dp
 private val TYPE_W = 120.dp
 private val THUMB_W = 48.dp
+private val NAME_MIN_W = 200.dp
+
+/** The columns after Name that fit in [width], dropped from the least needed so the name keeps [NAME_MIN_W]. */
+class DetailsColumns(width: Dp) {
+    private val room = width - THUMB_W - 24.dp - NAME_MIN_W
+    val size = room >= SIZE_W
+    val date = room >= SIZE_W + DATE_W
+    val type = room >= SIZE_W + DATE_W + TYPE_W
+    val dimensions = room >= SIZE_W + DATE_W + TYPE_W + DIMENSIONS_W
+    val duration = room >= SIZE_W + DATE_W + TYPE_W + DIMENSIONS_W + DURATION_W
+}
 
 /** Column headings; a click sorts by that column, a second click turns the order round. */
 @Composable
-fun DetailsHeader(sort: SortSpec, onSort: (SortBy, descending: Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun DetailsHeader(sort: SortSpec, columns: DetailsColumns, onSort: (SortBy, descending: Boolean) -> Unit, modifier: Modifier = Modifier) {
     @Composable
     fun Heading(label: String, by: SortBy?, width: Dp?, firstDescending: Boolean) {
         val active = by != null && sort.by == by
@@ -77,18 +88,18 @@ fun DetailsHeader(sort: SortSpec, onSort: (SortBy, descending: Boolean) -> Unit,
     Surface(tonalElevation = 2.dp, modifier = modifier.fillMaxWidth().height(DETAILS_HEADER_HEIGHT)) {
         Row(Modifier.padding(start = THUMB_W + 12.dp)) {
             Box(Modifier.weight(1f)) { Heading("Name", SortBy.NAME, null, firstDescending = false) }
-            Heading("Size", SortBy.SIZE, SIZE_W, firstDescending = true)
-            Heading("Dimensions", null, DIMENSIONS_W, firstDescending = false)
-            Heading("Duration", null, DURATION_W, firstDescending = false)
-            Heading("Modified", SortBy.DATE, DATE_W, firstDescending = true)
-            Heading("Type", SortBy.TYPE, TYPE_W, firstDescending = false)
+            if (columns.size) Heading("Size", SortBy.SIZE, SIZE_W, firstDescending = true)
+            if (columns.dimensions) Heading("Dimensions", null, DIMENSIONS_W, firstDescending = false)
+            if (columns.duration) Heading("Duration", null, DURATION_W, firstDescending = false)
+            if (columns.date) Heading("Modified", SortBy.DATE, DATE_W, firstDescending = true)
+            if (columns.type) Heading("Type", SortBy.TYPE, TYPE_W, firstDescending = false)
         }
     }
 }
 
 /** One item of the details view: the tile's thumbnail small, then the columns. Input is the tile's ([TileFrame]). */
 @Composable
-fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, requestFocus: Boolean, modifier: Modifier = Modifier) {
+fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, columns: DetailsColumns, requestFocus: Boolean, modifier: Modifier = Modifier) {
     val input = remember(entry.path) { TileInput() }
     // Loaded once here, for the thumbnail and for the dimensions and duration it carries.
     val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
@@ -105,11 +116,11 @@ fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, reques
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
-            Cell(if (entry.isFolder) "" else TextFormat.size(entry.size), SIZE_W)
-            Cell(dimensions(thumb), DIMENSIONS_W)
-            Cell(duration(entry, thumb), DURATION_W)
-            Cell(if (entry.mtime > 0) DATE.format(Date(entry.mtime)) else "", DATE_W)
-            Cell(typeLabel(entry), TYPE_W)
+            if (columns.size) Cell(if (entry.isFolder) "" else TextFormat.size(entry.size), SIZE_W)
+            if (columns.dimensions) Cell(dimensions(thumb), DIMENSIONS_W)
+            if (columns.duration) Cell(duration(entry, thumb), DURATION_W)
+            if (columns.date) Cell(if (entry.mtime > 0) DATE.format(Date(entry.mtime)) else "", DATE_W)
+            if (columns.type) Cell(typeLabel(entry), TYPE_W)
         }
     }
 }
