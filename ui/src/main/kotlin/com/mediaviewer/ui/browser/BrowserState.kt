@@ -181,19 +181,37 @@ class BrowserState(
     }
 
     /**
-     * Desktop mouse clicks other than the plain one, which opens (README §2, "Desktops"): `Ctrl` + click
-     * toggles, `Shift` + click only focuses the tile and makes it where `Shift` + arrows start
-     * ([extendTo]), a click in selection mode toggles a file and opens a folder (the selection waits
-     * there a minute, [AppViewModel.leaveSelection]).
+     * A desktop mouse click (README §2, "Desktops"); the double-click that opens a file is the tile's.
+     * A plain click opens a folder and only focuses a file, which becomes where `Shift` + arrows
+     * start ([extendTo]); in selection mode it toggles a file (a folder still opens, and the selection
+     * waits there a minute, [AppViewModel.leaveSelection]). `Ctrl` + click toggles, `Shift` + click
+     * adds a range ([selectRangeTo]). Returns whether the click did something at once, so the second
+     * click of a double-click is left alone.
      */
-    fun desktopClick(e: FileEntry, ctrl: Boolean, shift: Boolean) {
-        when {
-            ctrl -> toggle(e)
-            shift -> Unit
-            selectionMode && e.isFolder -> open(e)
-            selectionMode -> toggle(e)
+    fun desktopClick(e: FileEntry, ctrl: Boolean, shift: Boolean): Boolean {
+        val acted = when {
+            ctrl -> toggle(e).let { true }
+            shift -> selectRangeTo(e).let { true }
+            placing -> placeBefore(e).let { true }
+            e.isFolder -> open(e).let { true }
+            selectionMode -> toggle(e).let { true }
+            else -> false
         }
         rangeAnchor = e.path
+        return acted
+    }
+
+    /**
+     * `Shift` + click and `Shift` + Tab: every item from the last selected one (or, with nothing selected,
+     * the last clicked or the focused one) to [e] joins the selection.
+     */
+    fun selectRangeTo(e: FileEntry) {
+        val idx = entries.indexOfFirst { it.path == e.path }
+        if (idx < 0) return
+        val from = (selection.lastOrNull() ?: rangeAnchor ?: focused?.path)
+            ?.let { a -> entries.indexOfFirst { it.path == a } }?.takeIf { it >= 0 } ?: idx
+        val range = if (from <= idx) from..idx else from downTo idx
+        selection = selection + range.map { entries[it] }.filter(::selectable).map { it.path }
     }
 
     /**

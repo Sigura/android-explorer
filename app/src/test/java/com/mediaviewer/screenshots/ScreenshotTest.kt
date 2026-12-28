@@ -140,6 +140,34 @@ class ScreenshotTest {
         compose.onNodeWithText("3 selected").assertExists()
     }
 
+    /** Not a screenshot: in selection mode `Shift` + Tab adds the items from the last selected one to the focused one (todo §14.8). */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun shiftTabAddsARange() {
+        val root = File(storage, "Spans").apply { mkdirs() }
+        (1..20).forEach { File(root, "Dir%02d".format(it)).mkdirs() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(homePanel = false) }
+            vm.openFolder(root.path)
+        }
+        fun press(key: Key, shift: Boolean = false) {
+            compose.onAllNodes(isFocused())[0].performKeyInput {
+                if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+            }
+            settle()
+        }
+        press(Key.DirectionRight) // the Back tile
+        repeat(3) { press(Key.DirectionRight) } // Dir03
+        press(Key.Spacebar)
+        repeat(4) { press(Key.DirectionRight) } // Dir07
+        press(Key.Tab, shift = true)
+        compose.onNodeWithText("5 selected").assertExists()
+        repeat(3) { press(Key.DirectionRight) } // Dir10
+        press(Key.Tab, shift = true)
+        compose.onNodeWithText("8 selected").assertExists()
+    }
+
     /** The details view (Ctrl + 2) with the pictures' dimensions. */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

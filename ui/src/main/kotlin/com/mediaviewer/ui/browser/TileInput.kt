@@ -98,10 +98,10 @@ fun Modifier.tileHover(input: TileInput): Modifier = pointerInput(Unit) {
  * - In selection mode a tap or click toggles; the second tap of a double tap is ignored, so a
  *   double tap also toggles exactly once.
  * - After a long press, dragging across tiles selects a range.
- * - With desktop clicks (README §2, "Desktops", mouse only): a click opens, after the double-click
- *   timeout, and a double-click enters selection mode, as in the gallery; `Ctrl` / `Shift` + click
- *   and a click in selection mode apply [onDesktopClick] at once; right-click opens the context
- *   menu; pressing and dragging drags the file out to another app.
+ * - With desktop clicks (README §2, "Desktops", mouse only): every click goes to [onDesktopClick] at
+ *   once, which focuses a file or opens a folder; a double-click or holding the button still opens
+ *   ([onTap]); right-click opens the context menu; pressing and dragging drags the file out to
+ *   another app.
  */
 fun Modifier.tileGestures(
     scrubbable: Boolean,
@@ -113,12 +113,13 @@ fun Modifier.tileGestures(
     onDragSelect: (Offset) -> Unit,
     onDragSelectEnd: () -> Unit,
     desktop: () -> Boolean = { false },
-    onDesktopClick: (ctrl: Boolean, shift: Boolean) -> Unit = { _, _ -> },
+    onDesktopClick: (ctrl: Boolean, shift: Boolean) -> Boolean = { _, _ -> false },
     onContextMenu: (Offset) -> Unit = {},
     onDragOut: () -> Unit = {},
     onLongPress: () -> Unit = onSelect,
 ): Modifier = pointerInput(scrubbable) {
     var lastToggle = 0L
+    var lastFocusClick = 0L
     awaitEachGesture {
         val down = awaitAnyButtonDown()
         val mouse = down.type == PointerType.Mouse
@@ -132,43 +133,45 @@ fun Modifier.tileGestures(
         val slop = viewConfiguration.touchSlop
         if (desktopClick) {
             val mods = currentEvent.keyboardModifiers
-            var dragged = false
-            while (true) {
-                val ev = awaitPointerEvent()
-                val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                if (!ch.pressed) break
-                if ((ch.position - down.position).getDistance() > slop) {
-                    dragged = true
-                    break
+            // 0 = released, 1 = dragged, -1 = cancelled.
+            suspend fun AwaitPointerEventScope.release(): Int {
+                while (true) {
+                    val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return -1
+                    if (!ch.pressed) return 0
+                    if ((ch.position - down.position).getDistance() > slop) return 1
                 }
             }
-            if (dragged) {
-                onDragOut()
-                return@awaitEachGesture
-            }
-            val plain = !mods.isCtrlPressed && !mods.isShiftPressed
-            val now = SystemClock.uptimeMillis()
-            // The second click of a double-click that toggled or opened at once: on this tile, or on the
-            // one in the same place in the folder it opened.
-            if (plain && now - lastInstantClick < viewConfiguration.doubleTapTimeoutMillis) return@awaitEachGesture
-            if (!plain || isSelectionMode()) {
-                lastInstantClick = if (plain) now else 0L
-                onDesktopClick(mods.isCtrlPressed, mods.isShiftPressed)
-                return@awaitEachGesture
-            }
-            val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitAnyButtonDown() }
-            when {
-                second == null -> onTap()
-                // Left, then right: the context menu, not a double-click.
-                currentEvent.buttons.isSecondaryPressed -> {
-                    second.consume()
-                    onContextMenu(second.position)
-                    waitForUpOrCancellation()
+            val result = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { release() }
+            when (result) {
+                // Held still: a long press opens on release; moving still drags the file out.
+                null -> when (release()) {
+                    0 -> {
+                        onTap()
+                        lastInstantClick = SystemClock.uptimeMillis()
+                    }
+                    1 -> onDragOut()
                 }
+                -1 -> Unit
+                1 -> onDragOut()
                 else -> {
-                    second.consume()
-                    onSelect()
-                    waitForUpOrCancellation()
+                    val plain = !mods.isCtrlPressed && !mods.isShiftPressed
+                    val now = SystemClock.uptimeMillis()
+                    val timeout = viewConfiguration.doubleTapTimeoutMillis
+                    when {
+                        // The second click of a double-click that opened or toggled at once: on this tile, or on
+                        // the one in the same place in the folder it opened.
+                        plain && now - lastInstantClick < timeout -> Unit
+                        plain && !isSelectionMode() && now - lastFocusClick < timeout -> {
+                            lastFocusClick = 0L
+                            lastInstantClick = now
+                            onTap()
+                        }
+                        else -> {
+                            val acted = onDesktopClick(mods.isCtrlPressed, mods.isShiftPressed)
+                            lastInstantClick = if (plain && acted) now else 0L
+                            lastFocusClick = if (plain && !acted) now else 0L
+                        }
+                    }
                 }
             }
             return@awaitEachGesture
