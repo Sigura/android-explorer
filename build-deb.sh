@@ -526,8 +526,9 @@ success ".deb built successfully: ${DEB_DST}"
 # =============================================================================
 if $DO_INSTALL; then
     header "Installing ${PKG_NAME} with apt"
-    # apt needs a path with a slash to treat the argument as a file; --reinstall replaces the same version.
-    "${SUDO[@]}" apt-get install -y --reinstall "$DEB_DST" || {
+    # apt needs a path with a slash to treat the argument as a file; --reinstall replaces the same version,
+    # --allow-downgrades an older one (jpackage writes 0.1.0 on some hosts and 0.1.0-1 on others).
+    "${SUDO[@]}" apt-get install -y --reinstall --allow-downgrades "$DEB_DST" || {
         error "apt install failed."
         fix "Common solutions:
            • Unmet dependencies → the package was built on a newer distribution than this one;
