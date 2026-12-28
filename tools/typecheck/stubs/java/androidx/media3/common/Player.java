@@ -64,6 +64,7 @@ public interface Player {
   void addMediaItems(List<MediaItem> mediaItems);
   void moveMediaItem(int currentIndex, int newIndex);
   void removeMediaItem(int index);
+  void replaceMediaItem(int index, MediaItem mediaItem);
   void clearMediaItems();
   void prepare();
   int getPlaybackState();

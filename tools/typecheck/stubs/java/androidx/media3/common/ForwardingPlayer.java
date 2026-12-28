@@ -19,6 +19,7 @@ public class ForwardingPlayer implements Player {
   @Override public void addMediaItems(List<MediaItem> mediaItems) {  }
   @Override public void moveMediaItem(int currentIndex, int newIndex) {  }
   @Override public void removeMediaItem(int index) {  }
+  @Override public void replaceMediaItem(int index, MediaItem mediaItem) {  }
   @Override public void clearMediaItems() {  }
   @Override public void prepare() {  }
   @Override public int getPlaybackState() { return 0; }
