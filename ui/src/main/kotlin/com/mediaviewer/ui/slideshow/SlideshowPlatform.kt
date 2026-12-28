@@ -61,6 +61,20 @@ interface GifFrames {
     fun put(which: Int, pixels: IntArray, width: Int, height: Int): ImageBitmap
 }
 
+/** A full-size canvas APNG frames are composited on for the slideshow ([ApngReaderFrames]). */
+interface ApngCanvas : AutoCloseable {
+    /** Cleared to transparent. */
+    fun reset()
+    fun clear(x: Int, y: Int, w: Int, h: Int)
+    /** Keeps a copy of the canvas for [restore] (dispose to previous). */
+    fun save()
+    fun restore()
+    /** Decodes [png] and draws it at [x], [y]; with [replace] its pixels replace the canvas's. */
+    fun draw(png: ByteArray, x: Int, y: Int, replace: Boolean)
+    /** The canvas as `0xAARRGGBB` pixels (not premultiplied), row by row. */
+    fun pixels(): IntArray
+}
+
 /** What the slideshow needs from the system it runs on. */
 interface SlideshowPlatform {
     fun newVideo(): SlideVideo
@@ -80,6 +94,8 @@ interface SlideshowPlatform {
     fun SlideImage(file: File, size: IntSize, description: String, modifier: Modifier, onLoaded: (IntSize) -> Unit, onError: (String) -> Unit)
 
     fun gifFrames(): GifFrames
+
+    fun apngCanvas(width: Int, height: Int): ApngCanvas
 
     /** While in composition: full screen without system bars, and the screen kept on (README §5.3). */
     @Composable

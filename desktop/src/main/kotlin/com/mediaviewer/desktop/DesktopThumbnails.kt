@@ -32,6 +32,7 @@ import org.jetbrains.skia.Data
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
@@ -112,8 +113,8 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
     }
 
     /** One full-size canvas that animation frames are composited on. */
-    private class FrameCanvas(val width: Int, val height: Int) : AutoCloseable {
-        val bitmap = Bitmap().apply { allocN32Pixels(width, height) }
+    internal class FrameCanvas(val width: Int, val height: Int) : AutoCloseable {
+        val bitmap = Bitmap().apply { allocN32Pixels(this@FrameCanvas.width, this@FrameCanvas.height) }
         val canvas = Canvas(bitmap)
         private val replace = Paint().apply { blendMode = BlendMode.SRC }
         private val erase = Paint().apply { blendMode = BlendMode.CLEAR }
@@ -146,6 +147,18 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         }
 
         fun snapshot(): Image = Image.makeFromBitmap(bitmap)
+
+        /** `0xAARRGGBB`, not premultiplied: the canvas's premultiplied N32 (BGRA) bytes converted. */
+        fun pixels(): IntArray {
+            val bytes = bitmap.readPixels() ?: throw IOException("can't read the canvas")
+            val out = IntArray(width * height)
+            for (i in out.indices) {
+                val a = bytes[i * 4 + 3].toInt() and 0xFF
+                fun un(c: Byte) = if (a == 0) 0 else ((c.toInt() and 0xFF) * 255 + a / 2) / a
+                out[i] = (a shl 24) or (un(bytes[i * 4 + 2]) shl 16) or (un(bytes[i * 4 + 1]) shl 8) or un(bytes[i * 4])
+            }
+            return out
+        }
 
         override fun close() {
             backup?.close()

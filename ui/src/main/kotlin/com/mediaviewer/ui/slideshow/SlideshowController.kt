@@ -15,6 +15,7 @@ import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.meta.MediaMeta
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.settings.SlideshowSession
+import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.domain.Book
 import com.mediaviewer.domain.SlideNav
 import com.mediaviewer.domain.SlideOrder
@@ -399,6 +400,20 @@ class SlideshowController(
                 }
                 if (current === e && ready) timing = timingOf(meta?.durationMs)
             }
+        } else if (ThumbnailSource.mayBeApng(e)) {
+            // An APNG plays like a GIF (todo §13.1); a still PNG keeps the image's time.
+            scope.launch {
+                val m = try {
+                    vm.thumbnails.apngMeta(if (MtpPaths.isMtp(e.path)) e.copy(path = localFile(e).path) else e)
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    null
+                }
+                if (m == null || current !== e) return@launch
+                meta = m
+                if (ready) timing = timingOf(m.durationMs)
+            }
         }
     }
 
@@ -431,6 +446,15 @@ class SlideshowController(
         val e = current ?: return
         if (!automatic || ready) return
         if (visible) armNotReady(e, auto = true) else notReadyJob?.cancel()
+    }
+
+    /** [e], read from [file] (its mirror copy for a device file), is an APNG; false also when it can't be read. */
+    suspend fun isApng(e: FileEntry, file: File): Boolean = try {
+        vm.thumbnails.apngMeta(e.copy(path = file.path)) != null
+    } catch (ex: CancellationException) {
+        throw ex
+    } catch (ex: Exception) {
+        false
     }
 
     /** A video starts where it was listened to (todo §3.6); other items from the start. */
@@ -513,7 +537,7 @@ class SlideshowController(
         if (!ready || timing == null) return
         val d = when (e.type) {
             MediaType.VIDEO, MediaType.ANIMATED -> meta?.durationMs?.takeIf { it > 0 }
-            else -> null
+            else -> meta?.takeIf { it.frameCount > 1 }?.durationMs
         }
         timing = timingOf(d)
     }
@@ -540,8 +564,9 @@ class SlideshowController(
                 }
             }
             else -> {
-                meta = MediaMeta(width, height, 1, 0)
-                timing = timingOf(null)
+                val apng = meta?.takeIf { it.frameCount > 1 }
+                if (apng == null) meta = MediaMeta(width, height, 1, 0)
+                timing = timingOf(apng?.durationMs)
             }
         }
         preloadNext(video = false)

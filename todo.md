@@ -324,7 +324,7 @@ Requested 2026-10-29. Plan first, then the work; the findings of the research it
 
 ### 10.10 SVG, APNG, MediaStore first frames, drops onto tiles, paste — done (2026-10-29)
 
-Built as planned (README §1, §2 *Desktops*, §3.4, §3.9, §3.15): SVG / SVGZ tiles (AndroidSVG 1.4), APNG strips (`ApngAnim`, tested in `ApngAnimTest`: frames rebuilt as PNGs and decoded by `ImageIO`, the compositing order recorded), MediaStore first frames, drops onto folder tiles, `Ctrl` + V. Moves with `Shift`: §11.3. **Still open:** animated AVIF (needs a device), APNG in the slideshow (it shows the first frame).
+Built as planned (README §1, §2 *Desktops*, §3.4, §3.9, §3.15): SVG / SVGZ tiles (AndroidSVG 1.4), APNG strips (`ApngAnim`, tested in `ApngAnimTest`: frames rebuilt as PNGs and decoded by `ImageIO`, the compositing order recorded), MediaStore first frames, drops onto folder tiles, `Ctrl` + V. Moves with `Shift`: §11.3. **Still open:** animated AVIF (needs a device). APNG in the slideshow: §13.1.
 
 ### 10.1 Where we are, on the folder tile
 
@@ -443,11 +443,11 @@ Built as planned (the plan is in the git history of this file), with two changes
 
 Prompt: [docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md](docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md). Built in this order, a commit each.
 
-### 13.1 APNG in the slideshow (§10.10)
+### 13.1 APNG in the slideshow (§10.10) — done (README §1 *Slideshow*, §2 *Slideshow*, §3.4)
 
-- `SlideGif` plays through a frame reader: the GIF one it has, and an APNG one that composites with `ApngAnim` on a platform canvas (Android `Canvas`, desktop Skia), then hands the pixels to the same two `GifFrames` buffers.
-- Timeline in `ApngAnim` (pure, `ApngAnimTest`): delays of 0 count as 100 ms; the frame at a position; the last key frame before it, so a resume composites from there instead of frame 0; the loop count from `acTL`.
-- The PNG's chunk scan (already in `meta.db` for tiles) gives the slide its duration; the step's preparation runs it and gets the APNG to its first frame. Canvases over 4 MP keep the platform's first frame.
+Built as planned; tests: `ApngAnimTest` (timeline, resume from a key frame), `ApngReaderFramesTest` (desktop canvas). The desktop's frame canvas was 0 × 0 until now (a Kotlin `apply` scope picked the bitmap's own width), so desktop APNG and WebP strips were broken too; fixed with it.
+
+**Verify on a device:** an APNG sticker set, a large APNG, pause and Back / Next resume; that `BitmapFactory` decodes every rebuilt frame of ffmpeg and apngasm files.
 
 ### 13.2 Artwork in the notification and on the lock screen (§4.6)
 

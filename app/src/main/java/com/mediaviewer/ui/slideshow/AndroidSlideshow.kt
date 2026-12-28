@@ -2,6 +2,12 @@ package com.mediaviewer.ui.slideshow
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
@@ -41,6 +47,7 @@ import com.mediaviewer.data.mtp.MediaSources
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.ui.AppViewModel
 import java.io.File
+import java.io.IOException
 
 /** The slideshow on Android: ExoPlayer, Coil, the window's flags and the activity's lifecycle. */
 class AndroidSlideshowPlatform(private val activity: Activity, private val vm: AppViewModel) : SlideshowPlatform {
@@ -92,6 +99,8 @@ class AndroidSlideshowPlatform(private val activity: Activity, private val vm: A
         ImageRequest.Builder(activity).data(file).size(size.width, size.height).scale(Scale.FIT).build()
 
     override fun gifFrames(): GifFrames = BitmapFrames()
+
+    override fun apngCanvas(width: Int, height: Int): ApngCanvas = BitmapApngCanvas(width, height)
 
     @Composable
     override fun Immersive() {
@@ -211,6 +220,45 @@ class ExoSlideVideo(val player: ExoPlayer) : SlideVideo {
         Player.STATE_READY -> SlideVideo.State.READY
         Player.STATE_ENDED -> SlideVideo.State.ENDED
         else -> SlideVideo.State.IDLE
+    }
+}
+
+private class BitmapApngCanvas(private val width: Int, private val height: Int) : ApngCanvas {
+    private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private val canvas = Canvas(bitmap)
+    private val replace = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+    private val erase = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
+    private var backup: Bitmap? = null
+    private val pixels = IntArray(width * height)
+
+    override fun reset() = bitmap.eraseColor(Color.TRANSPARENT)
+
+    override fun clear(x: Int, y: Int, w: Int, h: Int) =
+        canvas.drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), erase)
+
+    override fun save() {
+        backup?.recycle()
+        backup = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    }
+
+    override fun restore() {
+        backup?.let { canvas.drawBitmap(it, 0f, 0f, replace) }
+    }
+
+    override fun draw(png: ByteArray, x: Int, y: Int, replace: Boolean) {
+        val frame = BitmapFactory.decodeByteArray(png, 0, png.size) ?: throw IOException("an APNG frame can't be decoded")
+        canvas.drawBitmap(frame, x.toFloat(), y.toFloat(), if (replace) this.replace else null)
+        frame.recycle()
+    }
+
+    override fun pixels(): IntArray {
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        return pixels
+    }
+
+    override fun close() {
+        backup?.recycle()
+        bitmap.recycle()
     }
 }
 

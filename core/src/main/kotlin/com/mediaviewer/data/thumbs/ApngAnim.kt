@@ -32,8 +32,25 @@ class ApngInfo(
     /** Chunks every frame needs (`PLTE`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`), copied as they are. */
     val shared: List<PngChunk>,
     val frames: List<ApngFrame>,
+    /** `acTL`'s play count; 0 = forever. */
+    val plays: Int = 0,
 ) {
     val durationMs: Long get() = frames.sumOf { it.delayMs.toLong() }
+
+    /** Where frame [index] starts in one pass, in ms. */
+    fun startOf(index: Int): Long = (0 until index).sumOf { frames[it].delayMs.toLong() }
+
+    /** The frame on screen at [positionMs] into a pass; a position past the end wraps around. */
+    fun frameAt(positionMs: Long): Int {
+        val d = durationMs
+        if (d <= 0) return 0
+        var left = positionMs.coerceAtLeast(0) % d
+        for (i in frames.indices) {
+            left -= frames[i].delayMs
+            if (left < 0) return i
+        }
+        return frames.lastIndex
+    }
 }
 
 /**
@@ -100,6 +117,7 @@ object ApngAnim {
         var pos = 8L
         var ihdr: ByteArray? = null
         var animated = false
+        var plays = 0
         val shared = ArrayList<PngChunk>()
         val frames = ArrayList<ApngFrame>()
         var control: ByteArray? = null // the fcTL waiting for its data
@@ -119,7 +137,10 @@ object ApngAnim {
             if (len < 0 || dataAt + len + 4 > src.size) break // truncated: keep the complete frames
             when (type) {
                 "IHDR" -> ihdr = read(src, dataAt, 13)
-                "acTL" -> animated = true
+                "acTL" -> {
+                    animated = true
+                    read(src, dataAt, 8)?.let { plays = u32(it, 4).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+                }
                 "fcTL" -> {
                     close()
                     control = read(src, dataAt, 26)
@@ -143,7 +164,7 @@ object ApngAnim {
         if (w <= 0 || hgt <= 0) return null
         // A frame outside the canvas is broken; drop it and the ones after it.
         val valid = frames.takeWhile { it.x + it.width <= w && it.y + it.height <= hgt }
-        return if (valid.isEmpty()) null else ApngInfo(w, hgt, head, shared, valid)
+        return if (valid.isEmpty()) null else ApngInfo(w, hgt, head, shared, valid, plays)
     }
 
     private fun frame(c: ByteArray, data: List<PngChunk>): ApngFrame? {
@@ -153,9 +174,11 @@ object ApngAnim {
         if (fw <= 0 || fh <= 0) return null
         val num = u16(c, 20)
         val den = u16(c, 22).let { if (it == 0) 100 else it } // 0 means 1/100 s
+        // A delay of 0 shows for 100 ms, as browsers do; as fast as possible would be a blur.
+        val delay = (num * 1000L / den).toInt().let { if (it == 0) 100 else it }
         return ApngFrame(
             x = u32(c, 12).toInt(), y = u32(c, 16).toInt(), width = fw, height = fh,
-            delayMs = (num * 1000L / den).toInt(),
+            delayMs = delay,
             dispose = (c[24].toInt() and 0xFF).coerceAtMost(2),
             over = c[25].toInt() == 1,
             data = data,
@@ -205,11 +228,29 @@ object ApngAnim {
      * was before it; the first frame's *previous* counts as *background*.
      */
     fun render(info: ApngInfo, targets: IntArray, ops: FrameOps) {
-        var prev: Int = -1
-        var saved = false
-        for (step in WebpAnim.plan(keyFrames(info), targets)) {
-            val f = info.frames[step.index]
-            if (step.reset) {
+        val c = Compositor(info, ops)
+        for (step in WebpAnim.plan(keyFrames(info), targets)) c.step(step.index, step.reset, step.emit)
+    }
+
+    /** The last key frame at or before [index]: decoding frame [index] starts there. */
+    fun keyBefore(info: ApngInfo, index: Int): Int {
+        val keys = keyFrames(info)
+        var k = index.coerceIn(0, info.frames.lastIndex)
+        while (k > 0 && !keys[k]) k--
+        return k
+    }
+
+    /**
+     * Draws frames one after another on [ops]' canvas, disposing of the one before each. A step
+     * with [reset] starts on a cleared canvas, which only a key frame may do.
+     */
+    class Compositor(private val info: ApngInfo, private val ops: FrameOps) {
+        private var prev = -1
+        private var saved = false
+
+        fun step(index: Int, reset: Boolean, emit: Boolean) {
+            val f = info.frames[index]
+            if (reset) {
                 ops.reset()
                 saved = false
             } else if (prev >= 0) {
@@ -220,16 +261,16 @@ object ApngAnim {
                     dispose == 2 && saved -> ops.restore()
                 }
             }
-            if (f.dispose == 2 && step.index > 0) {
+            if (f.dispose == 2 && index > 0) {
                 ops.save()
                 saved = true
             } else {
                 saved = false
             }
             // The first frame, or one drawn on a cleared canvas, has nothing to blend with.
-            ops.draw(step.index, f, replace = !f.over || step.index == 0)
-            if (step.emit) ops.emit(step.index)
-            prev = step.index
+            ops.draw(index, f, replace = !f.over || index == 0)
+            if (emit) ops.emit(index)
+            prev = index
         }
     }
 

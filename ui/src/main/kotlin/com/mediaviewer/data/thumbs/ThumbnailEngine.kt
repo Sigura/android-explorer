@@ -337,6 +337,8 @@ abstract class ThumbnailEngine<F>(
     // ---------------------------------------------------------------- animated WebP (todo §10.2)
 
     /** WebP container scan, cached per path + size + mtime; a still WebP is cached as 1 frame. */
+    override suspend fun apngMeta(entry: FileEntry): MediaMeta? = animMeta(entry).takeIf { it.frameCount > 1 }
+
     /** Frame count and duration of an animated WebP or APNG (1 frame = a still), cached in `meta.db`. */
     private suspend fun animMeta(entry: FileEntry): MediaMeta {
         meta.get(entry.path, entry.size, entry.mtime)?.let { return it }

@@ -57,6 +57,9 @@ interface ThumbnailSource<I, F> {
     /** GIF block scan, cached per path + size + mtime. */
     suspend fun gifMeta(entry: FileEntry): MediaMeta
 
+    /** A PNG's chunk scan, cached like [gifMeta]; null for a still PNG. */
+    suspend fun apngMeta(entry: FileEntry): MediaMeta?
+
     /** Also an audio file's duration, for the player's book total (todo §4.3). */
     suspend fun videoMeta(entry: FileEntry): MediaMeta
 
@@ -71,5 +74,8 @@ interface ThumbnailSource<I, F> {
 
         /** WebP and PNG files may be animated (todo §10.2, §10.10): the tile takes the strip path and finds out. */
         fun mayAnimate(entry: FileEntry) = entry.type == MediaType.IMAGE && FileTypes.extension(entry.name).let { it == "webp" || it == "png" || it == "apng" }
+
+        /** A PNG that may be an APNG (todo §10.10). */
+        fun mayBeApng(entry: FileEntry) = entry.type == MediaType.IMAGE && FileTypes.extension(entry.name).let { it == "png" || it == "apng" }
     }
 }
