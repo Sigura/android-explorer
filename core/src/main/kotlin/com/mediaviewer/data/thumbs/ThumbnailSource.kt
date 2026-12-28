@@ -24,6 +24,9 @@ interface ThumbnailSource<I, F> {
     /** Text files without a detectable encoding (setting "Text files without encoding"). */
     var legacyCharset: Charset
 
+    /** A file whose content isn't what its extension says, with the type its first bytes give (todo §14.13). */
+    var onRetype: ((FileEntry) -> Unit)?
+
     /** Any cached thumbnail, also one decoded for a smaller tile; it is shown while a sharper one loads. */
     fun cached(path: String): Thumb<I>?
     fun failure(path: String): Boolean?

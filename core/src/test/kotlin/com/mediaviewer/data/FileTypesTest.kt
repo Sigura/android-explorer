@@ -41,4 +41,24 @@ class FileTypesTest {
         assertEquals(com.mediaviewer.domain.model.OtherKind.VECTOR, FileTypes.byExtension("logo.SVG")?.other)
         assertEquals(com.mediaviewer.domain.model.OtherKind.VECTOR, FileTypes.byExtension("map.svgz")?.other)
     }
+
+    @Test fun recheckFindsWhatTheExtensionHid() {
+        fun file(ext: String, bytes: ByteArray) = java.io.File.createTempFile("misnamed", ".$ext").apply {
+            deleteOnExit()
+            writeBytes(bytes)
+        }
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(40)
+        val zip = "PK".toByteArray() + byteArrayOf(3, 4) + ByteArray(40)
+        val txt = file("txt", jpeg)
+        assertEquals(MediaType.IMAGE, FileTypes.recheck(txt, FileTypes.byExtension(txt.name)!!)?.type)
+        val jpg = file("jpg", zip)
+        assertEquals(OtherKind.ARCHIVE, FileTypes.recheck(jpg, FileTypes.byExtension(jpg.name)!!)?.other)
+        // A JPEG that only failed to decode, an EPUB (a ZIP inside), a GIF named .png: their types stay.
+        assertEquals(null, FileTypes.recheck(file("jpg", jpeg), FileTypes.Kind(MediaType.IMAGE)))
+        val epub = file("epub", zip)
+        assertEquals(null, FileTypes.recheck(epub, FileTypes.byExtension(epub.name)!!))
+        assertEquals(null, FileTypes.recheck(file("png", "GIF89a".toByteArray() + ByteArray(40)), FileTypes.Kind(MediaType.IMAGE)))
+        // Text inside says nothing new.
+        assertEquals(null, FileTypes.recheck(file("jpg", "<html>".toByteArray()), FileTypes.Kind(MediaType.IMAGE)))
+    }
 }

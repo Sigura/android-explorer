@@ -78,6 +78,21 @@ object FileTypes {
         return kind
     }
 
+    /**
+     * The type [file]'s first bytes give when it differs from [kind], the one its extension gave, and
+     * names something this app shows (todo §14.13): a JPEG named `.txt`, a ZIP named `.jpg`. Books,
+     * documents and app packages that are ZIPs inside keep their type. Null otherwise.
+     */
+    fun recheck(file: File, kind: Kind): Kind? {
+        val real = sniff(file)
+        if (real.type == MediaType.OTHER && real.other in setOf(OtherKind.UNKNOWN, OtherKind.TEXT)) return null
+        if (real == kind) return null
+        if (real.other == OtherKind.ARCHIVE && kind.other in setOf(OtherKind.BOOK, OtherKind.DOCUMENT, OtherKind.APK, OtherKind.ARCHIVE)) return null
+        // A still and an animation of one picture format are told apart by the decoders, not here.
+        if (real.type in setOf(MediaType.IMAGE, MediaType.ANIMATED) && kind.type in setOf(MediaType.IMAGE, MediaType.ANIMATED)) return null
+        return real
+    }
+
     /** Magic-byte check: one small read. Never throws. */
     fun sniff(file: File): Kind {
         // 200 bytes: enough for a second MPEG-TS sync byte; still a single small read.

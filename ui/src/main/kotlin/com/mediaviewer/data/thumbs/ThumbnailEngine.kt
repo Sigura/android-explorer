@@ -105,6 +105,8 @@ abstract class ThumbnailEngine<F>(
     /** Text files without a detectable encoding (setting "Text files without encoding"). */
     @Volatile override var legacyCharset: Charset = Charsets.ISO_8859_1
 
+    @Volatile override var onRetype: ((FileEntry) -> Unit)? = null
+
 
     /** The device's own thumbnail of a file on an MTP device (todo §9.4, §9.8 item 8); null when it has none. */
     @Volatile var remote: (suspend (FileEntry) -> ByteArray?)? = null
@@ -224,11 +226,26 @@ abstract class ThumbnailEngine<F>(
         } catch (e: OutOfMemoryError) {
             fail(entry.path, false, "out of memory", null)
         } catch (e: Exception) {
+            if (retype(entry)) throw DecodeFailed(false)
             fail(entry.path, false, e.message ?: e.javaClass.simpleName, e)
         } finally {
             active.update { it - 1 }
         }
     }.flowOn(DecodeAttempt(entry.path, 1 shl min(timeouts[entry.path] ?: 0, MAX_SCALE_SHIFT)))
+
+    /**
+     * A local file that failed as its extension says: when its first bytes say otherwise (todo §14.13), the
+     * listing gets it with that type and its tile loads again. One small read, only after a failure.
+     */
+    private fun retype(entry: FileEntry): Boolean {
+        val hook = onRetype ?: return false
+        if (MtpPaths.isMtp(entry.path) || RecentPaths.isRecent(entry.path) || Archives.isInside(entry.path) || entry.isFolder) return false
+        val real = FileTypes.recheck(File(entry.path), FileTypes.Kind(entry.type, entry.other)) ?: return false
+        failed.remove(entry.path)
+        notText.remove(entry.path)
+        hook(entry.copy(type = real.type, other = real.other))
+        return true
+    }
 
     private fun fail(path: String, timedOut: Boolean, reason: String, e: Throwable?): Nothing {
         failed[path] = timedOut
@@ -462,6 +479,7 @@ abstract class ThumbnailEngine<F>(
             }
             if (text == null) {
                 notText.add(entry.path)
+                retype(entry)
                 return@watchdog null
             }
             renderText(

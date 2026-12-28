@@ -136,6 +136,16 @@ class FolderListing(
 
     fun add(entry: FileEntry) = insertAll(listOf(entry))
 
+    /** The entry with [entry]'s path, swapped for it (its type changed, todo §14.13); nothing when there is none. */
+    fun replace(entry: FileEntry) {
+        synchronized(lock) {
+            if (entry.path !in known || !sorted.removeAll { it.path == entry.path }) return
+            SlideOrder.insertSorted(sorted, entry, comparator)
+            if (entry.type == MediaType.IMAGE || entry.type == MediaType.ANIMATED) _hasImages.value = true
+            publish()
+        }
+    }
+
     fun snapshot(): List<FileEntry> = _entries.value
 
     private fun insertAll(batch: List<FileEntry>) {
