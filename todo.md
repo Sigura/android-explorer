@@ -38,6 +38,7 @@ Contents
 10. [Listening tiles, animated WebP, video thumbnails, drop, find, SAF](#10-listening-tiles-animated-webp-video-thumbnails-drop-find-saf) — requested 2026-10-29
 11. [Slideshow Back / Next, editor wrap, drop moves, MTP third step](#11-slideshow-back--next-editor-wrap-drop-moves-mtp-third-step) — done 2026-10-29; device checks open
 12. [Recent files, grouped by who made them](#12-recent-files-grouped-by-who-made-them) — requested 2026-12-10
+13. [APNG in the slideshow, notification artwork, books on a device, external player position](#13-apng-in-the-slideshow-notification-artwork-books-on-a-device-external-player-position) — requested 2026-12-28
 
 ---
 
@@ -435,3 +436,28 @@ Built as planned (the plan is in the git history of this file), with two changes
 - On Android 10 without legacy storage, whether `MediaStore.Files` shows other apps' non-media files.
 - The time of one query with 20 000 rows on a slow phone; the target is under 300 ms.
 - The home screen cards and their collages after files arrive while the app is open.
+
+---
+
+## 13. APNG in the slideshow, notification artwork, books on a device, external player position — requested 2026-12-28
+
+Prompt: [docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md](docs/NEXT_SESSION_APNG_ARTWORK_DEVICE_BOOKS.md). Built in this order, a commit each.
+
+### 13.1 APNG in the slideshow (§10.10)
+
+- `SlideGif` plays through a frame reader: the GIF one it has, and an APNG one that composites with `ApngAnim` on a platform canvas (Android `Canvas`, desktop Skia), then hands the pixels to the same two `GifFrames` buffers.
+- Timeline in `ApngAnim` (pure, `ApngAnimTest`): delays of 0 count as 100 ms; the frame at a position; the last key frame before it, so a resume composites from there instead of frame 0; the loop count from `acTL`.
+- The PNG's chunk scan (already in `meta.db` for tiles) gives the slide its duration; the step's preparation runs it and gets the APNG to its first frame. Canvases over 4 MP keep the platform's first frame.
+
+### 13.2 Artwork in the notification and on the lock screen (§4.6)
+
+- The player screen's cover (`TrackExtras.cover`) scaled to ≤ 512 px into `MediaMetadata.artworkData` (`PICTURE_TYPE_FRONT_COVER`) when the file changes.
+
+### 13.3 Books on a device (§9.8 item 3)
+
+- A `ByteSource` over MTP partial reads (`MtpStream`), so `MediaTags` reads chapters, lyrics and embedded covers from the device; `.cue` / `.lrc` / cover images from the listing, through the mirror.
+- A header duration reader (MP4 `mvhd`, MP3 Xing / VBRI or bitrate × size, FLAC `STREAMINFO`, Ogg last granule, MKV `Duration`), pure and tested, cached in `MetaStore`, for the book bar and `Book.classify`.
+
+### 13.4 The external player's position read back (§3.6)
+
+- `ExternalApps.open` through an `ActivityResultLauncher`; a pure reader in `domain/` of each player's result extras (MX Player `position` / `end_by`, VLC `extra_position` / `extra_duration`, Just Player and mpv where documented), saved to `history.db`, finished by `Book.isFinished`.
