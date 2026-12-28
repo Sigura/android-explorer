@@ -528,14 +528,29 @@ if $DO_INSTALL; then
     header "Installing ${PKG_NAME} with apt"
     # apt needs a path with a slash to treat the argument as a file; --reinstall replaces the same version,
     # --allow-downgrades an older one (jpackage writes 0.1.0 on some hosts and 0.1.0-1 on others).
-    "${SUDO[@]}" apt-get install -y --reinstall --allow-downgrades "$DEB_DST" || {
-        error "apt install failed."
-        fix "Common solutions:
+    APT_LOG="${RELEASE_DIR}/apt-install.log"
+    if ! "${SUDO[@]}" apt-get install -y --reinstall --allow-downgrades "$DEB_DST" 2>&1 | tee "$APT_LOG"; then
+        # apt's last line only says dpkg failed; dpkg's reason is further up, among the notices.
+        error "apt install failed. What dpkg reported (all of apt's output is in ${APT_LOG}):"
+        grep -E '^dpkg|^E: |error processing|returned error exit status|xdg-desktop-menu|Depends:|unmet' "$APT_LOG" \
+            | grep -v '^E: Sub-process /usr/bin/dpkg returned' | sed 's/^/    /' | head -20
+        PKG_STATE=$(dpkg-query -W -f='${db:Status-Abbrev}' "$PKG_NAME" 2>/dev/null) || PKG_STATE="not installed"
+        echo "    State of ${PKG_NAME} now: ${PKG_STATE} (ii = installed, rc = removed; anything else = left half-done)"
+        if grep -q 'xdg-desktop-menu' "$APT_LOG"; then
+            fix "The package's menu-entry script (xdg-desktop-menu) failed; its message is above. Clear the
+           half-done package, then run this script again:
+               sudo dpkg --remove --force-remove-reinstreq ${PKG_NAME}"
+        elif [[ "$PKG_STATE" != "not installed" && "$PKG_STATE" != ii* && "$PKG_STATE" != rc* ]]; then
+            fix "An earlier install was left half-done. Clear it, then run this script again:
+               sudo dpkg --remove --force-remove-reinstreq ${PKG_NAME}"
+        else
+            fix "Common solutions:
            • Unmet dependencies → the package was built on a newer distribution than this one;
                rebuild it here, or on the oldest release you support
            • Inspect the package:  dpkg-deb --info ${DEB_DST}"
+        fi
         exit 1
-    }
+    fi
     success "${PKG_NAME} ${PKG_VERSION} installed: start it from the applications menu or with ${LAUNCHER#.}"
 fi
 
