@@ -237,6 +237,7 @@ Each file shows an icon for its type (see §3) with its name and size below.
 | Open (folder → enter, file → slideshow) | Tap | Click | Enter | OK |
 | Enter selection mode, selecting this item | Long press | Double-click or right-click | `Space` | Long-press OK |
 | Toggle selection (in selection mode) | Tap, double tap or long press | Click or double-click | `Space` / Enter | OK |
+| Select a range | Drag after a long press | — | `Shift` + ↑/↓ (and ←/→ on tiles without frames to scrub) | — |
 | Scroll | One- or two-finger drag up/down | Mouse wheel | Arrow keys, PgUp/PgDn, Home/End | D-pad |
 | Change grid density (thumbnail size) | **Pinch**, or the size slider in the top bar | `Ctrl` + wheel, or the size slider | `Ctrl` + `+` / `-` | Size slider |
 | Scrub video/GIF preview | Horizontal swipe inside tile | Hover | `Shift` + ←/→ | Long-press ←/→ |
@@ -245,13 +246,17 @@ Each file shows an icon for its type (see §3) with its name and size below.
 
 All items are focusable, and focus is clearly visible (scale-up plus outline) for TV and keyboard use.
 
+The Mouse column is for gallery clicks. With desktop clicks (DeX, Chromebooks, the Linux app; the "Mouse clicks" setting), a click opens after the double-click timeout, a double-click enters selection mode, `Ctrl` + click toggles, `Shift` + click only focuses the item, and right-click opens the context menu. In selection mode a click toggles a file and opens a folder.
+
+Typed characters filter the folder wherever the focus is, and arrow keys move into the folder from the side panel's edge, a toolbar button or no focus. Only keys that type a character into a name, in any keyboard layout, start the filter: not `Shift`, arrows or function keys.
+
 ### 4.6 Selection mode
 
-- **Enter** by long press, double-click or right-click on any item. That item becomes the first selected one.
-- In selection mode, tap or click (single or double) **toggles** an item.
+- **Enter** by long press, double-click or right-click on any item (with desktop clicks: double-click or `Ctrl` + click; right-click opens the context menu). That item becomes the first selected one.
+- In selection mode, tap or click (single or double) **toggles** an item. With desktop clicks, a click on a folder opens it instead.
 - A contextual top bar shows the count and actions: **Select all**, **Invert**, **Delete**, **Share**, **Move/Copy to…**, **Cancel**.
 - Drag-to-select: after a long press, drag across tiles to select a range (as in Google Photos).
-- Selection mode **ends automatically** when nothing is selected or when the user changes folder.
+- Selection mode **ends automatically** when nothing is selected or when the user changes folder. The folder keeps its selection for a minute: back within that minute, it is selected again.
 
 ### 4.7 Returning from the slideshow
 
@@ -489,6 +494,5 @@ app/
 
 ## 12. Open questions
 
-- In folder view, a mouse **double-click** enters selection mode (as requested). Because a single click also opens the item, a mouse click must wait for the double-click timeout (~300 ms) before it opens anything. Touch taps are not delayed. Is that delay acceptable, or should opening need a double-click on desktop (and selection use right-click only)?
 - Should AVI and other FFmpeg-only formats be in the base APK, or in an optional download, given the app size cost (~+10–20 MB)?
 - Is a Play Store release planned? If so, `MANAGE_EXTERNAL_STORAGE` needs a policy justification, and a SAF-only build may be needed.
