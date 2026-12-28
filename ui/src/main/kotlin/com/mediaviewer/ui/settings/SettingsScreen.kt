@@ -39,6 +39,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import com.mediaviewer.ui.browser.DetailsColumn
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material3.Tab
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -69,6 +75,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** README §9. Every change is stored at once; there is no Save button. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(vm: SettingsHost) {
     val s by vm.settings.collectAsState()
@@ -87,6 +94,7 @@ fun SettingsScreen(vm: SettingsHost) {
     // Focus on this screen, so keys don't reach the folder grid under it.
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).focusRequester(rootFocus).focusable(),
         contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
@@ -97,9 +105,15 @@ fun SettingsScreen(vm: SettingsHost) {
                 Text("Settings", style = MaterialTheme.typography.titleLarge)
             }
         }
-        item { Header("Slideshow") }
-        item {
-            SliderRow("Interval", s.intervalSec, 1..40, "${s.intervalSec} s") { v -> up { it.copy(intervalSec = v) } }
+        // Tabs (todo §14.5); the row stays on top while the page scrolls.
+        stickyHeader {
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.background) {
+                SETTINGS_TABS.forEachIndexed { i, name -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name) }) }
+            }
+        }
+        if (tab == 0) {
+            item {
+                SliderRow("Interval", s.intervalSec, 1..40, "${s.intervalSec} s") { v -> up { it.copy(intervalSec = v) } }
         }
         item { Choice("Transition", Transition.entries, s.transition, { it.name.lowercase() }) { v -> up { it.copy(transition = v) } } }
         item { SwitchRow("Invert swipe direction", "Swipe left = next, like most galleries", s.invertSwipe) { v -> up { it.copy(invertSwipe = v) } } }
@@ -114,10 +128,11 @@ fun SettingsScreen(vm: SettingsHost) {
                 }
             }) { v -> up { it.copy(restore = v) } }
         }
+        }
 
-        item { Header("Folder view") }
-        item {
-            SwitchRow("Automatic thumbnail size", "Picked from the window width until you change it", s.tileAuto) { v -> up { it.copy(tileAuto = v) } }
+        if (tab == 1) {
+            item {
+                SwitchRow("Automatic thumbnail size", "Picked from the window width until you change it", s.tileAuto) { v -> up { it.copy(tileAuto = v) } }
         }
         if (!s.tileAuto) {
             item {
@@ -160,12 +175,19 @@ fun SettingsScreen(vm: SettingsHost) {
             }) { v -> up { it.copy(mouseMode = v) } }
         }
         item { SwitchRow("Always show file names", "Otherwise names show on focus, hover and in selection mode", s.showNames) { v -> up { it.copy(showNames = v) } } }
-
-        item { Header("Editor") }
-        item {
-            SwitchRow("Open text files in the app", "Otherwise they open with other apps; Edit stays in the context menu", s.textInApp) { v ->
-                up { it.copy(textInApp = v) }
+        item { Header("Details view columns") }
+        items(DetailsColumn.entries) { c ->
+            SwitchRow(c.title, null, c.key !in s.detailsHidden) { v ->
+                up { it.copy(detailsHidden = if (v) it.detailsHidden - c.key else it.detailsHidden + c.key) }
             }
+        }
+        }
+
+        if (tab == 2) {
+            item {
+                SwitchRow("Open text files in the app", "Otherwise they open with other apps; Edit stays in the context menu", s.textInApp) { v ->
+                    up { it.copy(textInApp = v) }
+                }
         }
         item {
             SliderRow("Text size", s.editorTextSp, EDITOR_TEXT_STEPS.first()..EDITOR_TEXT_STEPS.last(), "${s.editorTextSp} sp", step = 2) { v ->
@@ -189,10 +211,11 @@ fun SettingsScreen(vm: SettingsHost) {
                 up { it.copy(editorWhitespace = v) }
             }
         }
+        }
 
-        item { Header("Listening") }
-        item {
-            SliderRow("Skip in books", s.skipBookSec, 5..60, "${s.skipBookSec} s", step = 5) { v -> up { it.copy(skipBookSec = v) } }
+        if (tab == 3) {
+            item {
+                SliderRow("Skip in books", s.skipBookSec, 5..60, "${s.skipBookSec} s", step = 5) { v -> up { it.copy(skipBookSec = v) } }
         }
         item {
             SliderRow("Skip in music (shuffle)", s.skipMusicSec, 5..60, "${s.skipMusicSec} s", step = 5) { v -> up { it.copy(skipMusicSec = v) } }
@@ -200,13 +223,14 @@ fun SettingsScreen(vm: SettingsHost) {
         item {
             SwitchRow("Skip silence", "Leaves out silent stretches; also in the speed dialog", s.skipSilence) { v -> up { it.copy(skipSilence = v) } }
         }
+        }
 
-        item { Header("Home screen") }
-        // Sections hidden from their title's menu come back here (spec §5.2).
-        items(vm.homeSections) { id ->
-            SwitchRow("Show ${homeSectionName(id)}", null, id !in s.homeHidden) { v ->
-                up { it.copy(homeHidden = if (v) it.homeHidden - id else it.homeHidden + id) }
-            }
+        if (tab == 4) {
+            // Sections hidden from their title's menu come back here (spec §5.2).
+            items(vm.homeSections) { id ->
+                SwitchRow("Show ${homeSectionName(id)}", null, id !in s.homeHidden) { v ->
+                    up { it.copy(homeHidden = if (v) it.homeHidden - id else it.homeHidden + id) }
+                }
         }
         item {
             SliderRow("Recent folders", s.recentCount, 1..SettingsStorage.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
@@ -225,12 +249,14 @@ fun SettingsScreen(vm: SettingsHost) {
                 ActionRow("Recent files: sources", if (s.recentRules.isEmpty()) "Default table: which app or folder counts as yours" else "Your own table") { sourcesDialog = true }
             }
         }
+        }
 
-        item { Header("Appearance") }
-        item {
-            Choice("Theme", ThemeMode.entries, s.theme, { if (it == ThemeMode.AMOLED) "AMOLED black" else it.name.lowercase() }) { v ->
-                up { it.copy(theme = v) }
-            }
+        if (tab == 5) {
+            item { Header("Appearance") }
+            item {
+                Choice("Theme", ThemeMode.entries, s.theme, { if (it == ThemeMode.AMOLED) "AMOLED black" else it.name.lowercase() }) { v ->
+                    up { it.copy(theme = v) }
+                }
         }
 
         item { Header("Maintenance") }
@@ -247,8 +273,11 @@ fun SettingsScreen(vm: SettingsHost) {
                 }
             }
         }
+        }
     }
 }
+
+private val SETTINGS_TABS = listOf("Slideshow", "Folder view", "Editor", "Listening", "Home screen", "General")
 
 @Composable
 private fun Header(text: String) {
