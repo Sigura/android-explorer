@@ -47,6 +47,8 @@ private object AndroidTrackPictures : TrackPictures<Bitmap> {
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample(bounds.outWidth, bounds.outHeight, px) })
     }
 
+    override fun decode(bytes: ByteArray, px: Int): Bitmap? = decodeSampled(bytes, px)
+
     private fun decodeSampled(bytes: ByteArray, px: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

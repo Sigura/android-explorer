@@ -5,6 +5,7 @@ import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
+import com.mediaviewer.data.history.BookFolder
 import com.mediaviewer.data.meta.MediaMeta
 import com.mediaviewer.data.meta.MetaStorage
 import com.mediaviewer.data.mtp.MtpPaths
@@ -12,6 +13,7 @@ import com.mediaviewer.data.thumbs.ThumbnailSource.Companion.DECODE_MS
 import com.mediaviewer.data.thumbs.ThumbnailSource.Companion.mayAnimate
 import com.mediaviewer.data.thumbs.ThumbnailSource.DecodeFailed
 import com.mediaviewer.data.tags.FileSource
+import com.mediaviewer.data.tags.MediaDuration
 import com.mediaviewer.domain.Companions
 import com.mediaviewer.domain.CsvPreview
 import com.mediaviewer.domain.RecentPaths
@@ -253,6 +255,18 @@ abstract class ThumbnailEngine<F>(
             job.cancel()
             throw e
         }
+    }
+
+    /**
+     * A device file's duration from its headers through partial reads (todo §13.3), for the book
+     * bar and lecture folders; cached like a local file's. Not cached when it can't be read: the
+     * device may answer later.
+     */
+    protected suspend fun deviceMeta(entry: FileEntry): MediaMeta {
+        meta.get(entry.path, entry.size, entry.mtime)?.let { return it }
+        val ms = watchdog(DEVICE_SCAN_MS) { BookFolder.device?.source(entry.path)?.let(MediaDuration::ms) }
+            ?: return MediaMeta(0, 0, 0, 0)
+        return MediaMeta(0, 0, 0, ms).also { meta.put(entry.path, entry.size, entry.mtime, it) }
     }
 
     protected suspend fun timeoutScale(): Int = coroutineContext[DecodeAttempt]?.scale ?: 1
@@ -676,6 +690,8 @@ abstract class ThumbnailEngine<F>(
         /** A thumbnail up to 25 % smaller than its tile is still sharp enough. */
         const val UPSCALE_SLACK = 1.25f
         const val SCAN_MS = 3_000L
+        /** A few partial reads, each under the device's own chunk watchdog. */
+        const val DEVICE_SCAN_MS = 10_000L
         const val LARGE_GIF_MS = 60_000L
         const val MAX_CANDIDATES = 20
         /** Thumbnail work must have been idle this long before timed-out files are tried again. */

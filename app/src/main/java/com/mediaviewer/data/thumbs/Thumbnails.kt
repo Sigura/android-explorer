@@ -25,6 +25,7 @@ import com.caverock.androidsvg.SVG
 import com.mediaviewer.data.meta.MediaMeta
 import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.meta.MetaStorage
+import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.thumbs.ThumbnailSource.Companion.DECODE_MS
 import com.mediaviewer.data.pdf.PdfFile
 import com.mediaviewer.data.tags.FileSource
@@ -196,6 +197,7 @@ class Thumbnails(
     // ---------------------------------------------------------------- video
     /** Also an audio file's duration, for the player's book total (todo §4.3). */
     override suspend fun videoMeta(entry: FileEntry): MediaMeta {
+        if (MtpPaths.isMtp(entry.path)) return deviceMeta(entry)
         meta.get(entry.path, entry.size, entry.mtime)?.let { return it }
         return watchdog(SCAN_MS) {
             val r = MediaMetadataRetriever()

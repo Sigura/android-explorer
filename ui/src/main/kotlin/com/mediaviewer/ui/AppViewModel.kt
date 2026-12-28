@@ -290,9 +290,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      * watchdog on IO. Never on the main thread.
      */
     suspend fun bookKind(entries: List<FileEntry>, lecture: Int = LECTURE_AUTO): BookKind? = withContext(Dispatchers.IO) {
-        // Device folders (todo §11.4): audio and mixed folders play from the device; no lectures
-        // (they need every video's duration, which would mean downloading them).
-        if (entries.any { MtpPaths.isMtp(it.path) }) return@withContext if (entries.any(Book::isAudio)) Book.classify(entries, 0L) { null } else null
+        // Device folders (todo §11.4, §13.3) too: video durations come from their headers through partial reads.
         val longMs = settings.value.longVideoMin * 60_000L
         val videos = entries.filter { it.type == MediaType.VIDEO }
         // The folder's own choice (todo §3.6) decides for folders of videos without audio.
