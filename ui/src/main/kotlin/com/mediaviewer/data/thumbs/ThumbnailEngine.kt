@@ -450,7 +450,10 @@ abstract class ThumbnailEngine<F>(
         if (!(entry.other.hasTextPreview || entry.other == OtherKind.UNKNOWN) || entry.path in notText) return null
         val px = textPx
         val pad = textPadPx
-        val mono = if (FileTypes.monospace(entry.name, entry.other)) monoTypeface else null
+        val ext = FileTypes.extension(entry.name)
+        // A web page shows what a reader sees, in the text font (todo §1b).
+        val html = ext == "html" || ext == "htm"
+        val mono = if (FileTypes.monospace(entry.name, entry.other) && !html) monoTypeface else null
         val bitmap = watchdog(DECODE_MS) {
             val text = try {
                 TextDecode.read(File(entry.path), legacyCharset, TextDecode.cyrillicDetector)
@@ -461,9 +464,12 @@ abstract class ThumbnailEngine<F>(
                 notText.add(entry.path)
                 return@watchdog null
             }
-            val ext = FileTypes.extension(entry.name)
             renderText(
-                if (ext == "csv" || ext == "tsv") CsvPreview.align(text) else text,
+                when {
+                    ext == "csv" || ext == "tsv" -> CsvPreview.align(text)
+                    html -> DocCovers.htmlText(text).ifEmpty { text }
+                    else -> text
+                },
                 truncated = entry.size > TextDecode.READ_BYTES,
                 width = w,
                 height = h,
