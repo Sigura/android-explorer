@@ -474,6 +474,8 @@ class ScreenshotTest {
         compose.onNodeWithText("todo.txt").assertExists()
         compose.onNodeWithText("Dimensions").assertDoesNotExist()
         compose.onNodeWithText("Modified").assertExists()
+        // Written a few seconds ago: the words, not the date.
+        compose.onNodeWithText(" s ago", substring = true).assertExists()
     }
 
     /** Not a screenshot: beside the home and information panels, the details view drops columns before names lose their room. */

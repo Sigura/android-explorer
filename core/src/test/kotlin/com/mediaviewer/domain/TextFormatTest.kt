@@ -27,4 +27,30 @@ class TextFormatTest {
         assertEquals("1 file (3.0 MB), 1 of 3 shown", TextFormat.folderStatus(listOf(a), emptySet(), 3))
         assertEquals("Nothing here", TextFormat.folderStatus(emptyList(), emptySet(), 0))
     }
+
+    @Test fun agoInWords() {
+        val now = 1_000_000_000_000L
+        assertEquals("0 s ago", TextFormat.ago(now - 400, now))
+        assertEquals("59 s ago", TextFormat.ago(now - 59_999, now))
+        assertEquals("1 min ago", TextFormat.ago(now - 60_000, now))
+        assertEquals("59 min ago", TextFormat.ago(now - 3_599_999, now))
+        assertEquals("3 h ago", TextFormat.ago(now - 3 * 3_600_000L - 5, now))
+        assertEquals("1 day ago", TextFormat.ago(now - 30 * 3_600_000L, now))
+        assertEquals("6 days ago", TextFormat.ago(now - 6 * 86_400_000L, now))
+        assertEquals(null, TextFormat.ago(now - 7 * 86_400_000L, now))
+        // A clock a few seconds ahead still reads as now; much further ahead, the date.
+        assertEquals("0 s ago", TextFormat.ago(now + 5_000, now))
+        assertEquals(null, TextFormat.ago(now + 120_000, now))
+    }
+
+    @Test fun theNextChangeIsTheNearestOne() {
+        val now = 1_000_000_000_000L
+        // 12.3 s old: its label changes in 0.7 s, before the 5 min old one's (in 1 min).
+        assertEquals(700L, TextFormat.nextAgoChange(listOf(now - 300_000, now - 12_300), now))
+        assertEquals(60_000L, TextFormat.nextAgoChange(listOf(now - 300_000), now))
+        // 6 days and 23 h old: the date replaces the words in an hour.
+        assertEquals(3_600_000L, TextFormat.nextAgoChange(listOf(now - 7 * 86_400_000L + 3_600_000L), now))
+        assertEquals(null, TextFormat.nextAgoChange(listOf(now - 30 * 86_400_000L), now))
+        assertEquals(null, TextFormat.nextAgoChange(emptyList(), now))
+    }
 }

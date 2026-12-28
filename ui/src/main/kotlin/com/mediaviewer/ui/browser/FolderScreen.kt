@@ -651,6 +651,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val nameNeed = if (details) detailsNameWidth(entries) else 0.dp
         val emptyColumns = remember(entries) { DetailsColumn.emptyIn(entries) }
         val detailsColumns = remember(maxWidth, nameNeed, settings.detailsHidden, emptyColumns) { DetailsColumns(maxWidth, nameNeed, settings.detailsHidden + emptyColumns) }
+        val agoNow = agoClock(entries, on = details && detailsColumns.date)
         layout[0] = tileDp
         layout[1] = columns
         val cellW = maxWidth / columns
@@ -706,7 +707,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 }
                 items(entries, key = { it.path }, contentType = { if (details) "row" else it.type }) { e ->
                     if (details) {
-                        DetailsRow(e, browser, gate, detailsColumns, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
+                        DetailsRow(e, browser, gate, detailsColumns, agoNow, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
                         return@items
                     }
                     EntryTile(
