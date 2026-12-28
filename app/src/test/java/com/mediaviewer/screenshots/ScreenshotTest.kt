@@ -38,6 +38,7 @@ import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.mediaviewer.MainActivity
 import com.mediaviewer.data.settings.AppSettings
+import com.mediaviewer.data.settings.MouseMode
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.ui.AppViewModel
 import java.io.File
@@ -243,6 +244,29 @@ class ScreenshotTest {
         compose.onRoot().performMouseInput { rightClick(Offset(width * 0.8f, height * 0.8f)) }
         settle()
         compose.onNodeWithText("New folder (F10)").assertExists()
+    }
+
+    /** Not a screenshot: with desktop clicks, dragging over empty space selects what the band touches. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun rubberBandSelects() {
+        val root = File(storage, "Band").apply { mkdirs() }
+        (1..6).forEach { File(root, "Dir%02d".format(it)).mkdirs() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(mouseMode = MouseMode.DESKTOP, detailsView = false, homePanel = false, infoPanel = false) }
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithText("6 folders").assertExists()
+        // From empty space at the bottom right to the top left corner: the band covers every folder.
+        compose.onRoot().performMouseInput {
+            val from = Offset(width * 0.9f, height * 0.85f)
+            moveTo(from)
+            press()
+            repeat(10) { i -> moveTo(from * (1f - (i + 1) / 10f) + Offset(2f, 2f)) }
+            release()
+        }
+        settle()
+        compose.onNodeWithText("6 of 6 selected", substring = true).assertExists()
     }
 
     /** Not a screenshot: a ZIP opens as a folder, read-only (todo §14.1); its name doesn't matter, its content does. */

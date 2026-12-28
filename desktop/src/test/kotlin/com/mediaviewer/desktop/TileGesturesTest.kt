@@ -45,6 +45,7 @@ class TileGesturesTest {
                     ctrl || shift || folder || selecting
                 },
                 onContextMenu = { calls += "menu" },
+                onDragOut = { calls += "drag out" },
             ),
         )
     }
@@ -98,6 +99,17 @@ class TileGesturesTest {
         scene.sendPointerEvent(PointerEventType.Release, at, type = PointerType.Mouse, buttons = PointerButtons(), button = PointerButton.Primary)
         settle()
         assertEquals(listOf("open"), calls)
+    }
+
+    /** Press and move: the file is dragged out to other apps (`DesktopUiPlatform.startFileDrag`), nothing opens or focuses. */
+    @Test
+    fun pressAndMoveDragsTheFileOut() {
+        val pressed = PointerButtons(isPrimaryPressed = true)
+        scene.sendPointerEvent(PointerEventType.Press, at, type = PointerType.Mouse, buttons = pressed, button = PointerButton.Primary)
+        repeat(5) { scene.sendPointerEvent(PointerEventType.Move, at + Offset(10f * (it + 1), 0f), type = PointerType.Mouse, buttons = pressed) }
+        scene.sendPointerEvent(PointerEventType.Release, at + Offset(50f, 0f), type = PointerType.Mouse, buttons = PointerButtons(), button = PointerButton.Primary)
+        settle()
+        assertEquals(listOf("drag out"), calls)
     }
 
     @Test
