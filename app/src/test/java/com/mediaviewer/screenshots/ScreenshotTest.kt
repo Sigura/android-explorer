@@ -307,6 +307,23 @@ class ScreenshotTest {
         compose.onNodeWithText("Size").assertExists()
     }
 
+    /** Not a screenshot: too narrow for the folder's main columns, the home panel gives way; its button brings it back. */
+    @Test
+    @Config(qualifiers = "w1000dp-h800dp-mdpi")
+    fun narrowWindowHidesThePanel() {
+        val root = File(storage, "Narrow").apply { mkdirs() }
+        val fav = File(storage, "Starred").apply { mkdirs() }
+        launch { vm ->
+            vm.settingsStore.update { it.copy(homePanel = true, infoPanel = true) }
+            vm.toggleFavourite(fav.path)
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithText("Starred").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Side panel").performClick()
+        settle()
+        compose.onNodeWithText("Starred").assertExists()
+    }
+
     /** The details view (Ctrl + 2) with the pictures' dimensions. */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

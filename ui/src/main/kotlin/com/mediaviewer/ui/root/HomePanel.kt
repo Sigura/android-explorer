@@ -43,6 +43,8 @@ import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.browser.typedText
+import androidx.compose.runtime.SideEffect
+import com.mediaviewer.ui.browser.DETAILS_FULL_WIDTH
 
 /** Windows at least this wide (Material's "expanded" width) keep the home view beside the folder. */
 val HOME_PANEL_MIN_WIDTH = 840.dp
@@ -62,18 +64,28 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
             .fillMaxSize()
             .onKeyEvent { ev -> folderKeyFromOutside(vm, ev, arrows = !panelFocused) },
     ) {
-        val hidden = !shown.homePanel && screen is Screen.Folder
+        val widest = maxWidth / 2
+        fun fit(w: Dp) = w.coerceIn(SettingsStorage.HOME_PANEL_MIN_DP.dp, widest)
+        // While dragging, the width lives here; it is saved once, when the drag ends. [pulled] is where the
+        // pointer is, also past the narrowest width: let go well past it, the panel hides.
+        var dragged by remember { mutableStateOf<Dp?>(null) }
+        var pulled by remember { mutableStateOf<Dp?>(null) }
+        val width = fit(dragged ?: shown.homePanelDp.dp)
+        // The folder beside the panel keeps room for the details view's main columns; in a narrower window
+        // the panel gives way after them (owner, 2026-12-28). The panel button or F9 brings it back.
+        val infoW = if (shown.infoPanel && screen is Screen.Folder) shown.infoPanelDp.dp else 0.dp
+        val autoHidden = screen is Screen.Folder && maxWidth - width - infoW < DETAILS_FULL_WIDTH
+        SideEffect { vm.homePanelAutoHidden = autoHidden }
+        val hidden = screen is Screen.Folder && (!shown.homePanel || autoHidden && !vm.homePanelForced)
         if (maxWidth < HOME_PANEL_MIN_WIDTH || hidden || !(screen == Screen.Root || screen is Screen.Folder)) {
             content()
             return@BoxWithConstraints
         }
-        val widest = maxWidth / 2
-        fun fit(w: Dp) = w.coerceIn(SettingsStorage.HOME_PANEL_MIN_DP.dp, widest)
-        // While dragging, the width lives here; it is saved once, when the drag ends.
-        var dragged by remember { mutableStateOf<Dp?>(null) }
-        val width = fit(dragged ?: shown.homePanelDp.dp)
         val density = LocalDensity.current
-        val drag = rememberDraggableState { px -> dragged = fit((dragged ?: width) + with(density) { px.toDp() }) }
+        val drag = rememberDraggableState { px ->
+            pulled = (pulled ?: width) + with(density) { px.toDp() }
+            dragged = fit(pulled!!)
+        }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(width).fillMaxHeight().onFocusChanged { panelFocused = it.hasFocus }) { RootScreen(vm, inPanel = true) }
@@ -95,8 +107,11 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
                     .pointerHoverIcon(LocalUiPlatform.current.resizeCursor)
                     .semantics { contentDescription = "Drag to resize the side panel" }
                     .draggable(drag, Orientation.Horizontal, onDragStopped = {
-                        dragged?.let { w -> vm.settingsStore.update { it.copy(homePanelDp = w.value.toInt()) } }
+                        val gone = (pulled ?: width) < SettingsStorage.HOME_PANEL_MIN_DP.dp - PANEL_HIDE_PAST
+                        if (gone && screen is Screen.Folder) vm.hideHomePanel()
+                        else dragged?.let { w -> vm.settingsStore.update { it.copy(homePanelDp = w.value.toInt()) } }
                         dragged = null
+                        pulled = null
                     }),
             )
         }
@@ -126,3 +141,5 @@ private val ARROWS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft
 
 /** Wide enough to catch with a finger; the line under it is one pixel. */
 private val PANEL_EDGE = 12.dp
+/** How far past its narrowest width the panel's edge is dragged to hide the panel. */
+private val PANEL_HIDE_PAST = 96.dp

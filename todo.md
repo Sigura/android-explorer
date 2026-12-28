@@ -472,12 +472,14 @@ Built as planned; `PlayerReturn` in `domain/`, tested in `PlayerReturnTest`. One
 Asked after trying PR #30 on Kubuntu. Items 3, 8 and 10 undo part of PR #30's desktop clicks (one click opens, `Shift` + click only focuses): §4.5, §4.6 of the spec and README §2 *Desktops* change with them.
 
 1. **Archives as folders.** ZIP and the other archive formats open like a folder: browsing, thumbnails, the slideshow. Detect them by their first bytes (magic numbers), not only by extension, so unknown files that are archives are found too. Previews must stay cheap: read only the entries a tile shows, no unpacking of the whole archive, limits on size and count.
-2. **Open with… in the context menu**, for one file and for several (see 9). The keyboard's context-menu key (≣, beside the right `Ctrl`; confirmed by the owner) and `Shift` + F10 open the menu for the focused item, or the folder's own menu when nothing is focused or selected.
-3. **Clicks:** a click on a file or its thumbnail focuses it; a double-click or a long press opens it. Folders are different (see 10).
-4. **Details view when narrow:** first shorten names in the middle to at most 125 characters (`monere:fil…me.mp4` for `monere:filename.mp4`), keeping the extension. When the name column can't show 125 characters, hide columns, in this order: Type, then Modified. Only after that do names shorten further, still in the middle.
-5. **Columns in Settings:** choose which details-view columns show. Settings divided into tabs.
-6. **Resizable information panel:** the F11 panel's edge drags it wider or narrower, as the home panel's does; the width is kept.
-7. **Video in the information panel:** plays muted by default. On hover, controls appear: a timeline with a draggable handle, −10 s, pause / play, +10 s, unmute. Icons, not text.
-8. **Ranges in selection mode:** `Shift` + click (and `Shift` + `Tab`) selects every item between the last selected one and the clicked one.
-9. **Open with… for several files** stays *Open with…* (it hands them to one app together) instead of changing to another action.
-10. **Double-click opens a file by default** again (with 3). **Folders open with one click**, both folder tiles in the grid and folders in the side panel (owner, 2026-12-28).
+2. **Open with… in the context menu**, for one file and for several (see 9). The keyboard's context-menu key (≣, beside the right `Ctrl`; confirmed by the owner) and `Shift` + F10 open the menu for the focused item, or the folder's own menu when nothing is focused or selected. *Done 2026-12-28 (PR #30).*
+3. **Clicks:** a click on a file or its thumbnail focuses it; a double-click or a long press opens it. Folders are different (see 10). *Done 2026-12-28 (PR #30).*
+4. **Details view when narrow:** first shorten names in the middle to at most 125 characters (`monere:fil…me.mp4` for `monere:filename.mp4`), keeping the extension. When the name column can't show 125 characters, hide columns, in this order: Type, then Modified. Only after that do names shorten further, still in the middle. *Done 2026-12-28 (PR #30).*
+5. **Columns in Settings:** choose which details-view columns show. Settings divided into tabs. *Done 2026-12-28 (PR #30).*
+6. **Resizable information panel:** the F11 panel's edge drags it wider or narrower, as the home panel's does; the width is kept. *Done 2026-12-28 (PR #30).*
+7. **Video in the information panel:** plays muted by default. On hover, controls appear: a timeline with a draggable handle, −10 s, pause / play, +10 s, unmute. Icons, not text. *Done 2026-12-28 (PR #30).*
+8. **Ranges in selection mode:** `Shift` + click (and `Shift` + `Tab`) selects every item between the last selected one and the clicked one. *Done 2026-12-28 (PR #30).*
+9. **Open with… for several files** stays *Open with…* (it hands them to one app together) instead of changing to another action. *Done 2026-12-28 (PR #30).*
+10. **Double-click opens a file by default** again (with 3). **Folders open with one click**, both folder tiles in the grid and folders in the side panel (owner, 2026-12-28). *Done 2026-12-28 (PR #30).*
+11. **Side panel in narrow windows** (owner, 2026-12-28): after the details columns, the home panel gives way; a top-bar button shows or hides it; dragging its edge too narrow hides it. *Done 2026-12-28 (PR #30).*
+12. **Writing to archives** (owner, 2026-12-28), after item 1: edit a text file inside an archive and save it back, add, delete, rename and replace entries. Formats that can't be rewritten (RAR) stay read-only.

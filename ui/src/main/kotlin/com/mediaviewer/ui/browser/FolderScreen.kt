@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -781,6 +782,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         filterFocus++
                     },
                     details = if (wide) details else null,
+                    panelButton = wide && !isTv,
                     sort = SortChoice(
                         sort, own = listing.path in folderSorts, open = sortMenu,
                         onOpen = { sortMenu = it },
@@ -919,12 +921,6 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
 internal val TOP_BAR_HEIGHT = 44.dp
 private val STATUS_HEIGHT = 24.dp
 
-/**
- * Grid-level touch (README §2, "Folder view"): pinch and `Ctrl` + wheel change the thumbnail size, and a
- * two-finger tap selects the tile under the first finger, the touch alternative to long press.
- * Never consumes plain scrolls; once a second finger is down, the tiles' own taps are cancelled
- * (their up events are consumed), so a two-finger tap never opens anything.
- */
 /** A mouse right-click that no tile took: the folder's own menu at that point. */
 private fun Modifier.emptySpaceMenu(onMenu: (Offset) -> Unit): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
@@ -938,7 +934,7 @@ private fun Modifier.emptySpaceMenu(onMenu: (Offset) -> Unit): Modifier = pointe
     }
 }
 
-/** The folder's own menu (todo §14.2, §14.11): what applies to the folder rather than to an item in it. */
+/** The folder's own menu (todo §14.2): what applies to the folder rather than to an item in it. */
 @Composable
 private fun FolderMenu(
     onDismiss: () -> Unit,
@@ -967,6 +963,12 @@ private fun FolderMenu(
     }
 }
 
+/**
+ * Grid-level touch (README §2, "Folder view"): pinch and `Ctrl` + wheel change the thumbnail size, and a
+ * two-finger tap selects the tile under the first finger, the touch alternative to long press.
+ * Never consumes plain scrolls; once a second finger is down, the tiles' own taps are cancelled
+ * (their up events are consumed), so a two-finger tap never opens anything.
+ */
 private fun Modifier.densityGestures(onZoom: (Int) -> Unit, onTwoFingerTap: (Offset) -> Unit): Modifier =
     pointerInput(Unit) {
         awaitEachGesture {
@@ -1042,6 +1044,8 @@ private fun TopBar(
     sort: SortChoice,
     /** Whether the details view shows, in windows wide enough to offer it; null otherwise. */
     details: Boolean? = null,
+    /** Windows wide enough for the home panel: its show / hide button. */
+    panelButton: Boolean = false,
 ) {
     val statusTop = topInset()
     // Breadcrumbs below the volume root (or the file-system root); the root itself is an icon, since
@@ -1067,6 +1071,9 @@ private fun TopBar(
             Modifier.padding(top = statusTop).height(TOP_BAR_HEIGHT).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (panelButton) {
+                TipIconButton("Side panel (F9)", onClick = vm::toggleHomePanel) { Icon(Icons.Rounded.ViewSidebar, contentDescription = "Side panel") }
+            }
             TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Home, contentDescription = "Storage") }
             if (!recent) {
                 val rootLabel = volume?.label ?: "/"
