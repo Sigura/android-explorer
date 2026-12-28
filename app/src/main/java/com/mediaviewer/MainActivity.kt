@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import com.mediaviewer.data.fs.ViewIntents
 import com.mediaviewer.platform.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -24,6 +25,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.mediaviewer.ui.SavedValues
 import com.mediaviewer.ui.ShowMessages
@@ -99,9 +101,11 @@ import com.mediaviewer.ui.slideshow.AndroidSlideshowPlatform
 import com.mediaviewer.ui.slideshow.LocalSlideshowPlatform
 import com.mediaviewer.ui.slideshow.SlideshowScreen
 import com.mediaviewer.ui.theme.MediaViewerTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
@@ -125,7 +129,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         // README §7.1: settings are read before the first frame, so defaults never flash.
-        if (savedInstanceState == null) deviceAttached(intent)
+        if (savedInstanceState == null) {
+            deviceAttached(intent)
+            viewIntent(intent)
+        }
         splash.setKeepOnScreenCondition { !vm.ready.value }
         enableEdgeToEdge()
         setContent {
@@ -167,6 +174,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         deviceAttached(intent)
+        viewIntent(intent)
+    }
+
+    /** Another app opens a file or folder here: a picture or video plays, a PDF opens, audio plays. */
+    private fun viewIntent(intent: Intent?) {
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
+        vm.viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) { ViewIntents.pathOf(this@MainActivity, uri) }
+            if (path != null) vm.openGiven(path)
+            else vm.errors.notify("Can't open ${uri.lastPathSegment ?: uri}: it isn't a file on this device's storage", uri.toString(), important = true)
+        }
     }
 
     /** Opened by Android for a camera just plugged in (todo §9.8 item 6). */

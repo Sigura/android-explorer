@@ -38,6 +38,7 @@ import com.mediaviewer.domain.Book
 import com.mediaviewer.domain.BookKind
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
+import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.editor.EditorState
 import com.mediaviewer.ui.search.SearchState
 import com.mediaviewer.domain.PdfAnchor
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -611,6 +613,26 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         prefetchJob?.cancel()
         _screen.value = Screen.Root
         refreshVolumes()
+    }
+
+    /**
+     * A path another app gave (Android's VIEW, Linux's file manager): a folder opens; a file opens its
+     * folder with it focused, then a picture or video plays, a PDF opens, audio plays.
+     */
+    suspend fun openGiven(path: String) {
+        val f = File(path)
+        ready.first { it }
+        openFolder(if (f.isDirectory) f.path else f.parent ?: return, focus = f.path.takeIf { f.isFile })
+        if (!f.isFile) return
+        val e = withTimeoutOrNull(GIVEN_FILE_MS) {
+            val l = listing.filterNotNull().first { it.path == f.parent }
+            l.entries.first { list -> list.any { it.path == f.path } }.first { it.path == f.path }
+        } ?: return
+        when {
+            e.isMedia -> openSlideshow(e)
+            e.type == MediaType.OTHER && e.other == OtherKind.PDF -> openPdf(e)
+            e.type == MediaType.OTHER && e.other == OtherKind.AUDIO -> playAudio(e, orElse = {})
+        }
     }
 
     fun openSlideshow(entry: FileEntry) {
@@ -1532,6 +1554,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
         /** How long a plugged-in device may take to open before the home screen shows it instead. */
         private const val DEVICE_OPEN_WAIT_MS = 15_000L
+
+        /** A file another app gave must show in its folder's listing within this. */
+        private const val GIVEN_FILE_MS = 10_000L
 
         /** Reading or writing a text file of up to 10 MB; a hung USB drive is given up after this. */
         const val TEXT_IO_TIMEOUT_MS = 20_000L
