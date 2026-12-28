@@ -66,6 +66,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.nio.charset.Charset
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 sealed interface Screen {
     data object Loading : Screen
@@ -1356,8 +1359,27 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     }
 
     /** F9: the home panel beside the folder in wide windows, shown or hidden. */
+    /** The window is too narrow for the home panel beside the folder, so it gave way (`WithHomePanel`). */
+    var homePanelAutoHidden = false
+
+    /** Shown anyway with the panel button or F9 while [homePanelAutoHidden]; for this run only. */
+    var homePanelForced by mutableStateOf(false)
+        private set
+
+    /** F9 and the panel button: show or hide the home panel; one that gave way to a narrow window comes back. */
     fun toggleHomePanel() {
-        settingsStore.update { it.copy(homePanel = !it.homePanel) }
+        val on = settings.value.homePanel
+        when {
+            on && homePanelAutoHidden && !homePanelForced -> homePanelForced = true
+            on -> hideHomePanel()
+            else -> settingsStore.update { it.copy(homePanel = true) }
+        }
+    }
+
+    /** F9, the panel button, or its edge dragged far past its narrowest width. */
+    fun hideHomePanel() {
+        homePanelForced = false
+        settingsStore.update { it.copy(homePanel = false) }
     }
 
     fun canUnmount(v: Volume): Boolean = mv.volumes.canUnmount(v)

@@ -52,6 +52,9 @@ private val DATE_W = 168.dp
 private val TYPE_W = 120.dp
 private val THUMB_W = 48.dp
 private val NAME_MIN_W = 200.dp
+/** A folder this wide shows the details view's Name (at its narrowest), Size, Modified and Type. */
+val DETAILS_FULL_WIDTH = THUMB_W + 24.dp + NAME_MIN_W + SIZE_W + DATE_W + TYPE_W
+
 /** Longer names are shortened in the middle, keeping the extension (todo §14.4). */
 private const val NAME_MAX = 125
 
