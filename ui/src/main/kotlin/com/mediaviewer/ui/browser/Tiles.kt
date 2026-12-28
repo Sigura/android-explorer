@@ -254,15 +254,16 @@ fun TileFrame(
     }
 
     val shape = RoundedCornerShape(6.dp)
+    val marked = input.focused || (entry != null && browser.current?.path == entry.path)
     Box(
         modifier
             .onGloballyPositioned { coords = it }
             .graphicsLayer {
-                val s = if (input.focused) focusScale else 1f
+                val s = if (marked) focusScale else 1f
                 scaleX = s
                 scaleY = s
             }
-            .then(if (input.focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .then(if (marked) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .then(if (entry != null && browser.reorderTarget == entry.path) Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary, shape) else Modifier)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -301,6 +302,7 @@ fun TileFrame(
                 input.focused = it.isFocused
                 if (it.isFocused) {
                     browser.focused = currentEntry
+                    browser.current = currentEntry
                 } else {
                     input.keyStep = null
                     if (browser.focused?.path == currentEntry?.path) browser.focused = null
@@ -600,7 +602,7 @@ fun EntryTile(
         }
         val cfg = LocalTileConfig.current
         val preview = entry.isMedia || LocalThumbnails.current.cached(entry.path).let { it is Thumb.Text || it is Thumb.Cover }
-        val showName = cfg.showNames || input.focused || input.hovered || browser.selectionMode || input.noThumb
+        val showName = cfg.showNames || input.focused || browser.current?.path == entry.path || input.hovered || browser.selectionMode || input.noThumb
         if (preview && showName) NameOverlay(entry.name)
         if (playing) PlayingBadge()
     }
