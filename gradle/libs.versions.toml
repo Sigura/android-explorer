@@ -29,6 +29,10 @@ jna = "5.19.1"
 pdfbox = "3.0.8"
 # MPRIS on Linux (MIT); the transport uses the JDK's own Unix sockets.
 dbus-java = "5.2.2"
+# Archives open as folders (todo §14.1): ZIP, tar, 7z (Apache 2.0); XZ for .tar.xz and 7z's LZMA (public domain); RAR (junrar, UnRAR licence).
+commons-compress = "1.28.0"
+xz = "1.13"
+junrar = "8.1.2"
 # SVG tiles (todo §10.10).
 androidsvg = "1.4"
 # JVM screenshot tests of the app's screens for the README.
@@ -77,6 +81,9 @@ sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 gst1-java-core = { module = "org.freedesktop.gstreamer:gst1-java-core", version.ref = "gst1-java-core" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
+xz = { module = "org.tukaani:xz", version.ref = "xz" }
+junrar = { module = "com.github.junrar:junrar", version.ref = "junrar" }
 dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbus-java" }
 dbus-java-transport = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbus-java" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

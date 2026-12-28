@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import com.mediaviewer.data.fs.Archives
 
 /**
  * Slideshow state (README §5, §6, §7.3): the order, the current item and its timing, pause,
@@ -163,6 +164,8 @@ class SlideshowController(
      * mirror, downloaded now unless it is there already (todo §11.4). Throws when it can't be had.
      */
     suspend fun localFile(e: FileEntry): File {
+        // A file in an archive (todo §14.1): unpacked into the cache, once.
+        if (Archives.isInside(e.path)) return withContext(Dispatchers.IO) { Archives.extract(e.path) }
         if (!MtpPaths.isMtp(e.path)) return File(e.path)
         return withContext(Dispatchers.IO) { vm.mtp.mirror.fetch(e) } ?: throw IOException("Device disconnected")
     }
@@ -172,6 +175,7 @@ class SlideshowController(
      * mirror copy's path when the device can't stream ([SlideVideo.load]).
      */
     suspend fun videoSource(e: FileEntry): String = when {
+        Archives.isInside(e.path) -> localFile(e).path
         !MtpPaths.isMtp(e.path) -> e.path
         vm.mtp.streams(e.path) -> e.path
         else -> localFile(e).path
@@ -392,7 +396,7 @@ class SlideshowController(
         if (e.type == MediaType.ANIMATED) {
             scope.launch {
                 meta = try {
-                    vm.thumbnails.gifMeta(if (MtpPaths.isMtp(e.path)) e.copy(path = localFile(e).path) else e)
+                    vm.thumbnails.gifMeta(if (MtpPaths.isMtp(e.path) || Archives.isInside(e.path)) e.copy(path = localFile(e).path) else e)
                 } catch (ex: kotlinx.coroutines.CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
@@ -404,7 +408,7 @@ class SlideshowController(
             // An APNG plays like a GIF (todo §13.1); a still PNG keeps the image's time.
             scope.launch {
                 val m = try {
-                    vm.thumbnails.apngMeta(if (MtpPaths.isMtp(e.path)) e.copy(path = localFile(e).path) else e)
+                    vm.thumbnails.apngMeta(if (MtpPaths.isMtp(e.path) || Archives.isInside(e.path)) e.copy(path = localFile(e).path) else e)
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {

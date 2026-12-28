@@ -233,6 +233,30 @@ class ScreenshotTest {
         compose.onNodeWithText("New folder (F10)").assertExists()
     }
 
+    /** Not a screenshot: a ZIP opens as a folder, read-only (todo §14.1); its name doesn't matter, its content does. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun archiveOpensAsAFolder() {
+        val root = File(storage, "Archives").apply { mkdirs() }
+        java.util.zip.ZipOutputStream(File(root, "trip.bin").outputStream()).use { z ->
+            for (n in listOf("Day 1/notes.txt", "readme.txt")) {
+                z.putNextEntry(java.util.zip.ZipEntry(n))
+                z.write(n.toByteArray())
+                z.closeEntry()
+            }
+        }
+        launch { vm -> vm.openFolder(root.path) }
+        compose.onNodeWithText("trip.bin").performClick()
+        settle()
+        compose.onNodeWithText("Day 1").assertExists()
+        compose.onNodeWithText("readme.txt").assertExists()
+        compose.onRoot().performMouseInput { rightClick(Offset(width * 0.4f, height * 0.8f)) }
+        settle()
+        compose.onNodeWithText("Sort…").assertExists()
+        compose.onNodeWithText("New folder (F10)").assertDoesNotExist()
+    }
+
     /** Not a screenshot: a long name hides Type, then Modified, before it is shortened further (todo §14.4). */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")

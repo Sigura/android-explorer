@@ -76,6 +76,7 @@ import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.MouseBack
 import kotlinx.coroutines.delay
 import java.io.File
+import com.mediaviewer.data.fs.Archives
 
 @Composable
 fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, resume: SlideshowSession?) {
@@ -474,8 +475,8 @@ private fun Slide(
             platform.VideoSurface(player, zoomMod)
         }
         MediaType.IMAGE, MediaType.ANIMATED -> {
-            // A device file's mirror copy (todo §11.4): normally there already, prepared before the step.
-            val local = MtpPaths.isMtp(e.path)
+            // A device file's mirror copy (todo §11.4), or a file unpacked from an archive (todo §14.1): normally there already, prepared before the step.
+            val local = MtpPaths.isMtp(e.path) || Archives.isInside(e.path)
             val file by produceState(if (local) null else File(e.path), e.path) {
                 if (local) {
                     value = try {

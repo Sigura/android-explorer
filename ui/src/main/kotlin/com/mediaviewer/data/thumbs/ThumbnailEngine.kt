@@ -51,6 +51,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.min
+import com.mediaviewer.data.fs.Archives
 
 class DecodeTimeout : Exception("decode timed out")
 
@@ -195,6 +196,10 @@ abstract class ThumbnailEngine<F>(
                 // Device files: the thumbnail the device made; folders get a collage of those, other files keep their icon.
                 if (entry.isMedia) remoteStill(entry, width, height)?.let { emit(cachePut(entry, width, Thumb.Image(it))) }
                 else if (entry.isFolder) remoteFolder(entry.path, width, height)?.let { emit(cachePut(entry, width, it)) }
+            } else if (Archives.isInside(entry.path)) {
+                // In an archive (todo §14.1): pictures up to Archives.PREVIEW_MAX, read whole; folders get a collage of those, other files keep their icon.
+                if (entry.type == MediaType.IMAGE) archiveStill(entry, width, height)?.let { emit(cachePut(entry, width, Thumb.Image(it))) }
+                else if (entry.isFolder) archiveFolder(entry.path, width, height)?.let { emit(cachePut(entry, width, it)) }
             } else when (entry.type) {
                 MediaType.IMAGE ->
                     if (mayAnimate(entry)) animatedStill(entry, width, height, full, firstOnly) { emit(it) }
@@ -202,7 +207,9 @@ abstract class ThumbnailEngine<F>(
                 MediaType.ANIMATED -> gif(entry, width, height, full, firstOnly) { emit(it) }
                 MediaType.VIDEO -> video(entry, width, height, firstOnly) { emit(it) }
                 MediaType.FOLDER -> emit(cachePut(entry, width, folder(entry.path, width, height)))
-                MediaType.OTHER -> other(entry, width, height)?.let { emit(cachePut(entry, width, it)) }
+                MediaType.OTHER ->
+                    if (Archives.isArchive(entry)) archiveFolder(entry.path, width, height)?.let { emit(cachePut(entry, width, it)) }
+                    else other(entry, width, height)?.let { emit(cachePut(entry, width, it)) }
                 else -> return@flow
             }
             timeouts.remove(entry.path)
@@ -303,6 +310,16 @@ abstract class ThumbnailEngine<F>(
         val bytes = remote?.invoke(entry) ?: return null
         return watchdog(DECODE_MS) { decodeRemote(bytes, w, h) }
     }
+
+    /** A picture in an archive, read whole when it is small enough; null (the icon) otherwise. */
+    private suspend fun archiveStill(entry: FileEntry, w: Int, h: Int): Still<ImageBitmap>? {
+        val bytes = watchdog(SCAN_MS) { Archives.read(entry.path) } ?: return null
+        return watchdog(DECODE_MS) { decodeRemote(bytes, w, h) }
+    }
+
+    /** An archive, or a folder in one: a collage of its first pictures; null (the icon) when it has none. */
+    private suspend fun archiveFolder(path: String, w: Int, h: Int): Thumb.Folder<ImageBitmap>? =
+        listedFolder(watchdog(SCAN_MS) { Archives.folderPreview(path) }, w, h)
 
     // ---------------------------------------------------------------- GIF
 
@@ -598,6 +615,8 @@ abstract class ThumbnailEngine<F>(
 
     private suspend fun previewStill(e: FileEntry, w: Int, h: Int): Still<ImageBitmap>? = if (MtpPaths.isMtp(e.path)) {
         remoteStill(e, w, h) ?: throw IllegalStateException("no device thumbnail")
+    } else if (Archives.isInside(e.path)) {
+        archiveStill(e, w, h)
     } else when (e.type) {
         MediaType.ANIMATED -> watchdog(DECODE_MS) {
             val f = gifFrames(File(e.path), intArrayOf(0), w, h).first()

@@ -230,6 +230,8 @@ These work like folder tiles, but show **one frame at a time in the whole tile**
 
 Each file shows an icon for its type (see §3) with its name and size below.
 
+**Archives** (ZIP, 7z, RAR 4, tar, tar.gz / .xz / .bz2) open as read-only folders. The format comes from the first bytes (`Archives.formatOf`). A path inside one is the archive's path followed by the entry's (`/Download/trip.zip/day 1/IMG_1.jpg`), so breadcrumbs, Up and recent folders need nothing of their own. An archive's entry list is read once and kept while its size and date are unchanged, up to 200,000 entries. Folders that only appear in entry paths are listed; entries that climb out (`../`) are left out. Tiles read single entries of up to 24 MB: pictures inside, and a collage of the first pictures on the archive's and its folders' tiles. The slideshow and other apps get entries unpacked into the cache (`archives/`, the 8 archives used last). Making, pasting, dropping, moving, renaming and deleting are off inside an archive.
+
 ### 4.5 Gestures and input (folder view)
 
 | Action | Touch | Mouse | Keyboard | TV remote |

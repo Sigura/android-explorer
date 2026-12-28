@@ -22,6 +22,9 @@ import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.UiPlatform
 import kotlinx.coroutines.launch
+import com.mediaviewer.data.fs.Archives
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** A move or copy waiting for its destination in the folder picker. */
 data class Transfer(val move: Boolean, val entries: List<FileEntry>)
@@ -66,7 +69,13 @@ class BrowserState(
      * and editing are left out, and files are fetched before they open. Delete, move, copy and
      * new folders work (todo §9.8 items 1, 2).
      */
-    val remote: Boolean get() = MtpPaths.isMtp(vm.listing.value?.path)
+    val remote: Boolean get() = MtpPaths.isMtp(vm.listing.value?.path) || inArchive
+
+    /**
+     * A folder inside an archive (todo §14.1): read-only, so nothing is made, pasted, dropped, renamed, moved
+     * or deleted there; files are unpacked before they open, as device files are fetched ([remote]).
+     */
+    val inArchive: Boolean get() = vm.listing.value?.path?.let(Archives::isKnown) == true
 
     /** A recent files folder (todo §12.1): its source folders open but can't be selected; files offer *Open folder*. */
     val inRecent: Boolean get() = RecentPaths.isRecent(vm.listing.value?.path)
@@ -101,9 +110,13 @@ class BrowserState(
     fun goUp() = vm.goUp()
 
     fun open(e: FileEntry) {
-        if (MtpPaths.isMtp(e.path)) return openRemote(e)
+        if (MtpPaths.isMtp(e.path) || Archives.isInside(e.path)) return openRemote(e)
         when {
             e.isFolder -> vm.openFolder(e.path)
+            // An archive this app reads opens as a folder (todo §14.1); others go to other apps.
+            Archives.isArchive(e) && !selectionMode -> vm.viewModelScope.launch {
+                if (withContext(Dispatchers.IO) { Archives.split(e.path) } != null) vm.openFolder(e.path) else openWith(e, chooser = false)
+            }
             e.isMedia -> vm.openSlideshow(e)
             e.type == MediaType.PARTIAL || selectionMode -> Unit
             // The book player (todo §4.1); other apps from the context menu.
@@ -120,8 +133,8 @@ class BrowserState(
             e.isFolder -> vm.openFolder(e.path)
             e.isMedia -> vm.openSlideshow(e)
             e.type == MediaType.PARTIAL || selectionMode -> Unit
-            // The book player streams from the device (todo §11.4); other apps get a copy.
-            e.type == MediaType.OTHER && e.other == OtherKind.AUDIO ->
+            // The book player streams from the device (todo §11.4); other apps get a copy, as they do of a file in an archive.
+            e.type == MediaType.OTHER && e.other == OtherKind.AUDIO && !Archives.isInside(e.path) ->
                 vm.playAudio(e, orElse = { vm.openDeviceFileWith(e) { local -> apps.open(local, chooser = false) } })
             e.type == MediaType.OTHER && e.other == OtherKind.PDF -> {
                 val folder = vm.listing.value?.path
@@ -270,7 +283,7 @@ class BrowserState(
     fun keyTargets(): List<FileEntry> = if (selectionMode) selectedEntries() else listOfNotNull(focused)
 
     fun delete(list: List<FileEntry>) {
-        if (list.isEmpty()) return
+        if (list.isEmpty() || inArchive) return
         clearSelection()
         vm.delete(list)
     }
@@ -303,7 +316,7 @@ class BrowserState(
     }
 
     fun transfer(list: List<FileEntry>, move: Boolean) {
-        if (list.isNotEmpty()) pendingTransfer = Transfer(move, list)
+        if (list.isNotEmpty() && !inArchive) pendingTransfer = Transfer(move, list)
     }
 
     fun toggle(e: FileEntry) {
