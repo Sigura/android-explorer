@@ -142,15 +142,16 @@ class DesktopSlideshowPlatform(private val window: WindowState) : SlideshowPlatf
     }
 
     @Composable
-    override fun Immersive() {
+    override fun Immersive(fullScreen: Boolean) {
         DisposableEffect(Unit) {
+            val awake = KeepAwake().apply { start() }
+            onDispose { awake.stop() }
+        }
+        DisposableEffect(fullScreen) {
+            if (!fullScreen) return@DisposableEffect onDispose {}
             val before = window.placement
             window.placement = WindowPlacement.Fullscreen
-            val awake = KeepAwake().apply { start() }
-            onDispose {
-                window.placement = before
-                awake.stop()
-            }
+            onDispose { window.placement = before }
         }
     }
 

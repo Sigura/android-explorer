@@ -103,18 +103,19 @@ class AndroidSlideshowPlatform(private val activity: Activity, private val vm: A
     override fun apngCanvas(width: Int, height: Int): ApngCanvas = BitmapApngCanvas(width, height)
 
     @Composable
-    override fun Immersive() {
+    override fun Immersive(fullScreen: Boolean) {
         val view = LocalView.current
         DisposableEffect(Unit) {
             val window = activity.window
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            val ctl = WindowCompat.getInsetsController(window, view)
+            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+        DisposableEffect(fullScreen) {
+            if (!fullScreen) return@DisposableEffect onDispose {}
+            val ctl = WindowCompat.getInsetsController(activity.window, view)
             ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             ctl.hide(WindowInsetsCompat.Type.systemBars())
-            onDispose {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                ctl.show(WindowInsetsCompat.Type.systemBars())
-            }
+            onDispose { ctl.show(WindowInsetsCompat.Type.systemBars()) }
         }
     }
 
