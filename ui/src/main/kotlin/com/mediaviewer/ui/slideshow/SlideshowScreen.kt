@@ -95,7 +95,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
     val players = remember { SlidePlayers(platform::newVideo) }
 
     // README §5.3: the screen stays on; immersive, black.
-    platform.Immersive()
+    platform.Immersive(settings.fullScreenSlideshow)
     DisposableEffect(Unit) {
         MouseBack.handler = {
             c.previous()
@@ -319,7 +319,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
         }
         if (!settings.zonesHintShown) {
             ZonesHint { vm.settingsStore.update { it.copy(zonesHintShown = true) } }
-        } else if (!settings.windowHintShown && platform.isWindowed()) {
+        } else if (settings.fullScreenSlideshow && !settings.windowHintShown && platform.isWindowed()) {
             WindowHint { vm.settingsStore.update { it.copy(windowHintShown = true) } }
         }
         if (c.menuOpen) {

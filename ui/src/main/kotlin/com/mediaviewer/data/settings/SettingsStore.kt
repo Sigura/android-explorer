@@ -76,6 +76,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         val longVideo = intPreferencesKey("long_video_min")
         val textCharset = stringPreferencesKey("text_charset")
         val muted = booleanPreferencesKey("muted")
+        val fullScreenSlideshow = booleanPreferencesKey("slideshow_full_screen")
         val tileDp = intPreferencesKey("tile_dp")
         val tileAuto = booleanPreferencesKey("tile_auto")
         val cropMode = stringPreferencesKey("crop_mode")
@@ -290,6 +291,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
             longVideoMin = (p[K.longVideo] ?: d.longVideoMin).coerceIn(0, 60),
             textCharset = p[K.textCharset] ?: d.textCharset,
             muted = p[K.muted] ?: d.muted,
+            fullScreenSlideshow = p[K.fullScreenSlideshow] ?: d.fullScreenSlideshow,
             tileDp = p[K.tileDp] ?: d.tileDp,
             tileAuto = p[K.tileAuto] ?: d.tileAuto,
             cropMode = enumOr(p[K.cropMode], d.cropMode),
@@ -347,6 +349,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         p[K.longVideo] = s.longVideoMin
         p[K.textCharset] = s.textCharset
         p[K.muted] = s.muted
+        p[K.fullScreenSlideshow] = s.fullScreenSlideshow
         p[K.tileDp] = s.tileDp
         p[K.tileAuto] = s.tileAuto
         p[K.cropMode] = s.cropMode.name

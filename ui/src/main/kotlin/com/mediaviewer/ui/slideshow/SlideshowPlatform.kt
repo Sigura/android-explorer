@@ -97,9 +97,9 @@ interface SlideshowPlatform {
 
     fun apngCanvas(width: Int, height: Int): ApngCanvas
 
-    /** While in composition: full screen without system bars, and the screen kept on (README §5.3). */
+    /** While in composition: the screen kept on, and with [fullScreen] full screen without system bars (README §5.3). */
     @Composable
-    fun Immersive()
+    fun Immersive(fullScreen: Boolean)
 
     /** The app runs in a window smaller than the screen that it can't make full screen itself (README §3.9). */
     @Composable
