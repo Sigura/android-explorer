@@ -70,7 +70,7 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageT
         val out = destinationDir
         inputs.dir(templates)
         doLast {
-            val p = ProcessBuilder(File(templates, "finish-deb.sh").path, out.get().asFile.path).inheritIO().start()
+            val p = ProcessBuilder("bash", File(templates, "finish-deb.sh").path, out.get().asFile.path).inheritIO().start()
             check(p.waitFor() == 0) { "deb/finish-deb.sh failed" }
         }
     }
