@@ -79,6 +79,10 @@ class AndroidUiPlatform(private val activity: Activity, private val view: View, 
 
     override val canBlur = Build.VERSION.SDK_INT >= 31
 
+    override val canShare = true
+
+    override val canPickCodeFont = true
+
     override suspend fun fileInfo(path: String) = FileInfo.read(path)
 
     override val resizeCursor = PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)

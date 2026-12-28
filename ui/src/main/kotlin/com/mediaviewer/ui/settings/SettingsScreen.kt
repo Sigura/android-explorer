@@ -59,6 +59,7 @@ import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.ui.LocalCodeFont
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.SettingsHost
 import com.mediaviewer.ui.editor.EDITOR_TEXT_STEPS
@@ -71,6 +72,7 @@ import java.util.Date
 @Composable
 fun SettingsScreen(vm: SettingsHost) {
     val s by vm.settings.collectAsState()
+    val platform = LocalUiPlatform.current
     fun up(t: (AppSettings) -> AppSettings) = vm.settingsStore.update(t)
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     var themeDialog by remember { mutableStateOf(false) }
@@ -171,7 +173,7 @@ fun SettingsScreen(vm: SettingsHost) {
             }
         }
         item { SwitchRow("Wrap lines", "Off: long lines scroll sideways", s.editorWrap) { v -> up { it.copy(editorWrap = v) } } }
-        item {
+        if (platform.canPickCodeFont) item {
             SwitchRow("JetBrains Mono for code", "Code, logs and tables in the editor and on tiles. Off: the system's monospaced font", s.codeFontBundled) { v ->
                 up { it.copy(codeFontBundled = v) }
             }
@@ -201,7 +203,7 @@ fun SettingsScreen(vm: SettingsHost) {
 
         item { Header("Home screen") }
         // Sections hidden from their title's menu come back here (spec §5.2).
-        items(HomeOrder.SECTIONS) { id ->
+        items(vm.homeSections) { id ->
             SwitchRow("Show ${homeSectionName(id)}", null, id !in s.homeHidden) { v ->
                 up { it.copy(homeHidden = if (v) it.homeHidden - id else it.homeHidden + id) }
             }
@@ -209,10 +211,10 @@ fun SettingsScreen(vm: SettingsHost) {
         item {
             SliderRow("Recent folders", s.recentCount, 1..SettingsStorage.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
         }
-        item {
+        if (HomeOrder.RECENT_FILES in vm.homeSections) item {
             SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
         }
-        if (s.recentFiles) {
+        if (s.recentFiles && HomeOrder.RECENT_FILES in vm.homeSections) {
             item { SliderRow("Recent files: days back", s.recentDays, 1..90, "${s.recentDays}") { v -> up { it.copy(recentDays = v) } } }
             item {
                 SliderRow("Recent files: files per group", s.recentPerGroup, 50..SettingsStorage.MAX_RECENT_FILES, "${s.recentPerGroup}", step = 50) { v ->

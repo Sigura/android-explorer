@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.ui.common.LocalOtherApps
+import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.common.formatDuration
 import com.mediaviewer.ui.common.formatSize
@@ -134,7 +135,7 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
                 }
                 MenuButton(Icons.Rounded.Info, "File info") { showInfo = !showInfo }
                 // Device files aren't on this phone to share (as in the folder view).
-                if (!c.onDevice) MenuAction(c, Icons.Rounded.Share, "Share") { e?.let { apps.share(listOf(it)) } }
+                if (!c.onDevice && LocalUiPlatform.current.canShare) MenuAction(c, Icons.Rounded.Share, "Share") { e?.let { apps.share(listOf(it)) } }
                 MenuButton(
                     if (settings.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                     if (settings.muted) "Unmute" else "Mute",

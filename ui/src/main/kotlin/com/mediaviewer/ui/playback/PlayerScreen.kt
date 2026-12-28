@@ -340,7 +340,7 @@ private fun PlayerTopBar(now: NowPlaying, player: BookPlayback<ImageBitmap>, onB
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Open the folder") }, leadingIcon = { Icon(Icons.Rounded.Folder, null) }, onClick = { menu = false; onOpenFolder() })
                 DropdownMenuItem(text = { Text("File info") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { menu = false; info = true })
-                DropdownMenuItem(
+                if (LocalUiPlatform.current.canShare) DropdownMenuItem(
                     text = { Text("Share") },
                     leadingIcon = { Icon(Icons.Rounded.Share, null) },
                     onClick = {

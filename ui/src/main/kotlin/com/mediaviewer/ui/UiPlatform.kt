@@ -64,6 +64,12 @@ interface UiPlatform {
     /** Blur is drawn (Android 12 and later, the desktop); elsewhere a dim copy stands in. */
     val canBlur: Boolean
 
+    /** Files can be shared with other apps (Android's share sheet); the desktop has no such thing. */
+    val canShare: Boolean
+
+    /** The bundled code font can be turned off for the system monospace (Android); the desktop has only the system's. */
+    val canPickCodeFont: Boolean
+
     /** The player screen's *File info*: label and value pairs (name, size, duration, tags). */
     suspend fun fileInfo(path: String): List<Pair<String, String>>
 

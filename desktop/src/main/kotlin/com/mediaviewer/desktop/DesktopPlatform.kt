@@ -177,6 +177,10 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
 
     override val canBlur = true
 
+    override val canShare = false
+
+    override val canPickCodeFont = false
+
     /** Name, folder, size and date, the stream from GStreamer, then the file's tags ([MediaTags]). */
     override suspend fun fileInfo(path: String): List<Pair<String, String>> {
         val f = File(path)
@@ -353,9 +357,8 @@ class DesktopOtherApps(private val errors: ErrorReporter) : OtherApps {
 
     override suspend fun openAll(entries: List<FileEntry>): Boolean = entries.all { run("xdg-open", it.path) }
 
-    override fun share(entries: List<FileEntry>) {
-        errors.notify("Sharing isn't available on Linux yet", log = false)
-    }
+    /** Not offered: [DesktopUiPlatform.canShare] hides Share. */
+    override fun share(entries: List<FileEntry>) = Unit
 
     override fun print(e: FileEntry, text: () -> String?) {
         Thread {

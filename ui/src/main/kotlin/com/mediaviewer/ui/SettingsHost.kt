@@ -16,6 +16,9 @@ interface SettingsHost {
     val settingsStore: SettingsStorage
     val errors: ErrorReporter
     val thumbnails: ThumbnailSource<*, *>
+
+    /** The home screen's sections this platform has, in their default order. */
+    val homeSections: List<String>
     fun showOverlay(o: Overlay?)
     fun toggleFavourite(path: String)
 }
