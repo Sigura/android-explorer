@@ -428,15 +428,13 @@ private fun SectionTitle(
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { SectionTitle(text) }
-        when {
-            arrangingItems -> TextButton(onClick = { onArrangeItems(false) }) { Text("Done") }
-            canArrangeItems -> TextButton(onClick = { onArrangeItems(true) }) { Text("Arrange") }
-        }
+        if (arrangingItems) TextButton(onClick = { onArrangeItems(false) }) { Text("Done") }
         Box {
             TipIconButton("$text: options", onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = null) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (index > 0) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(index - 1) })
                 if (index < count - 1) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(index + 1) })
+                if (canArrangeItems && !arrangingItems) DropdownMenuItem(text = { Text("Arrange") }, onClick = { menu = false; onArrangeItems(true) })
                 if (count > 1) DropdownMenuItem(text = { Text("Arrange sections") }, onClick = { menu = false; onArrangeSections() })
                 DropdownMenuItem(text = { Text("Hide") }, onClick = { menu = false; onHide() })
             }
