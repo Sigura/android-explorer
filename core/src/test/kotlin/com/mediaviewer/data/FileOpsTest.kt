@@ -3,6 +3,8 @@ package com.mediaviewer.data
 import com.mediaviewer.data.fs.FileChanges
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FileOps
+import com.mediaviewer.data.fs.Heat
+import com.mediaviewer.data.fs.Throttle
 import com.mediaviewer.data.fs.Volumes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -218,6 +220,24 @@ class FileOpsTest {
         } finally {
             paused.finish()
             next.finish()
+        }
+    }
+
+    @Test
+    fun `a copy to a hot drive keeps to its cap`() = runBlocking {
+        val op = FileOperations.start(FileOperations.Kind.COPY, "Copying to a hot drive", count = 1) {}
+        val mb = 1L shl 20
+        FileOperations.throttle(op.id, Throttle(Heat("sda", 58f, warn = 55f, limit = 60f, cool = 50f), cap = 4 * mb, normal = 100 * mb))
+        val target = java.io.File(tmp.newFolder(), "hot.bin")
+        try {
+            val start = System.nanoTime()
+            withContext(Dispatchers.IO + FileOperations.Context(op)) { FileOps.copyStream(ByteArray(6 shl 20).inputStream(), target) }
+            val ms = (System.nanoTime() - start) / 1_000_000
+            // 6 MB at 4 MB a second, the first second's worth not saved up beforehand.
+            assertTrue("took $ms ms", ms in 1400..3000)
+            assertEquals(6L shl 20, target.length())
+        } finally {
+            op.finish()
         }
     }
 }

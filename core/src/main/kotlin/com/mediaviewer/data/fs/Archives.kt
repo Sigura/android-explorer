@@ -369,7 +369,7 @@ object Archives {
             onProgress(n++, total, out.name)
             try {
                 out.parentFile?.mkdirs()
-                SyncedFileOutput(out).buffered().use { copy(input, it, Long.MAX_VALUE) }
+                SyncedFileOutput(out, op).buffered().use { copy(input, it, Long.MAX_VALUE) }
                 op?.addBytes(out.length())
             } catch (e: Exception) {
                 out.delete()

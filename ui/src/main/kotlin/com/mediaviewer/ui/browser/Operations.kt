@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -71,6 +72,7 @@ import com.mediaviewer.data.fs.FileOperations.Op
 import com.mediaviewer.data.fs.FileOperations.State
 import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.TipIconButton
+import kotlin.math.roundToInt
 
 /** The operations under the information panel (todo §14.18), each with its progress, ⏸ / ▶ and ✕. */
 @Composable
@@ -97,6 +99,12 @@ private fun OperationRow(op: Op) {
         Icon(iconOf(op.kind), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(op.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            heatOf(op)?.let { heat ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HeatButton(op, 32.dp, 20.dp)
+                    Text(heat, style = MaterialTheme.typography.bodySmall, color = heatColor(op), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             val f = op.fraction
             when {
                 op.bytesTotal != null && op.samples.isNotEmpty() && f != null -> SpeedChart(op, f, Modifier.fillMaxWidth().height(36.dp))
@@ -130,6 +138,20 @@ private fun PauseAndStop(op: Op, size: Dp, iconSize: Dp, name: String? = null, g
         }
     }
 }
+
+/**
+ * The thermometer of an operation slowed down for a hot drive: hover or long press shows the details,
+ * a click lets it write at full speed, another slows it down again. Its touch area is 48 dp whatever [size].
+ */
+@Composable
+private fun HeatButton(op: Op, size: Dp, iconSize: Dp) {
+    TipIconButton(heatDetailsOf(op), onClick = { FileOperations.fullSpeed(op.id, !op.fullSpeed) }, modifier = Modifier.size(size)) {
+        Icon(Icons.Rounded.Thermostat, contentDescription = heatOf(op), tint = heatColor(op), modifier = Modifier.size(iconSize))
+    }
+}
+
+@Composable
+private fun heatColor(op: Op) = if (op.fullSpeed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
 
 /**
  * Progress as the speed it went at (owner, 2026-12-28, after the Windows copy dialog): the part done is
@@ -185,6 +207,7 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
             Text("Done", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             return@Row
         }
+        ops.firstOrNull { it.throttle != null }?.let { HeatButton(it, 24.dp, 16.dp) }
         val f = combinedFraction(ops)
         // The chart, small, of the operation that ends last: its time left is the bar's (owner, 2026-12-29).
         val charted = ops.filter { it.bytesTotal != null && it.samples.isNotEmpty() && it.fraction != null }
@@ -292,9 +315,29 @@ private fun combinedFraction(ops: List<Op>): Float? {
     return if (known.isEmpty()) null else known.sum() / ops.size
 }
 
-/** `2 operations · 45% · 1 min left`: the time of the longest. */
+/** `Slowed down: disk at 58 °C`, `Slowed down: device is hot (moderate)`; `Full speed: …` once the user chose it; null when not hot. */
+internal fun heatOf(op: Op): String? {
+    val h = op.throttle?.heat ?: return null
+    val hot = if (h.celsius) "disk at ${h.value.roundToInt()} °C" else "device is hot (${h.status})"
+    return (if (op.fullSpeed) "Full speed: " else "Slowed down: ") + hot
+}
+
+/** `sda: 58 °C, limit 60 °C` / `21 MB/s instead of about 100 MB/s` / `Click for full speed`, one to a line. */
+internal fun heatDetailsOf(op: Op): String {
+    val t = op.throttle ?: return ""
+    val h = t.heat
+    val normal = "${TextFormat.size(t.normal)}/s"
+    return listOf(
+        if (h.celsius) "${h.sensor}: ${h.value.roundToInt()} °C, limit ${h.limit.roundToInt()} °C" else "${h.sensor}: thermal status ${h.status}",
+        if (op.fullSpeed) "Full speed, about $normal before slowing down" else "${TextFormat.size(t.cap)}/s instead of about $normal",
+        if (op.fullSpeed) "Click to slow it down again" else "Click for full speed",
+    ).joinToString("\n")
+}
+
+/** `2 operations · Slowed down: disk at 58 °C · 45% · 1 min left`: the time of the longest. */
 internal fun summaryOf(ops: List<Op>): String = listOfNotNull(
     if (ops.size == 1) ops[0].title else "${ops.size} operations",
+    ops.firstNotNullOfOrNull { heatOf(it) },
     combinedFraction(ops)?.let { "${(it * 100).toInt()}%" },
     ops.filter { it.state == State.RUNNING }.mapNotNull { it.leftMs }.maxOrNull()?.let(TextFormat::left),
     "paused".takeIf { ops.all { it.state == State.PAUSED } },

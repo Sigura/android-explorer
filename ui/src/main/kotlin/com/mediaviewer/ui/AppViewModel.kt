@@ -15,6 +15,7 @@ import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.history.FolderHistory
 import com.mediaviewer.data.history.LECTURE_AUTO
@@ -201,6 +202,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         // Before anything lists a folder: the first previews may fail already.
         thumbnails.onRetype = { e -> _listing.value?.replace(e) }
         Archives.onChanged += archiveChanged
+        FileOperations.thermal = mv.thermal
         viewModelScope.launch {
             settingsStore.load()
             thumbnails.largeGifBytes = settings.value.largeGifMb * 1024L * 1024L

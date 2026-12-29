@@ -2,7 +2,11 @@ package com.mediaviewer.desktop
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.nio.file.Files
 
 class LinuxVolumesTest {
     private fun dev(path: String, type: String, fstype: String?, mp: String?, parent: String? = null, label: String? = null, rm: Boolean = false, hotplug: Boolean = false, model: String? = null) =
@@ -45,5 +49,88 @@ class LinuxVolumesTest {
         assertEquals("Canon Inc. Canon Digital Camera", LinuxVolumes.phoneLabel("gphoto2:host=Canon_Inc._Canon_Digital_Camera"))
         assertEquals("Camera", LinuxVolumes.phoneLabel("gphoto2:host=%5Busb%3A001%2C004%5D"))
         assertNull(LinuxVolumes.phoneLabel("smb-share:server=nas,share=media"))
+    }
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun link(at: File, to: File) {
+        at.parentFile.mkdirs()
+        Files.createSymbolicLink(at.toPath(), to.toPath())
+    }
+
+    private fun write(f: File, text: String) {
+        f.parentFile.mkdirs()
+        f.writeText(text)
+    }
+
+    /** A sysfs like the kernel's: a SATA disk with drivetemp, an NVMe drive behind multipath and LUKS, a USB stick. */
+    private fun sysfs(): File {
+        val sys = tmp.newFolder("sys")
+        val scsi = File(sys, "devices/pci0/ata1/host0/target0/0:0:0:0")
+        File(scsi, "block/sda/sda1").mkdirs()
+        write(File(scsi, "block/sda/sda1/partition"), "1")
+        link(File(scsi, "block/sda/device"), scsi)
+        link(File(sys, "block/sda"), File(scsi, "block/sda"))
+        link(File(sys, "class/block/sda1"), File(scsi, "block/sda/sda1"))
+        val sataHw = File(scsi, "hwmon/hwmon1")
+        write(File(sataHw, "name"), "drivetemp\n")
+        write(File(sataHw, "temp1_input"), "58000\n")
+        link(File(sataHw, "device"), scsi)
+        link(File(sys, "class/hwmon/hwmon1"), sataHw)
+
+        val ctrl = File(sys, "devices/pci0/nvme/nvme0")
+        val subsys = File(sys, "devices/virtual/nvme-subsystem/nvme-subsys0")
+        File(subsys, "nvme0n1/nvme0n1p2").mkdirs()
+        write(File(subsys, "nvme0n1/nvme0n1p2/partition"), "2")
+        link(File(subsys, "nvme0"), ctrl)
+        link(File(subsys, "nvme0n1/device"), subsys)
+        link(File(sys, "block/nvme0n1"), File(subsys, "nvme0n1"))
+        link(File(sys, "class/block/nvme0n1p2"), File(subsys, "nvme0n1/nvme0n1p2"))
+        File(sys, "class/block/dm-0/slaves/nvme0n1p2").mkdirs()
+        val nvmeHw = File(ctrl, "hwmon2")
+        write(File(nvmeHw, "name"), "nvme\n")
+        write(File(nvmeHw, "temp1_input"), "45850\n")
+        write(File(nvmeHw, "temp1_max"), "81850\n")
+        write(File(nvmeHw, "temp1_crit"), "84850\n")
+        link(File(nvmeHw, "device"), ctrl)
+        link(File(sys, "class/hwmon/hwmon2"), nvmeHw)
+        // An unrelated sensor with the same device would not count.
+        write(File(sys, "devices/platform/coretemp/hwmon/hwmon0/name"), "coretemp\n")
+        link(File(sys, "class/hwmon/hwmon0"), File(sys, "devices/platform/coretemp/hwmon/hwmon0"))
+
+        val usb = File(sys, "devices/pci0/usb1/host6/target6/6:0:0:0")
+        File(usb, "block/sdb/sdb1").mkdirs()
+        write(File(usb, "block/sdb/sdb1/partition"), "1")
+        link(File(usb, "block/sdb/device"), usb)
+        link(File(sys, "block/sdb"), File(usb, "block/sdb"))
+        link(File(sys, "class/block/sdb1"), File(usb, "block/sdb/sdb1"))
+        return sys
+    }
+
+    @Test
+    fun hwmonTemperaturesOfTheDriveAFolderIsOn() {
+        val mounts = tmp.newFile("mounts").apply {
+            writeText(
+                """
+                /dev/dm-0 / ext4 rw,relatime 0 0
+                tmpfs /run tmpfs rw 0 0
+                /dev/sda1 /media/u/Back\040up ext4 rw 0 0
+                /dev/sdb1 /media/u/stick vfat rw 0 0
+                """.trimIndent(),
+            )
+        }
+        val thermal = HwmonThermal(sysfs(), mounts)
+        val sata = thermal.read("/media/u/Back up")!!
+        assertEquals("sda", sata.sensor)
+        assertEquals(58f, sata.value)
+        // No limit from the drive: the default for SATA.
+        assertEquals(55f, sata.limit)
+        val nvme = thermal.read("/home/u")!!
+        assertEquals("nvme0n1", nvme.sensor)
+        assertEquals(45.85f, nvme.value)
+        assertEquals(81.85f, nvme.limit)
+        assertEquals(76.85f, nvme.warn, 0.01f)
+        assertNull(thermal.read("/media/u/stick"))
+        assertNull(thermal.read("/run/user"))
     }
 }
