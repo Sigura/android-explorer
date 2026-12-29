@@ -611,6 +611,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.F5 -> vm.reload().let { true }
                     ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
                     ctrl && (ev.key == Key.One || ev.key == Key.Two) -> vm.settingsStore.update { it.copy(detailsView = ev.key == Key.Two) }.let { true }
+                    ctrl && ev.key == Key.Three && !remote && !inRecent -> vm.toggleDiskUsage().let { true }
                     ev.key == Key.F11 -> vm.settingsStore.update { it.copy(infoPanel = !it.infoPanel) }.let { true }
                     alt && (ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> vm.settingsStore.update { it.copy(infoPanel = true) }.let { true }
                     ctrl && ev.key == Key.H -> vm.toggleHidden().let { true }
@@ -798,7 +799,9 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    TextFormat.folderStatus(entries, browser.selection, listed.size),
+                    TextFormat.folderStatus(entries, browser.selection, listed.size, usage?.let { it::bytes }, usage?.let { it::counting } ?: { false }) +
+                        // How much room the drive has left, beside what this folder takes.
+                        (if (usage != null) Volumes.rootOf(listing.path, volumes)?.let { v -> " · ${TextFormat.size(v.freeBytes)} free of ${TextFormat.size(v.totalBytes)}" }.orEmpty() else ""),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -851,7 +854,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
 
         FastScroller(
-            grid, entries, sort.by, gate,
+            grid, entries, sort.by, gate, usage,
             Modifier.align(Alignment.CenterEnd).padding(top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + miniHeight + statusH),
         )
 
@@ -1251,7 +1254,7 @@ private fun TopBar(
             }
             val setTile: (Int) -> Unit = { dp -> vm.settingsStore.update { it.copy(tileDp = dp, tileAuto = false) } }
             if (diskUsage != null) {
-                TipIconButton(if (diskUsage) "Disk usage: on" else "Disk usage", onClick = vm::toggleDiskUsage) {
+                TipIconButton(if (diskUsage) "Disk usage: on (Ctrl+3)" else "Disk usage (Ctrl+3)", onClick = vm::toggleDiskUsage) {
                     Icon(
                         Icons.Rounded.PieChart, contentDescription = "Disk usage",
                         tint = if (diskUsage) MaterialTheme.colorScheme.primary else LocalContentColor.current,
@@ -1563,7 +1566,7 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
  * by finger alone is not usable.
  */
 @Composable
-private fun FastScroller(grid: LazyGridState, entries: List<FileEntry>, sortBy: SortBy, gate: ScrollGate, modifier: Modifier) {
+private fun FastScroller(grid: LazyGridState, entries: List<FileEntry>, sortBy: SortBy, gate: ScrollGate, usage: DiskUsage?, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var show by remember { mutableStateOf(false) }
     var dragY by remember { mutableFloatStateOf(-1f) }
@@ -1636,7 +1639,7 @@ private fun FastScroller(grid: LazyGridState, entries: List<FileEntry>, sortBy: 
         }
         if (dragY >= 0) {
             val idx = ((frac * range).roundToInt() - 1).coerceIn(0, max(0, entries.size - 1))
-            val label = entries.getOrNull(idx)?.let { bubbleLabel(it, sortBy) } ?: ""
+            val label = entries.getOrNull(idx)?.let { e -> usage?.label(e) ?: bubbleLabel(e, sortBy) } ?: ""
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,

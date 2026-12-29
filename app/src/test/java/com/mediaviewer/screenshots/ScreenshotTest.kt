@@ -752,6 +752,14 @@ class ScreenshotTest {
             vm.openFolder(root.path)
         }
         compose.onNodeWithContentDescription("Disk usage").performClick()
+        // Counted on the app's own threads, started from the screen: wait for the count, not for a number of frames (it failed once in the full run).
+        val until = System.currentTimeMillis() + 30_000
+        while (com.mediaviewer.data.fs.FolderSizes.shared.size(root.path)?.done != true) {
+            check(System.currentTimeMillis() < until) { "still counting: ${com.mediaviewer.data.fs.FolderSizes.shared.size(root.path)}" }
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(50)
+            compose.waitForIdle()
+        }
         settle()
         compose.onNodeWithText("5.0 MB").assertExists()
         compose.onNodeWithText("100 KB").assertExists()
@@ -760,6 +768,7 @@ class ScreenshotTest {
         assertTrue(top("Videos") < top("big.iso"))
         assertTrue(top("big.iso") < top("Docs"))
         assertTrue(top("Docs") < top("small.txt"))
+        compose.onNode(hasText("2 folders, 2 files: 9.1 MB", substring = true)).assertExists()
         capture("disk-usage.png")
 
         compose.onNodeWithText("Docs").performMouseInput { rightClick() }

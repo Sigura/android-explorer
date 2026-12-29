@@ -1297,7 +1297,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     fun toggleDiskUsage() {
         diskUsage = !diskUsage
-        FolderSizes.shared.enable(diskUsage)
+        FolderSizes.shared.use(diskUsage)
     }
 
     /** F9: the home panel beside the folder in wide windows, shown or hidden. */
@@ -1527,6 +1527,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     }
 
     override fun onCleared() {
+        if (diskUsage) FolderSizes.shared.use(false)
         Archives.onChanged -= archiveChanged
         mounts?.close()
         _listing.value?.close()

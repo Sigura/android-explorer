@@ -78,12 +78,22 @@ object TextFormat {
 
     /**
      * The status line under the folder (todo §14): `3 folders, 12 files (45.2 MB)`; with a selection,
-     * `2 of 15 selected: 2 files (3.1 MB)`; with a filter, `… of 40 shown`. Folder sizes aren't counted.
+     * `2 of 15 selected: 2 files (3.1 MB)`; with a filter, `… of 40 shown`. Folder sizes aren't counted,
+     * except in the disk usage view: there [counted] gives each entry's bytes, folders too, and the size
+     * covers everything, `3 folders, 12 files: 45.2 GB`, with `counting…` while [counting].
      */
-    fun folderStatus(shown: List<FileEntry>, selection: Set<String>, listed: Int): String {
+    fun folderStatus(shown: List<FileEntry>, selection: Set<String>, listed: Int, counted: ((FileEntry) -> Long)? = null, counting: (FileEntry) -> Boolean = { false }): String {
         fun counts(list: List<FileEntry>): String {
             val folders = list.count { it.isFolder }
             val files = list.size - folders
+            if (counted != null) {
+                val what = listOfNotNull(
+                    if (folders > 0) "$folders ${if (folders == 1) "folder" else "folders"}" else null,
+                    if (files > 0) "$files ${if (files == 1) "file" else "files"}" else null,
+                ).joinToString(", ")
+                if (what.isEmpty()) return ""
+                return "$what: ${size(list.sumOf(counted))}${if (list.any(counting)) ", counting…" else ""}"
+            }
             val parts = listOfNotNull(
                 if (folders > 0) "$folders ${if (folders == 1) "folder" else "folders"}" else null,
                 if (files > 0) "$files ${if (files == 1) "file" else "files"} (${size(list.filter { !it.isFolder }.sumOf { it.size })})" else null,

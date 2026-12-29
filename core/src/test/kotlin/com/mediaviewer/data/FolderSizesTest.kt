@@ -123,6 +123,23 @@ class FolderSizesTest {
     }
 
     @Test
+    fun `reading goes on while any window has the view on`() {
+        val root = tree()
+        val sizes = FolderSizes()
+        sizes.use(true)
+        sizes.use(true)
+        sizes.use(false)
+        sizes.show(root.path)
+        sizes.settle()
+        assertEquals(true, sizes.size(root.path)!!.done)
+        sizes.use(false)
+        file(root, "Music/late.mp3", 1)
+        sizes.changed(listOf("${root.path}/Music/late.mp3"))
+        Thread.sleep(200)
+        assertEquals(6_600L, sizes.size(root.path)!!.bytes)
+    }
+
+    @Test
     fun `the version goes up as folders are read`() {
         val root = tree()
         val sizes = FolderSizes()

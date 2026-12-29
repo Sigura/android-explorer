@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileTypes
+import com.mediaviewer.data.fs.FolderSizes
 import com.mediaviewer.data.thumbs.Thumb
 import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.TextFormat
@@ -108,10 +110,14 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
         val inside by produceState<Int?>(null, entry.path) {
             if (entry.isFolder) value = withContext(Dispatchers.IO) { File(entry.path).list()?.size }
         }
+        // Counted by the disk usage view, this run or an earlier one.
+        FolderSizes.shared.version.collectAsState().value
+        val counted = if (entry.isFolder) FolderSizes.shared.size(entry.path) else null
         Rows(
             listOfNotNull(
                 "Type" to typeOf(entry),
                 if (entry.isFolder) inside?.let { "Items" to it.toString() } else "Size" to "${TextFormat.size(entry.size)} (${"%,d".format(entry.size)} bytes)",
+                counted?.let { c -> "Size" to "${TextFormat.size(c.bytes)} in ${"%,d".format(c.files)} ${if (c.files == 1L) "file" else "files"}${if (c.done) "" else ", counting…"}" },
                 dims?.let { "Dimensions" to "${it.first} × ${it.second}" },
                 length?.let { "Length" to TextFormat.duration(it) },
                 entry.mtime.takeIf { it > 0 }?.let { "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) },
