@@ -615,23 +615,17 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             _screen.value = Screen.Root
             return
         }
-        val path = l.path
-        if (MtpPaths.isMtp(path)) {
-            MtpPaths.parent(path)?.let { openFolder(it, focus = path) } ?: goRoot()
-            return
-        }
-        if (RecentPaths.isRecent(path)) {
-            RecentPaths.parent(path)?.let { openFolder(it, focus = path) } ?: goRoot()
-            return
-        }
+        parentOf(l.path)?.let { openFolder(it, focus = l.path) } ?: goRoot()
+    }
+
+    /** The folder Up opens from [path]; null at the top of a storage, a device or the recent files, where Up goes home. */
+    fun parentOf(path: String): String? {
+        if (MtpPaths.isMtp(path)) return MtpPaths.parent(path)
+        if (RecentPaths.isRecent(path)) return RecentPaths.parent(path)
         val vols = _volumes.value
-        val isVolumeRoot = vols.any { it.path == path }
         val parent = File(path).parentFile
-        if (isVolumeRoot || parent == null || (Volumes.rootOf(path, vols) == null && !parent.canRead())) {
-            goRoot()
-        } else {
-            openFolder(parent.path, focus = path)
-        }
+        if (vols.any { it.path == path } || parent == null || (Volumes.rootOf(path, vols) == null && !parent.canRead())) return null
+        return parent.path
     }
 
     /** *Open folder* in the recent files (todo §12.1): the file's own folder, focused on it. */

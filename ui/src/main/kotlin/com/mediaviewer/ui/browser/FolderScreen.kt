@@ -299,6 +299,14 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         if (inRecent && bookKind != null) vm.playListed(entries, show) else vm.playFolder(bookFolder ?: listing.path, entries, bookKind, showPlayer = show)
     }
     browser.entries = entries
+    // A top folder has no "..": Up would only go home, which the toolbar's Home button does (owner, 2026-12-29).
+    val hasUp = remember(listing.path, volumes) { vm.parentOf(listing.path) != null }
+    val lead = if (hasUp) 1 else 0
+    browser.lead = lead
+    // Arrows and Page keys count the back tile as 0 and the entries from 1; without it they start at 1.
+    val firstIndex = 1 - lead
+    // Through [browser]: the effects that call it outlive this composition.
+    fun firstKey(): String? = if (browser.lead == 1) BACK_KEY else browser.entries.firstOrNull()?.path
     browser.archiveWritable = archiveWritable
     browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
     val gate = remember { ScrollGate(grid) }
@@ -363,7 +371,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
     LaunchedEffect(Unit) {
         vm.folderFocus.collect {
-            if (!gridHasFocus) vm.setFocusTarget(grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: BACK_KEY)
+            if (!gridHasFocus) (grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: firstKey())?.let(vm::setFocusTarget)
         }
     }
     LaunchedEffect(Unit) {
@@ -379,8 +387,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     // A favourite placed from the menu: the grid follows it once the listing has its new order.
     LaunchedEffect(browser.reveal, entries) {
         val p = browser.reveal ?: return@LaunchedEffect
-        val gi = entries.indexOfFirst { it.path == p } + 1
-        if (gi > 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == gi }) grid.animateScrollToItem(gi)
+        val gi = entries.indexOfFirst { it.path == p } + lead
+        if (gi >= lead && grid.layoutInfo.visibleItemsInfo.none { it.index == gi }) grid.animateScrollToItem(gi)
     }
     LaunchedEffect(browser.reveal) {
         if (browser.reveal == null) return@LaunchedEffect
@@ -417,7 +425,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             if (status != FolderListing.Status.LOADING) vm.consumeFocusTarget()
             return@LaunchedEffect
         }
-        val gi = idx + 1
+        val gi = (idx + lead).coerceAtLeast(0)
         if (grid.layoutInfo.visibleItemsInfo.none { it.index == gi }) grid.scrollToItem(gi)
     }
 
@@ -442,7 +450,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val key = recent?.anchorKey
         val idx = if (key == BACK_KEY) -1 else entries.indexOfFirst { it.path == key }
         if (idx >= 0 || key == BACK_KEY) {
-            grid.scrollToItem(idx + 1, recent?.anchorOffset ?: 0)
+            grid.scrollToItem((idx + lead).coerceAtLeast(0), recent?.anchorOffset ?: 0)
             anchorDone = true
         } else if (status != FolderListing.Status.LOADING) {
             anchorDone = true
@@ -489,14 +497,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
      * [extend] (`Shift` held) the selection becomes the range to there, as with `Shift` + arrows.
      */
     fun focusBy(page: Int?, end: Int = 0, extend: Boolean = false) {
+        if (firstIndex > entries.size) return
         val cols = layout[1]
         val visible = grid.layoutInfo.visibleItemsInfo.size
-        val current = browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } + 1 } ?: grid.firstVisibleItemIndex
+        val current = browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } + 1 } ?: (grid.firstVisibleItemIndex + firstIndex)
         val target = when {
             page != null -> current + page * cols * max(1, visible / cols - 1)
-            end < 0 -> 0
+            end < 0 -> firstIndex
             else -> entries.size
-        }.coerceIn(0, entries.size)
+        }.coerceIn(firstIndex, entries.size)
         if (extend) {
             entries.getOrNull(max(target, 1) - 1)?.let(browser::extendTo)
         } else {
@@ -630,7 +639,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         }
                         // ↓ from the row above a shorter last one goes to the last item, as in Dolphin.
                         val target = if (step == cols && current + step > entries.size && current / cols < entries.size / cols) entries.size else current + step
-                        if (target in 0..entries.size) vm.setFocusTarget(if (target == 0) BACK_KEY else entries[target - 1].path)
+                        if (target in firstIndex..entries.size) vm.setFocusTarget(if (target == 0) BACK_KEY else entries[target - 1].path)
                         browser.resetRange()
                         true
                     }
@@ -639,8 +648,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.MoveHome -> focusBy(null, -1, extend = shift).let { true }
                     ev.key == Key.MoveEnd -> focusBy(null, 1, extend = shift).let { true }
                     !gridHasFocus && ev.key in setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight) -> {
-                        val first = grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: BACK_KEY
-                        vm.setFocusTarget(first)
+                        (grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: firstKey())?.let(vm::setFocusTarget)
                         true
                     }
                     else -> false
@@ -708,7 +716,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     .dragAndDropTarget(shouldStartDragAndDrop = { writable && makeIn != null && platform.acceptsDrop(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
-                item(key = BACK_KEY, contentType = "back") {
+                if (hasUp) item(key = BACK_KEY, contentType = "back") {
                     if (details) DetailsBackRow(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
                     else BackTile(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.aspectRatio(4f / 3f))
                 }
@@ -759,8 +767,9 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                 )
                 // Operations show in the information panel; without it, as one bar here (todo §14.18).
-                if (operations.isNotEmpty() && !(settings.infoPanel && wide)) {
-                    OperationsSummary(operations, onClick = { vm.settingsStore.update { it.copy(infoPanel = true) } })
+                val done = rememberJustSucceeded()
+                if ((operations.isNotEmpty() || done) && !(settings.infoPanel && wide)) {
+                    OperationsSummary(operations, onClick = { vm.settingsStore.update { it.copy(infoPanel = true) } }, done = done)
                 }
             }
         }

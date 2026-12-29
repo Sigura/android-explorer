@@ -3,8 +3,11 @@ package com.mediaviewer.data.fs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -72,6 +75,11 @@ object FileOperations {
 
     private val _ops = MutableStateFlow<List<Op>>(emptyList())
     val ops: StateFlow<List<Op>> = _ops.asStateFlow()
+
+    private val _succeeded = MutableSharedFlow<Op>(extraBufferCapacity = 8)
+
+    /** Operations that ended well, as they leave [ops]: the bars show a ✓ for a moment. */
+    val succeeded: SharedFlow<Op> = _succeeded.asSharedFlow()
 
     private val stops = HashMap<Long, () -> Unit>()
     private var ids = 0L
@@ -147,9 +155,12 @@ object FileOperations {
             ops.first { list -> list.none { it.id == id && it.state == State.PAUSED } }
         }
 
-        fun finish() {
+        /** Takes the operation out of the list; [ok] when it did all it had to, without errors or a stop. */
+        fun finish(ok: Boolean = false) {
             synchronized(stops) { stops.remove(id) }
+            val op = _ops.value.firstOrNull { it.id == id }
             _ops.update { list -> list.filter { it.id != id } }
+            if (ok && op != null) _succeeded.tryEmit(op)
         }
     }
 }

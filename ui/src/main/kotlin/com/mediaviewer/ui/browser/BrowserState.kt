@@ -48,8 +48,11 @@ class BrowserState(
         }
     val selectionMode: Boolean get() = selection.isNotEmpty()
 
-    /** Current entries, without the back tile (grid index = entry index + 1). */
+    /** Current entries, without the back tile (grid index = entry index + [lead]). */
     var entries: List<FileEntry> = emptyList()
+
+    /** 1 with the back tile in front of the entries, 0 in a top folder, which has none. */
+    var lead = 1
 
     /** The folder's favourites, in the order on screen; worked out once per listing or favourites change (see [favouritesOf]). */
     var shownFavourites: List<String> = emptyList()
@@ -426,7 +429,7 @@ class BrowserState(
             local.x >= it.offset.x && local.x < it.offset.x + it.size.width &&
                 y >= it.offset.y && y < it.offset.y + it.size.height
         } ?: return
-        val idx = hit.index - 1
+        val idx = hit.index - lead
         if (idx < 0 || idx >= entries.size) return
         reorder?.let { held ->
             if (idx != dragAnchor) reorderMoved = true
@@ -526,7 +529,7 @@ class BrowserState(
             local.x >= it.offset.x && local.x < it.offset.x + it.size.width &&
                 y >= it.offset.y && y < it.offset.y + it.size.height
         } ?: return
-        entries.getOrNull(hit.index - 1)?.let { select(it) }
+        entries.getOrNull(hit.index - lead)?.let { select(it) }
     }
 
     fun dragSelectEnd() {
@@ -576,7 +579,7 @@ class BrowserState(
         val r = Rect(minOf(bandFrom.x, local.x), minOf(bandFrom.y, local.y), maxOf(bandFrom.x, local.x), maxOf(bandFrom.y, local.y))
         band = r
         val shown = info.visibleItemsInfo.mapNotNull { item ->
-            val e = entries.getOrNull(item.index - 1) ?: return@mapNotNull null
+            val e = entries.getOrNull(item.index - lead) ?: return@mapNotNull null
             val y = (item.offset.y - info.viewportStartOffset).toFloat()
             e.path to Rect(item.offset.x.toFloat(), y, (item.offset.x + item.size.width).toFloat(), y + item.size.height)
         }

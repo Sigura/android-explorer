@@ -64,6 +64,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -83,9 +85,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -124,6 +128,7 @@ import com.mediaviewer.ui.common.middleEllipsis
 import com.mediaviewer.ui.common.volumeIcon
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * README §4 "Root": connected devices, recent folders, favourites and storage volumes. No back tile.
@@ -196,10 +201,19 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
 
     val operations by FileOperations.ops.collectAsState()
-    Box(Modifier.fillMaxSize()) {
+    // The bar under the list, not over it: its open list pushes the last rows up instead of covering them.
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var listH by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 16.dp + LocalMiniPlayerHeight.current + if (operations.isEmpty() || inPanel) 0.dp else 32.dp),
+        Modifier.weight(1f).fillMaxWidth().onSizeChanged {
+            val shrunk = listH - it.height
+            listH = it.height
+            if (shrunk > 0 && operations.isNotEmpty()) scope.launch { list.scrollBy(shrunk.toFloat()) }
+        },
+        state = list,
+        contentPadding = PaddingValues(top = pad.calculateTopPadding() + 8.dp, bottom = 16.dp + if (operations.isEmpty() || inPanel) pad.calculateBottomPadding() + LocalMiniPlayerHeight.current else 0.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -373,7 +387,6 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         OperationsBar(
             operations,
             Modifier
-                .align(Alignment.BottomStart)
                 .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalMiniPlayerHeight.current)
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
