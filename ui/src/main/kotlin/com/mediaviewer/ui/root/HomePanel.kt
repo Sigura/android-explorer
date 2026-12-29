@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,10 +52,12 @@ import com.mediaviewer.ui.browser.ReportPresses
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.LocalUiPlatform
+import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.browser.typedText
 import androidx.compose.runtime.SideEffect
 import com.mediaviewer.ui.browser.DETAILS_FULL_WIDTH
+import com.mediaviewer.ui.settings.SettingsScreen
 
 /** Windows at least this wide (Material's "expanded" width) keep the home view beside the folder. */
 val HOME_PANEL_MIN_WIDTH = 840.dp
@@ -88,9 +91,17 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
         val autoHidden = screen is Screen.Folder && maxWidth - width - infoW < DETAILS_FULL_WIDTH
         SideEffect { vm.homePanelAutoHidden = autoHidden }
         val hidden = screen is Screen.Folder && (!shown.homePanel || autoHidden && !vm.homePanelForced)
+        val settings = vm.overlay.collectAsState().value == Overlay.SETTINGS
         if (maxWidth < HOME_PANEL_MIN_WIDTH || hidden || !(screen == Screen.Root || screen is Screen.Folder)) {
             content()
+            if (settings) SettingsScreen(vm)
             return@BoxWithConstraints
+        }
+        // A folder or Home chosen in the panel closes Settings beside it; the screen seen first is only noted.
+        val before = remember { arrayOf(screen) }
+        LaunchedEffect(screen) {
+            if (before[0] != screen && vm.overlay.value == Overlay.SETTINGS) vm.showOverlay(null)
+            before[0] = screen
         }
         val density = LocalDensity.current
         val drag = rememberDraggableState { px ->
@@ -117,6 +128,8 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         )
                     }
+                    // Settings take the folder's place beside the panel; the folder stays under them, scrolled where it was.
+                    if (settings) SettingsScreen(vm)
                 }
             }
             // The grip lies over the line, half on each side, so it takes no room between the two.

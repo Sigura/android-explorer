@@ -97,7 +97,6 @@ import com.mediaviewer.ui.playback.PlayerScreen
 import com.mediaviewer.ui.root.RootScreen
 import com.mediaviewer.ui.root.WithHomePanel
 import com.mediaviewer.ui.settings.ErrorLogScreen
-import com.mediaviewer.ui.settings.SettingsScreen
 import com.mediaviewer.ui.slideshow.AndroidSlideshowPlatform
 import com.mediaviewer.ui.slideshow.LocalSlideshowPlatform
 import com.mediaviewer.ui.slideshow.SlideshowScreen
@@ -364,11 +363,11 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
             )
         }
         when (overlay) {
-            Overlay.SETTINGS -> SettingsScreen(vm)
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.PLAYER -> PlayerScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
-            Overlay.TRASH, null -> Unit
+            // Settings: in the pane beside the side panel, or over the whole window (WithHomePanel).
+            Overlay.SETTINGS, Overlay.TRASH, null -> Unit
         }
         val startOver by vm.startOver.collectAsState()
         startOver?.let { so ->
