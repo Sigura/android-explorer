@@ -25,6 +25,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +57,7 @@ import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -101,7 +104,7 @@ private fun OperationRow(op: Op) {
             Text(op.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             heatOf(op)?.let { heat ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HeatButton(op, 32.dp, 20.dp)
+                    HeatButton(op, 40.dp, 20.dp, 10.sp)
                     Text(heat, style = MaterialTheme.typography.bodySmall, color = heatColor(op), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -140,13 +143,24 @@ private fun PauseAndStop(op: Op, size: Dp, iconSize: Dp, name: String? = null, g
 }
 
 /**
- * The thermometer of an operation slowed down for a hot drive: hover or long press shows the details,
- * a click lets it write at full speed, another slows it down again. Its touch area is 48 dp whatever [size].
+ * An operation's hot drive: ⚠ over the temperature while it is slowed down, the temperature alone at full
+ * speed (owner, 2026-12-29). Hover or long press shows the details; a click lets it write at full speed,
+ * another slows it down again. Its touch area is 48 dp whatever [size].
  */
 @Composable
-private fun HeatButton(op: Op, size: Dp, iconSize: Dp) {
+private fun HeatButton(op: Op, size: Dp, iconSize: Dp, fontSize: TextUnit) {
     TipIconButton(heatDetailsOf(op), onClick = { FileOperations.fullSpeed(op.id, !op.fullSpeed) }, modifier = Modifier.size(size)) {
-        Icon(Icons.Rounded.Thermostat, contentDescription = heatOf(op), tint = heatColor(op), modifier = Modifier.size(iconSize))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!op.fullSpeed) Icon(Icons.Rounded.Warning, contentDescription = heatOf(op), tint = heatColor(op), modifier = Modifier.size(iconSize))
+            Text(
+                heatShortOf(op),
+                color = heatColor(op),
+                fontSize = fontSize,
+                lineHeight = fontSize,
+                maxLines = 1,
+                modifier = if (op.fullSpeed) Modifier.semantics { contentDescription = heatOf(op) ?: "" } else Modifier,
+            )
+        }
     }
 }
 
@@ -207,7 +221,7 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
             Text("Done", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             return@Row
         }
-        ops.firstOrNull { it.throttle != null }?.let { HeatButton(it, 24.dp, 16.dp) }
+        ops.firstOrNull { it.throttle != null }?.let { HeatButton(it, 32.dp, 14.dp, 9.sp) }
         val f = combinedFraction(ops)
         // The chart, small, of the operation that ends last: its time left is the bar's (owner, 2026-12-29).
         val charted = ops.filter { it.bytesTotal != null && it.samples.isNotEmpty() && it.fraction != null }
@@ -320,6 +334,12 @@ internal fun heatOf(op: Op): String? {
     val h = op.throttle?.heat ?: return null
     val hot = if (h.celsius) "disk at ${h.value.roundToInt()} °C" else "device is hot (${h.status})"
     return (if (op.fullSpeed) "Full speed: " else "Slowed down: ") + hot
+}
+
+/** `58 °C`, or on Android the thermal status: `moderate`. */
+internal fun heatShortOf(op: Op): String {
+    val h = op.throttle?.heat ?: return ""
+    return if (h.celsius) "${h.value.roundToInt()} °C" else h.status ?: ""
 }
 
 /** `sda: 58 °C, limit 60 °C` / `21 MB/s instead of about 100 MB/s` / `Click for full speed`, one to a line. */
