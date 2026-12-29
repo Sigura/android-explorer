@@ -93,32 +93,11 @@ abstract class ThumbnailEngine<F>(
     private val failed = ConcurrentHashMap<String, Boolean>() // path -> timed out
     /** Timeouts so far per path; each one doubles the watchdogs of the next attempt, up to ×8 ([MAX_SCALE_SHIFT]). */
     private val timeouts = ConcurrentHashMap<String, Int>()
-    /** Paths whose timed-out decode is still running in [abandonScope]; not retried until it ends. */
+    /** Paths whose timed-out decode is still running; not retried until it ends. */
     private val abandoned: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Thumbnail loads that are decoding right now; 0 = idle. */
     private val active = MutableStateFlow(0)
-    /**
-     * Decodes running at once: half the cores, so the UI and other apps keep the rest. A decode that
-     * timed out gives its slot back even while its thread is still stuck ([abandon], [drop]).
-     */
-    private val slots = Semaphore(max(2, Runtime.getRuntime().availableProcessors() / 2))
-    private val held = ConcurrentHashMap<Job, Slot>()
-    /** Below normal priority: on Android that is the background level, so scrolling stays smooth. Linux's JVM ignores it. */
-    private val abandonScope = CoroutineScope(
-        SupervisorJob() + Executors.newCachedThreadPool(blockingThreads("thumb", Thread.NORM_PRIORITY - 1)).asCoroutineDispatcher(),
-    )
-
-    private val releaseScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    private inner class Slot {
-        private val state = AtomicInteger() // 0 waiting for a permit, 1 holding it, 2 given back
-
-        fun take() = state.compareAndSet(0, 1)
-
-        fun giveBack() {
-            if (state.getAndSet(2) == 1) slots.release()
-        }
-    }
+    private val decodes = DecodeSlots()
 
     @Volatile override var largeGifBytes: Long = 40L * 1024 * 1024
 
@@ -312,38 +291,11 @@ abstract class ThumbnailEngine<F>(
      */
     protected suspend fun <T> decodeAsync(started: CompletableDeferred<Unit>, block: () -> T): Deferred<T> {
         coroutineContext[DecodeAttempt]?.path?.let { if (StuckDrives.isStuck(it)) throw DecodeTimeout() }
-        val slot = Slot()
-        val job = abandonScope.async {
-            slots.acquire()
-            if (!slot.take()) {
-                slots.release()
-                throw kotlinx.coroutines.CancellationException("dropped while waiting")
-            }
-            try {
-                started.complete(Unit)
-                runInterruptible { block() }
-            } finally {
-                slot.giveBack()
-            }
-        }
-        held[job] = slot
-        job.invokeOnCompletion { held.remove(job) }
-        return job
+        return decodes.start(started, block)
     }
 
-    /**
-     * Cancels a decode the caller no longer waits for (a tile scrolled away). Decoders finish what they
-     * started despite the interrupt, so it keeps its slot and fast scrolling can't run more decodes than
-     * the slots allow; one still running after [watchdogMs] is stuck and gives its slot back.
-     */
-    protected fun drop(job: Job, watchdogMs: Long) {
-        job.cancel()
-        val slot = held[job] ?: return
-        releaseScope.launch {
-            delay(watchdogMs)
-            if (!job.isCompleted) slot.giveBack()
-        }
-    }
+    /** A decode the caller no longer waits for (a tile scrolled away); see [DecodeSlots.drop]. */
+    protected fun drop(job: Job, watchdogMs: Long) = decodes.drop(job, watchdogMs)
 
     /**
      * A device file's duration from its headers through partial reads (todo §13.3), for the book
@@ -366,8 +318,7 @@ abstract class ThumbnailEngine<F>(
             abandoned.add(path)
             job.invokeOnCompletion { abandoned.remove(path) }
         }
-        held.remove(job)?.giveBack()
-        job.cancel()
+        decodes.abandon(job)
         if (path != null) StuckDrives.timedOut(path, job)
     }
 
@@ -869,6 +820,71 @@ abstract class ThumbnailEngine<F>(
         /** WebP files may be animated: their tiles take the strip path, which shows a still WebP as an image (todo §10.2). */
 
         private fun isWebp(entry: FileEntry) = entry.name.endsWith(".webp", ignoreCase = true)
+    }
+}
+
+/**
+ * Decodes running at once: half the cores, so the UI and other apps keep the rest. They run on threads
+ * below normal priority: on Android that is the background level, so scrolling stays smooth; Linux's
+ * JVM ignores it. A decode that timed out gives its slot back even while its thread is still stuck.
+ */
+internal class DecodeSlots(count: Int = max(2, Runtime.getRuntime().availableProcessors() / 2)) {
+    private val permits = Semaphore(count)
+    private val held = ConcurrentHashMap<Job, Slot>()
+    private val scope = CoroutineScope(
+        SupervisorJob() + Executors.newCachedThreadPool(blockingThreads("thumb", Thread.NORM_PRIORITY - 1)).asCoroutineDispatcher(),
+    )
+    private val timers = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private inner class Slot {
+        private val state = AtomicInteger() // 0 waiting for a permit, 1 holding it, 2 given back
+
+        fun take() = state.compareAndSet(0, 1)
+
+        fun giveBack() {
+            if (state.getAndSet(2) == 1) permits.release()
+        }
+    }
+
+    /** Starts [block] once a slot is free; [started] completes when it begins. */
+    fun <T> start(started: CompletableDeferred<Unit>, block: () -> T): Deferred<T> {
+        val slot = Slot()
+        val job = scope.async {
+            permits.acquire()
+            if (!slot.take()) {
+                permits.release()
+                throw kotlinx.coroutines.CancellationException("dropped while waiting")
+            }
+            try {
+                started.complete(Unit)
+                runInterruptible { block() }
+            } finally {
+                slot.giveBack()
+            }
+        }
+        held[job] = slot
+        job.invokeOnCompletion { held.remove(job) }
+        return job
+    }
+
+    /** A decode that timed out: its slot is free at once, whether or not its thread ends. */
+    fun abandon(job: Job) {
+        held.remove(job)?.giveBack()
+        job.cancel()
+    }
+
+    /**
+     * Cancels a decode the caller no longer waits for. Decoders finish what they started despite the
+     * interrupt, so it keeps its slot and fast scrolling can't run more decodes than there are slots; one
+     * still running after [watchdogMs] is stuck and gives its slot back.
+     */
+    fun drop(job: Job, watchdogMs: Long) {
+        job.cancel()
+        val slot = held[job] ?: return
+        timers.launch {
+            delay(watchdogMs)
+            if (!job.isCompleted) slot.giveBack()
+        }
     }
 }
 

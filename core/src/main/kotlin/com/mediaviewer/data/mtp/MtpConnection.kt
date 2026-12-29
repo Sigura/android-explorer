@@ -269,7 +269,7 @@ class MtpConnection(
         val o = resolve(path) ?: throw IOException("not found")
         if (o.folder) throw IOException("is a folder")
         dest.parentFile?.mkdirs()
-        val tmp = File(dest.parentFile, ".${dest.name}.part")
+        val tmp = FileOps.partOf(dest)
         try {
             if (device.canReadPartially && o.size in 0 until 0xFFFF_FFFFL) {
                 RandomAccessFile(tmp, "rw").use { out ->

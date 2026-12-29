@@ -1,9 +1,10 @@
 package com.mediaviewer.data.fs
 
-import com.mediaviewer.data.StuckDrives
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -146,7 +148,7 @@ object FileOperations {
          */
         suspend fun <T> onDrive(path: String?, block: suspend () -> T): T {
             if (path == null) return block()
-            val lock = drives.computeIfAbsent(StuckDrives.driveOf(path)) { Mutex() }
+            val lock = drives.computeIfAbsent(Volumes.driveOf(path)) { Mutex() }
             take(lock)
             drive = lock
             try {
@@ -193,6 +195,15 @@ object FileOperations {
         fun total(bytes: Long?) = change(id) { it.copy(bytesTotal = bytes) }
 
         /** Waits while the operation is paused; workers call it between files. */
+        /**
+         * [awaitRunning] for work that doesn't suspend (archive rewrites, unpacking): blocks this thread while
+         * paused. Tied to [job], so Stop still ends the wait.
+         */
+        fun holdWhilePaused(job: Job?) {
+            if (ops.value.none { it.id == id && it.state == State.PAUSED }) return
+            runBlocking(job ?: EmptyCoroutineContext) { awaitRunning() }
+        }
+
         suspend fun awaitRunning() {
             if (ops.value.none { it.id == id && it.state == State.PAUSED }) return
             val lock = drive

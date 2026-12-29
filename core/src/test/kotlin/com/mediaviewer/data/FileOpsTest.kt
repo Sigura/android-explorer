@@ -3,6 +3,7 @@ package com.mediaviewer.data
 import com.mediaviewer.data.fs.FileChanges
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FileOps
+import com.mediaviewer.data.fs.Volumes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -173,7 +174,7 @@ class FileOpsTest {
         val release = CompletableDeferred<Unit>()
         val order = java.util.Collections.synchronizedList(mutableListOf<String>())
         fun queued(op: FileOperations.Handle) = FileOperations.ops.value.single { it.id == op.id }.queued
-        StuckDrives.roots = listOf("/media/u/a", "/media/u/b")
+        Volumes.roots = listOf("/media/u/a", "/media/u/b")
         try {
             val a = launch(Dispatchers.IO) { first.onDrive("/media/u/a/x") { order += "first"; release.await() } }
             while (order.isEmpty()) delay(5)
@@ -187,7 +188,7 @@ class FileOpsTest {
             assertFalse(queued(second))
         } finally {
             listOf(first, second, other).forEach { it.finish() }
-            StuckDrives.roots = emptyList()
+            Volumes.roots = emptyList()
         }
     }
 

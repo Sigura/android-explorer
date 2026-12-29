@@ -149,10 +149,12 @@ object FileOps {
      * an app killed mid-copy or an unplugged drive leaves no file that looks complete; a partial file
      * is removed.
      */
+    /** The hidden `.name.part` file [target] is written under; a name near the 255-byte limit has no room for it, so a short one then. */
+    fun partOf(target: File): File =
+        File(target.parentFile, ".${target.name}.part".takeIf { it.toByteArray().size <= 255 } ?: ".${target.name.hashCode().toUInt()}.part")
+
     suspend fun copyStream(input: InputStream, target: File) {
-        // A name near the 255-byte limit has no room for the dot and ".part": a short one then.
-        val partName = ".${target.name}.part".takeIf { it.toByteArray().size <= 255 } ?: ".${target.name.hashCode().toUInt()}.part"
-        val part = File(target.parentFile, partName)
+        val part = partOf(target)
         try {
             SyncedFileOutput(part).use { out ->
                 val buf = ByteArray(1 shl 20)

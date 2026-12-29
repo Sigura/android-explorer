@@ -40,8 +40,7 @@ object Archive {
     suspend fun create(sources: List<String>, target: File, format: ArchiveFormat, onProgress: (index: Int, total: Int, name: String) -> Unit = { _, _, _ -> }): Int {
         val items = sources.flatMap { walk(Path.of(it)) }
         val files = items.count { !it.dir }
-        val partName = ".${target.name}.part".takeIf { it.toByteArray().size <= 255 } ?: ".${target.name.hashCode().toUInt()}.part"
-        val part = File(target.parentFile, partName)
+        val part = FileOps.partOf(target)
         try {
             BufferedOutputStream(SyncedFileOutput(part), 1 shl 16).use { out ->
                 when (format) {

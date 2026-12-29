@@ -1,5 +1,6 @@
 package com.mediaviewer.data
 
+import com.mediaviewer.data.fs.Volumes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -46,33 +47,14 @@ suspend fun <T : Any> abandonable(timeoutMs: Long, block: () -> T?): T? {
 object StuckDrives {
     const val LIMIT = 2
 
-    /** Mount points of the volumes, longest match first; set when the volume list changes. */
-    @Volatile var roots: List<String> = emptyList()
-
     private val stuck = ConcurrentHashMap<String, AtomicInteger>()
 
-    /**
-     * The volume [path] is on. Before the volume list is known: the usual mount folder (`/media/user/NAME`,
-     * `/run/media/user/NAME`, `/mnt/NAME`, `/storage/XXXX-XXXX`), else its first two folders.
-     */
-    fun driveOf(path: String): String {
-        roots.filter { path == it || path.startsWith("$it/") }.maxByOrNull { it.length }?.let { return it }
-        val parts = path.split('/')
-        val depth = when {
-            path.startsWith("/run/media/") -> 5
-            path.startsWith("/media/") -> 4
-            path.startsWith("/storage/emulated/") -> 4
-            else -> 3
-        }
-        return parts.take(depth).joinToString("/")
-    }
-
-    fun isStuck(path: String): Boolean = (stuck[driveOf(path)]?.get() ?: 0) >= LIMIT
+    fun isStuck(path: String): Boolean = (stuck[Volumes.driveOf(path)]?.get() ?: 0) >= LIMIT
 
     /** [job] on [path] timed out; it counts against its drive while it keeps running. */
     fun timedOut(path: String, job: Job) {
         if (job.isCompleted) return
-        val count = stuck.computeIfAbsent(driveOf(path)) { AtomicInteger() }
+        val count = stuck.computeIfAbsent(Volumes.driveOf(path)) { AtomicInteger() }
         count.incrementAndGet()
         job.invokeOnCompletion { count.decrementAndGet() }
     }

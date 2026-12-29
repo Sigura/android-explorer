@@ -2,12 +2,12 @@ package com.mediaviewer.ui
 
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewModelScope
-import com.mediaviewer.data.StuckDrives
 import com.mediaviewer.data.UiMessage
 import com.mediaviewer.data.fs.Archives
 import com.mediaviewer.data.fs.FileChanges
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FileOps
+import com.mediaviewer.data.fs.Volumes
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.domain.DropRules
 import com.mediaviewer.domain.RecentPaths
@@ -190,7 +190,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         val job = coroutineContext[Job]
         return {
             job?.ensureActive()
-            if (FileOperations.ops.value.any { it.id == op.id && it.state == FileOperations.State.PAUSED }) kotlinx.coroutines.runBlocking(job ?: kotlin.coroutines.EmptyCoroutineContext) { op.awaitRunning() }
+            op.holdWhilePaused(job)
             job?.ensureActive()
         }
     }
@@ -218,7 +218,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
             return
         }
         // A move within one drive is a rename, done at once: it doesn't wait behind a copy to that drive.
-        val drive = destDir.takeUnless { move && entries.all { StuckDrives.driveOf(it.path) == StuckDrives.driveOf(destDir) } }
+        val drive = destDir.takeUnless { move && entries.all { Volumes.driveOf(it.path) == Volumes.driveOf(destDir) } }
         copyWithSummary(destDir, entries.size, move, drive = drive, after = {
             if (move) entries.forEach { e -> if (!File(e.path).exists()) listing?.remove(e.path) }
         }, bytes = { bytesIn(entries) }) { progress -> FileOps.transfer(entries.map { it.path }, destDir, move, progress) }
