@@ -179,6 +179,7 @@ class FolderListing(
             is FolderWatcher.Event.Removed -> File(path, event.name)
             is FolderWatcher.Event.Added -> File(path, event.name)
         }
+        FolderSizes.shared.changed(listOf(child.path))
         scope.launch(Dispatchers.IO) {
             when (event) {
                 is FolderWatcher.Event.Removed -> remove(child.path)

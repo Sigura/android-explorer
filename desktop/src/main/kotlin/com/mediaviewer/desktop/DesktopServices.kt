@@ -12,6 +12,7 @@ import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
+import com.mediaviewer.data.fs.DriveReaders
 import com.mediaviewer.data.fs.ThermalSource
 import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.Volume
@@ -88,6 +89,7 @@ class DesktopServices : AppServices {
     override val volumes: VolumeSource = LinuxVolumes
     override val folderWatcher: FolderWatcher = NioFolderWatcher
     override val thermal: ThermalSource = HwmonThermal()
+    override val driveReaders: DriveReaders = SysfsReaders()
 
     override fun hasStoragePermission(): Boolean = true
 
@@ -319,9 +321,11 @@ object LinuxVolumes : VolumeSource {
  * USB cases have no sensor. The limit is the drive's own `temp1_max`, else 5 °C under `temp1_crit`,
  * else 55 °C for a SATA drive and 70 °C for NVMe.
  */
-class HwmonThermal(private val sys: File = File("/sys"), private val mounts: File = File("/proc/self/mounts")) : ThermalSource {
+class HwmonThermal(private val sys: File = File("/sys"), mounts: File = File("/proc/self/mounts")) : ThermalSource {
+    private val disks = BlockDisks(sys, mounts)
+
     override fun read(root: String): Heat? {
-        val disk = deviceOf(root)?.let(::diskOf) ?: return null
+        val disk = disks.of(root) ?: return null
         val hw = hwmonOf(disk) ?: return null
         val c = milli(File(hw, "temp1_input")) ?: return null
         val plausible = 30f..120f
@@ -330,6 +334,23 @@ class HwmonThermal(private val sys: File = File("/sys"), private val mounts: Fil
             ?: if (File(hw, "name").readText().trim() == "nvme") 70f else 55f
         return Heat(disk, c, warn = limit - 5, limit = limit, cool = limit - 10)
     }
+
+    private fun hwmonOf(disk: String): File? {
+        val device = File(sys, "block/$disk/device").takeIf { it.exists() }?.canonicalFile ?: return null
+        // With NVMe multipath, a disk's device is its subsystem, which links to its controllers.
+        val devices = setOf(device) + device.listFiles { f -> f.name.matches(Regex("nvme\\d+")) }.orEmpty().map { it.canonicalFile }
+        return File(sys, "class/hwmon").listFiles().orEmpty().firstOrNull { hw ->
+            File(hw, "name").takeIf { it.exists() }?.readText()?.trim() in setOf("drivetemp", "nvme") &&
+                File(hw, "device").takeIf { it.exists() }?.canonicalFile in devices
+        }
+    }
+
+    private fun milli(f: File): Float? = if (f.exists()) f.readText().trim().toLongOrNull()?.let { it / 1000f } else null
+}
+
+/** The disk a folder is on, from the mount table and sysfs: `sda`, `nvme0n1`; null for tmpfs, network shares and FUSE. */
+class BlockDisks(private val sys: File = File("/sys"), private val mounts: File = File("/proc/self/mounts")) {
+    fun of(root: String): String? = deviceOf(root)?.let(::diskOf)
 
     /** The partition [root] is mounted from: `nvme0n1p2`, `dm-0`, `sdb1`. */
     private fun deviceOf(root: String): String? {
@@ -344,24 +365,36 @@ class HwmonThermal(private val sys: File = File("/sys"), private val mounts: Fil
     // The mount table writes spaces, tabs and backslashes in octal: `\040`.
     private fun unescape(s: String) = s.replace(Regex("""\\([0-7]{3})""")) { it.groupValues[1].toInt(8).toChar().toString() }
 
+    /** Through partitions and device-mapper (LUKS, LVM) down to the disk. */
     private fun diskOf(name: String): String? {
         val block = File(sys, "class/block/$name")
         if (!block.exists()) return null
         File(block, "slaves").listFiles()?.firstOrNull()?.let { return diskOf(it.name) }
         return if (File(block, "partition").exists()) block.canonicalFile.parentFile.name else name
     }
+}
 
-    private fun hwmonOf(disk: String): File? {
-        val device = File(sys, "block/$disk/device").takeIf { it.exists() }?.canonicalFile ?: return null
-        // With NVMe multipath, a disk's device is its subsystem, which links to its controllers.
-        val devices = setOf(device) + device.listFiles { f -> f.name.matches(Regex("nvme\\d+")) }.orEmpty().map { it.canonicalFile }
-        return File(sys, "class/hwmon").listFiles().orEmpty().firstOrNull { hw ->
-            File(hw, "name").takeIf { it.exists() }?.readText()?.trim() in setOf("drivetemp", "nvme") &&
-                File(hw, "device").takeIf { it.exists() }?.canonicalFile in devices
-        }
+/**
+ * Folders read at once for the disk usage view: half the cores, 2 to 4, on an SSD inside the computer;
+ * 1 on a spinning disk, a USB drive, a card, or anything without a disk (network shares, FUSE), where
+ * more readers only make it seek.
+ */
+class SysfsReaders(private val sys: File = File("/sys"), mounts: File = File("/proc/self/mounts")) : DriveReaders {
+    private val disks = BlockDisks(sys, mounts)
+
+    override fun of(drive: String): Int {
+        val disk = try {
+            disks.of(drive)
+        } catch (e: java.io.IOException) {
+            com.mediaviewer.platform.Log.w("SysfsReaders", "Can't find the disk of $drive", e)
+            null
+        } ?: return 1
+        val queue = File(sys, "block/$disk")
+        fun flag(name: String) = File(queue, name).takeIf { it.exists() }?.readText()?.trim() == "1"
+        val usb = "/usb" in queue.canonicalPath
+        if (flag("queue/rotational") || flag("removable") || usb) return 1
+        return (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
     }
-
-    private fun milli(f: File): Float? = if (f.exists()) f.readText().trim().toLongOrNull()?.let { it / 1000f } else null
 }
 
 /** inotify through java.nio's WatchService; one service per watched folder. */
