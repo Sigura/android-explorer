@@ -64,4 +64,26 @@ class DesktopAppsTest {
             DesktopApps.choose("text/x-python", apps, assoc).map { it.id },
         )
     }
+
+    /** *Default file manager*: this app first for folders, the one before it kept second, and taken out again. */
+    @Test
+    fun folderDefaultSetAndTakenBack() {
+        val kde = "[Added Associations]\nimage/png=gwenview.desktop;\n\n[Default Applications]\ninode/directory=org.kde.dolphin.desktop;\ntext/plain=kate.desktop;\n"
+        val on = DesktopApps.withEntry(kde, "Default Applications", "inode/directory", listOf("mv.desktop", "org.kde.dolphin.desktop"))
+        assertEquals(
+            "[Added Associations]\nimage/png=gwenview.desktop;\n\n[Default Applications]\ninode/directory=mv.desktop;org.kde.dolphin.desktop;\ntext/plain=kate.desktop;\n",
+            on,
+        )
+        assertEquals(kde, DesktopApps.withEntry(on, "Default Applications", "inode/directory", listOf("org.kde.dolphin.desktop")))
+        assertEquals("[Default Applications]\ntext/plain=kate.desktop;\n", DesktopApps.withEntry("[Default Applications]\ninode/directory=mv.desktop;\ntext/plain=kate.desktop;\n", "Default Applications", "inode/directory", emptyList()))
+        assertEquals("[Default Applications]\ninode/directory=mv.desktop;\n", DesktopApps.withEntry("", "Default Applications", "inode/directory", listOf("mv.desktop")))
+        assertEquals(
+            "[Added Associations]\nimage/png=gwenview.desktop;\n\n[Default Applications]\ninode/directory=mv.desktop;\n",
+            DesktopApps.withEntry("[Added Associations]\nimage/png=gwenview.desktop;\n", "Default Applications", "inode/directory", listOf("mv.desktop")),
+        )
+        assertEquals(
+            "[Removed Associations]\ninode/directory=other.desktop;\n[Default Applications]\ninode/directory=mv.desktop;\n",
+            DesktopApps.withEntry("[Removed Associations]\ninode/directory=mv.desktop;other.desktop;\n[Default Applications]\ninode/directory=mv.desktop;\n", "Removed Associations", "inode/directory", listOf("other.desktop")),
+        )
+    }
 }

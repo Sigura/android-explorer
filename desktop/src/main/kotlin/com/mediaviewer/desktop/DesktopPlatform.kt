@@ -44,6 +44,7 @@ import com.mediaviewer.platform.Log
 import com.mediaviewer.platform.OtherApps
 import com.mediaviewer.ui.DroppedFiles
 import com.mediaviewer.ui.UiPlatform
+import com.mediaviewer.ui.FileManagerChoice
 import com.mediaviewer.data.pdf.PdfRendering
 import com.mediaviewer.ui.pdf.PdfPlatform
 import androidx.compose.ui.graphics.ImageBitmap
@@ -216,6 +217,10 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
     override val canShare = false
 
     override val canPickCodeFont = false
+
+    override fun fileManager(): FileManagerChoice? = DesktopApps.fileManager()
+
+    override fun setFileManager(on: Boolean): FileManagerChoice? = DesktopApps.setFileManager(on)
 
     /** Name, folder, size and date, the stream from GStreamer, then the file's tags ([MediaTags]). */
     override suspend fun fileInfo(path: String): List<Pair<String, String>> {

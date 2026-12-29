@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import com.mediaviewer.ui.browser.DetailsColumn
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -65,7 +66,11 @@ import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.RecentSources
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.ui.LocalCodeFont
+import com.mediaviewer.ui.FileManagerChoice
 import com.mediaviewer.ui.LocalUiPlatform
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.mediaviewer.ui.Overlay
 import com.mediaviewer.ui.SettingsHost
 import com.mediaviewer.ui.editor.EDITOR_TEXT_STEPS
@@ -84,6 +89,9 @@ fun SettingsScreen(vm: SettingsHost) {
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     var themeDialog by remember { mutableStateOf(false) }
     var sourcesDialog by remember { mutableStateOf(false) }
+    var fileManager by remember { mutableStateOf<FileManagerChoice?>(null) }
+    LaunchedEffect(Unit) { fileManager = withContext(Dispatchers.IO) { platform.fileManager() } }
+    val scope = rememberCoroutineScope()
     if (sourcesDialog) {
         RecentSourcesDialog(s.recentRules, onSave = { text -> up { it.copy(recentRules = text) } }, onDismiss = { sourcesDialog = false })
     }
@@ -261,6 +269,16 @@ fun SettingsScreen(vm: SettingsHost) {
                 Choice("Theme", ThemeMode.entries, s.theme, { if (it == ThemeMode.AMOLED) "AMOLED black" else it.name.lowercase() }) { v ->
                     up { it.copy(theme = v) }
                 }
+        }
+
+        fileManager?.let { fm ->
+            item { Header("System") }
+            item {
+                val back = fm.other ?: "the system's choice"
+                SwitchRow("Default file manager", "Folders opened from the desktop and other apps open here. Off: $back", fm.isThis) { v ->
+                    scope.launch { fileManager = withContext(Dispatchers.IO) { platform.setFileManager(v) } }
+                }
+            }
         }
 
         item { Header("Maintenance") }

@@ -2,6 +2,7 @@ package com.mediaviewer.desktop
 
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.platform.Log
+import com.mediaviewer.ui.FileManagerChoice
 import java.io.File
 import java.io.IOException
 
@@ -26,13 +27,18 @@ object DesktopApps {
     private fun configDirs(): List<File> =
         listOf(File(env("XDG_CONFIG_HOME", "$home/.config"))) + env("XDG_CONFIG_DIRS", "/etc/xdg").split(':').map(::File)
 
-    /** The apps that can open [mime], the default first, and every other app that takes a file. Blocking. */
-    fun forType(mime: String): Offer {
-        val apps = installed(dataDirs().map { File(it, "applications") })
+    private fun installedApps() = installed(dataDirs().map { File(it, "applications") })
+
+    private fun associations(): MimeAssociations {
         val lists = configDirs().map { File(it, "mimeapps.list") } +
             dataDirs().flatMap { listOf(File(it, "applications/mimeapps.list"), File(it, "applications/defaults.list")) }
-        val assoc = lists.filter { it.isFile }.fold(MimeAssociations()) { acc, f -> merge(acc, parseMimeApps(read(f))) }
-        val matching = choose(mime, apps, assoc)
+        return lists.filter { it.isFile }.fold(MimeAssociations()) { acc, f -> merge(acc, parseMimeApps(read(f))) }
+    }
+
+    /** The apps that can open [mime], the default first, and every other app that takes a file. Blocking. */
+    fun forType(mime: String): Offer {
+        val apps = installedApps()
+        val matching = choose(mime, apps, associations())
         return Offer(matching, apps.values.filter { it !in matching }.sortedBy { it.name.lowercase() })
     }
 
@@ -46,6 +52,94 @@ object DesktopApps {
     }
 
     class Offer(val matching: List<DesktopApp>, val others: List<DesktopApp>)
+
+    /**
+     * This app's entry: the one whose Exec starts the running launcher (jpackage sets `jpackage.app-path`).
+     * Null when the app wasn't started from the installed package.
+     */
+    private fun ownId(apps: Map<String, DesktopApp>): String? {
+        val launcher = System.getProperty("jpackage.app-path") ?: return null
+        return apps.values.firstOrNull { splitExec(it.exec).firstOrNull() == launcher }?.id
+    }
+
+    /** Whether this app opens folders for the desktop and other apps, and which app does otherwise. Blocking. */
+    fun fileManager(): FileManagerChoice? {
+        val apps = installedApps()
+        val own = ownId(apps) ?: return null
+        val matching = choose(FOLDER, apps, associations())
+        return FileManagerChoice(matching.firstOrNull()?.id == own, matching.firstOrNull { it.id != own }?.name)
+    }
+
+    /**
+     * Puts this app first among the defaults for folders in the user's `mimeapps.list`, the file KDE's and GNOME's
+     * settings write, keeping the app before it (Dolphin) second; [on] false takes it out again, so that app is back.
+     */
+    fun setFileManager(on: Boolean): FileManagerChoice? {
+        val apps = installedApps()
+        val own = ownId(apps) ?: return null
+        val link = File(configDirs().first(), "mimeapps.list")
+        try {
+            // A dotfile manager's symlink stays a link: the file it points to is written.
+            val file = if (link.exists()) link.toPath().toRealPath().toFile() else link
+            val text = if (file.exists()) file.readText() else ""
+            val assoc = parseMimeApps(text)
+            val current = assoc.defaults[FOLDER].orEmpty().filter { it != own }
+            val ids = if (!on) current else listOf(own) + current.ifEmpty {
+                // Nothing chosen yet (the system's default): name the app it gives, so switching off brings it back.
+                listOfNotNull(choose(FOLDER, apps, associations()).firstOrNull { it.id != own }?.id)
+            }
+            file.parentFile.mkdirs()
+            val temp = File(file.parentFile, ".mimeapps.list.mediaviewer")
+            var out = withEntry(text, DEFAULTS, FOLDER, ids)
+            // A removed association outweighs the default, so turning on undoes one.
+            if (on) assoc.removed[FOLDER]?.let { if (own in it) out = withEntry(out, REMOVED, FOLDER, it.filter { id -> id != own }) }
+            temp.writeText(out)
+            java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't write $link", e)
+        }
+        rebuildKdeCache()
+        return fileManager()
+    }
+
+    // KDE apps read associations from the ksycoca cache; it notices the change by itself only later.
+    private fun rebuildKdeCache() {
+        val tool = listOf("kbuildsycoca6", "kbuildsycoca5").firstOrNull(::onPath) ?: return
+        try {
+            ProcessBuilder(tool).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't start $tool", e)
+        }
+    }
+
+    /** [text] of a `mimeapps.list` with the apps of [mime] in [group] set to [ids] (removed when empty); other lines kept. */
+    fun withEntry(text: String, group: String, mime: String, ids: List<String>): String {
+        val lines = text.lines().toMutableList()
+        if (lines.lastOrNull() == "") lines.removeAt(lines.lastIndex)
+        val value = if (ids.isEmpty()) null else "$mime=" + ids.joinToString(";", postfix = ";")
+        val header = lines.indexOfFirst { it.trim() == "[$group]" }
+        if (header < 0) {
+            if (value == null) return text
+            if (lines.isNotEmpty()) lines += ""
+            lines += "[$group]"
+            lines += value
+            return lines.joinToString("\n", postfix = "\n")
+        }
+        var end = header + 1
+        while (end < lines.size && !lines[end].trim().startsWith("[")) end++
+        val keyed = (header + 1 until end).filter { lines[it].substringBefore('=', "").trim() == mime }
+        for (i in keyed.drop(1).reversed()) lines.removeAt(i)
+        when {
+            keyed.isNotEmpty() && value != null -> lines[keyed[0]] = value
+            keyed.isNotEmpty() -> lines.removeAt(keyed[0])
+            value != null -> lines.add(header + 1, value)
+        }
+        return lines.joinToString("\n", postfix = "\n")
+    }
+
+    private const val FOLDER = "inode/directory"
+    private const val DEFAULTS = "Default Applications"
+    private const val REMOVED = "Removed Associations"
 
     /** Installed apps by desktop file ID; the first data directory that has an ID wins. */
     fun installed(dirs: List<File>): Map<String, DesktopApp> {
