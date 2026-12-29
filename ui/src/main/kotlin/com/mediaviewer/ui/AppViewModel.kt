@@ -210,6 +210,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             settingsStore.load()
             thumbnails.largeGifBytes = settings.value.largeGifMb * 1024L * 1024L
             launch(Dispatchers.IO) { mv.trash } // purge leftovers off the main thread
+            launch(Dispatchers.IO) { FolderSizes.shared.load(File(mv.appFilesDir, "folder-sizes.bin")) }
             if (hasStoragePermission()) start() else _screen.value = Screen.Permission
             _ready.value = true
         }
@@ -1284,6 +1285,19 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 else -> onError(r)
             }
         }
+    }
+
+    /**
+     * The disk usage view (owner, 2026-12-29): folders with their sizes, biggest first, in the details
+     * view. On, [FolderSizes] counts the folders on screen; off, it stops, and what it counted stays.
+     * For this run only.
+     */
+    var diskUsage by mutableStateOf(false)
+        private set
+
+    fun toggleDiskUsage() {
+        diskUsage = !diskUsage
+        FolderSizes.shared.enable(diskUsage)
     }
 
     /** F9: the home panel beside the folder in wide windows, shown or hidden. */

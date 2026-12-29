@@ -156,4 +156,33 @@ class FolderSizesTest {
         sizes.settle()
         assertEquals(FolderSizes.Size(6_600, 5, done = true), sizes.size(root.path))
     }
+
+    @Test
+    fun `counts kept in a file come back in the next run, and a changed folder is read again`() {
+        val root = tree()
+        val store = File(tmp.root, "sizes.bin")
+        val first = FolderSizes()
+        first.load(store)
+        first.enable(true)
+        first.show(root.path)
+        first.settle()
+        val until = System.currentTimeMillis() + 5_000
+        while (!store.exists()) {
+            check(System.currentTimeMillis() < until) { "not kept" }
+            Thread.sleep(10)
+        }
+        Thread.sleep(100)
+
+        val next = FolderSizes()
+        next.load(store)
+        assertEquals(FolderSizes.Size(6_600, 5, done = true), next.size(root.path))
+        assertEquals(FolderSizes.Size(6_000, 3, done = true), next.size("${root.path}/Photos"))
+        val music = File(root, "Music")
+        file(music, "y.mp3", 700)
+        music.setLastModified(music.lastModified() + 5_000)
+        next.enable(true)
+        next.show(root.path)
+        next.settle()
+        assertEquals(7_300L, next.size(root.path)!!.bytes)
+    }
 }

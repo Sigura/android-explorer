@@ -734,6 +734,45 @@ class ScreenshotTest {
         assertEquals(work.path, model!!.listing.value?.path)
     }
 
+    /** The disk usage view: the pie button counts the folders, biggest first, sizes and bars; Delete then names how much goes. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun diskUsage() {
+        val root = File(storage, "Cleanup").apply { mkdirs() }
+        fun file(path: String, bytes: Int) = File(root, path).apply { parentFile.mkdirs(); writeBytes(ByteArray(bytes)) }
+        file("Videos/a.mp4", 1_572_864)
+        file("Videos/b.mp4", 1_572_864)
+        file("Videos/2025/c.mp4", 2_097_152)
+        file("Docs/notes.txt", 102_400)
+        file("big.iso", 4_194_304)
+        file("small.txt", 10)
+        launch { vm ->
+            vm.settingsStore.update { it.copy(mouseMode = MouseMode.DESKTOP, detailsView = false, homePanel = true, infoPanel = false) }
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithContentDescription("Disk usage").performClick()
+        settle()
+        compose.onNodeWithText("5.0 MB").assertExists()
+        compose.onNodeWithText("100 KB").assertExists()
+        // A file's name also shows in its small thumbnail, on the same row.
+        fun top(name: String) = compose.onAllNodesWithText(name).fetchSemanticsNodes().minOf { it.boundsInRoot.top }
+        assertTrue(top("Videos") < top("big.iso"))
+        assertTrue(top("big.iso") < top("Docs"))
+        assertTrue(top("Docs") < top("small.txt"))
+        capture("disk-usage.png")
+
+        compose.onNodeWithText("Docs").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Delete (Del)").performClick()
+        settle()
+        compose.onNode(hasText("1 file, 100 KB", substring = true)).assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Disk usage").performClick()
+        settle()
+    }
+
     /** Not a screenshot: Delete asks first when folders are in it; files alone go at once, with Undo (owner, 2026-12-29). */
     @OptIn(ExperimentalTestApi::class)
     @Test

@@ -160,7 +160,12 @@ fun DetailsHeader(sort: SortSpec, columns: DetailsColumns, onSort: (SortBy, desc
 
 /** One item of the details view: the tile's thumbnail small, then the columns. Input is the tile's ([TileFrame]). */
 @Composable
-fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, columns: DetailsColumns, now: LongState, requestFocus: Boolean, modifier: Modifier = Modifier) {
+fun DetailsRow(
+    entry: FileEntry, browser: BrowserState, gate: ScrollGate, columns: DetailsColumns, now: LongState, requestFocus: Boolean,
+    modifier: Modifier = Modifier,
+    /** The disk usage view: a bar behind the name, and folders' sizes. */
+    usage: DiskUsage? = null,
+) {
     val input = remember(entry.path) { TileInput() }
     // Read from the folder's clock ([agoClock]): the row draws again only when its own words change.
     val modified by remember(entry.mtime) {
@@ -174,14 +179,17 @@ fun DetailsRow(entry: FileEntry, browser: BrowserState, gate: ScrollGate, column
             Box(Modifier.size(THUMB_W, 36.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surface)) {
                 StillTileContent(entry, gate, name = false, thumb = st)
             }
-            Text(
-                middleEllipsis(entry.name, NAME_MAX),
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            )
-            if (columns.size) Cell(if (entry.isFolder) "" else TextFormat.size(entry.size), SIZE_W)
+            Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
+                if (usage != null) UsageBar(usage.share(entry), usage.counting(entry))
+                Text(
+                    middleEllipsis(entry.name, NAME_MAX),
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                )
+            }
+            if (columns.size) Cell(usage?.label(entry) ?: if (entry.isFolder) "" else TextFormat.size(entry.size), SIZE_W)
             if (columns.dimensions) Cell(dimensions(thumb), DIMENSIONS_W)
             if (columns.duration) Cell(duration(entry, thumb), DURATION_W)
             if (columns.date) Cell(modified, DATE_W)
