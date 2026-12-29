@@ -32,8 +32,9 @@ object FileChanges {
  * A file written for the user (copies, unpacking, new archives): synced to the disk every
  * [FileOps.SYNC_BYTES] and when closed. Linux would otherwise hold gigabytes for a slow USB drive in
  * RAM: progress would reach 100 % long before the data is written, and the write-back stalls other apps.
+ * Writes for [op] keep to its cap while its drive is hot ([FileOperations.Handle.pace]).
  */
-class SyncedFileOutput(file: File) : OutputStream() {
+class SyncedFileOutput(file: File, private val op: FileOperations.Handle? = null) : OutputStream() {
     private val out = FileOutputStream(file)
     private var unsynced = 0L
 
@@ -48,6 +49,7 @@ class SyncedFileOutput(file: File) : OutputStream() {
     }
 
     private fun count(n: Int) {
+        op?.pace(n.toLong())
         unsynced += n
         if (unsynced >= FileOps.SYNC_BYTES) {
             out.fd.sync()
@@ -156,7 +158,7 @@ object FileOps {
     suspend fun copyStream(input: InputStream, target: File) {
         val part = partOf(target)
         try {
-            SyncedFileOutput(part).use { out ->
+            SyncedFileOutput(part, FileOperations.current()).use { out ->
                 val buf = ByteArray(1 shl 20)
                 while (true) {
                     coroutineContext.ensureActive()

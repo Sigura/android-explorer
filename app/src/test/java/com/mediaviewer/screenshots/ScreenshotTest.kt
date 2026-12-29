@@ -562,6 +562,9 @@ class ScreenshotTest {
             copy.addBytes((4_000_000 + 3_000_000 * kotlin.math.sin(k / 4.0) + 80_000L * k).toLong())
         }
         copy.progress(41, 120, "IMG_0042.jpg")
+        // Its disk is near its limit: slowed down to 21 MB/s.
+        val heat = com.mediaviewer.data.fs.Heat("sda", 58f, warn = 55f, limit = 60f, cool = 50f)
+        ops.throttle(copy.id, com.mediaviewer.data.fs.Throttle(heat, cap = 21L shl 20, normal = 100L shl 20))
         move.progress(212, 940, "DSC_1188.ARW")
         ops.pause(move.id)
         pack.progress(0, 1, "trip.zip")
@@ -575,10 +578,20 @@ class ScreenshotTest {
             compose.runOnUiThread { model.setFocusTarget(File(root, "IMG_0003.png").path) }
             settle()
             compose.onNodeWithText("3 operations").assertExists()
+            compose.onNodeWithText("Slowed down: disk at 58 °C").assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-panel.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            // A click on the thermometer: full speed for this copy, another slows it down again.
+            compose.onNodeWithContentDescription("Slowed down: disk at 58 °C").performClick()
+            settle()
+            org.junit.Assert.assertNull(ops.ops.value.first { it.id == copy.id }.cap)
+            compose.onNodeWithText("Full speed: disk at 58 °C").assertExists()
+            compose.onNodeWithContentDescription("Full speed: disk at 58 °C").performClick()
+            settle()
+            org.junit.Assert.assertEquals(21L shl 20, ops.ops.value.first { it.id == copy.id }.cap)
             compose.runOnUiThread { model.settingsStore.update { it.copy(infoPanel = false) } }
             settle()
-            compose.onNodeWithText("3 operations", substring = true).assertExists()
+            compose.onNodeWithText("3 operations · Slowed down: disk at 58 °C", substring = true).assertExists()
+            compose.onNodeWithContentDescription("Slowed down: disk at 58 °C").assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-status.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
             // The bar's buttons act on the first running one; paused, the next running one gets them.
             compose.onNodeWithContentDescription("Pause Copying 120 files to Photos").performClick()

@@ -42,7 +42,7 @@ object Archive {
         val files = items.count { !it.dir }
         val part = FileOps.partOf(target)
         try {
-            BufferedOutputStream(SyncedFileOutput(part), 1 shl 16).use { out ->
+            BufferedOutputStream(SyncedFileOutput(part, FileOperations.current()), 1 shl 16).use { out ->
                 when (format) {
                     ArchiveFormat.ZIP -> writeZip(items, out, files, onProgress)
                     ArchiveFormat.TAR_GZ -> writeTarGz(items, out, files, onProgress)

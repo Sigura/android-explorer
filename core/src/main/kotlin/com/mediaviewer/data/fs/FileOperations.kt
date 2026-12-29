@@ -1,9 +1,12 @@
 package com.mediaviewer.data.fs
 
+import com.mediaviewer.platform.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +54,17 @@ object FileOperations {
         /** Where the speed being measured started: running time and bytes. */
         val windowMs: Long = 0,
         val windowBytes: Long = 0,
+        /** The drive it writes to ([Volumes.driveOf]), once [Handle.onDrive] runs it. */
+        val drive: String? = null,
+        /** Its drive is hot: writes are capped ([ThermalControl]). */
+        val throttle: Throttle? = null,
+        /** The user turned [throttle] off for it. */
+        val fullSpeed: Boolean = false,
     ) {
+        /** The cap its writes keep to now, bytes a second. */
+        val cap: Long?
+            get() = throttle?.cap?.takeUnless { fullSpeed }
+
         /** 0..1, or null when nothing is known yet. */
         val fraction: Float?
             get() = when {
@@ -80,6 +93,9 @@ object FileOperations {
     /** How long one speed measurement runs. */
     const val SAMPLE_MS = 500L
 
+    /** How often drive temperatures are read while an operation writes. */
+    const val HEAT_POLL_MS = 5000L
+
     private val _ops = MutableStateFlow<List<Op>>(emptyList())
     val ops: StateFlow<List<Op>> = _ops.asStateFlow()
 
@@ -94,6 +110,10 @@ object FileOperations {
     private var ids = 0L
 
     @Volatile var clock: () -> Long = { System.nanoTime() / 1_000_000 }
+
+    /** Drive temperatures; null: writes are never slowed down. */
+    @Volatile var thermal: ThermalSource? = null
+    private var heatWatch: Job? = null
 
     /** Operations run here, not in a window's scope: closing the window they started in doesn't stop them. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -136,6 +156,40 @@ object FileOperations {
         s()
     }
 
+    /** Lets [id] write at full speed however hot its drive is, or ([on] false) slows it down again. */
+    fun fullSpeed(id: Long, on: Boolean) = change(id) { it.copy(fullSpeed = on) }
+
+    /** Sets [id]'s cap; the temperature watch does, every [HEAT_POLL_MS]. */
+    fun throttle(id: Long, t: Throttle?) = change(id) { it.copy(throttle = t) }
+
+    /** Reads the temperatures of the drives being written to every [HEAT_POLL_MS], while there are any. */
+    private fun watchHeat() = synchronized(stops) {
+        val source = thermal ?: return
+        if (heatWatch != null) return
+        heatWatch = scope.launch {
+            val control = ThermalControl(clock)
+            while (true) {
+                val writing = synchronized(stops) {
+                    ops.value.filter { it.drive != null && it.state == State.RUNNING && !it.queued }.groupBy { it.drive!! }
+                        .also { if (it.isEmpty()) heatWatch = null }
+                }
+                if (writing.isEmpty()) break
+                control.keep(writing.keys)
+                val caps = writing.mapValues { (drive, list) ->
+                    val heat = try {
+                        source.read(drive)
+                    } catch (e: java.io.IOException) {
+                        Log.w("FileOperations", "Can't read the temperature of $drive", e)
+                        null
+                    }
+                    control.step(drive, heat, list.mapNotNull { it.throttle?.normal ?: it.speed }.maxOrNull())
+                }
+                _ops.update { list -> list.map { op -> if (op.drive in caps) op.copy(throttle = caps[op.drive]) else op } }
+                delay(HEAT_POLL_MS)
+            }
+        }
+    }
+
     private fun change(id: Long, f: (Op) -> Op) = _ops.update { list -> list.map { if (it.id == id) f(it) else it } }
 
     class Handle internal constructor(val id: Long) {
@@ -151,6 +205,8 @@ object FileOperations {
             val lock = drives.computeIfAbsent(Volumes.driveOf(path)) { Mutex() }
             take(lock)
             drive = lock
+            change(id) { it.copy(drive = Volumes.driveOf(path)) }
+            watchHeat()
             try {
                 return block()
             } finally {
@@ -190,6 +246,14 @@ object FileOperations {
             val last = it.samples.lastOrNull()
             val samples = if (last != null && (last.fraction * 100).toInt() == (sample.fraction * 100).toInt()) it.samples.dropLast(1) + sample else it.samples + sample
             next.copy(samples = samples, windowMs = active, windowBytes = next.bytesDone)
+        }
+
+        private val bucket = TokenBucket()
+
+        /** Blocks the writer of [n] bytes as long as the cap of a hot drive asks ([Op.cap]); nothing at full speed. */
+        fun pace(n: Long) {
+            val cap = ops.value.firstOrNull { it.id == id }?.cap ?: return
+            bucket.take(n, cap)
         }
 
         fun total(bytes: Long?) = change(id) { it.copy(bytesTotal = bytes) }

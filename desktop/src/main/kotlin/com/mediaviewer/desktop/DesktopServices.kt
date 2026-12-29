@@ -7,10 +7,12 @@ import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.FolderWatcher
+import com.mediaviewer.data.fs.Heat
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
+import com.mediaviewer.data.fs.ThermalSource
 import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.VolumeSource
@@ -85,6 +87,7 @@ class DesktopServices : AppServices {
     override val trashPlace: TrashPlace get() = freedesktopTrash
     override val volumes: VolumeSource = LinuxVolumes
     override val folderWatcher: FolderWatcher = NioFolderWatcher
+    override val thermal: ThermalSource = HwmonThermal()
 
     override fun hasStoragePermission(): Boolean = true
 
@@ -307,6 +310,58 @@ object LinuxVolumes : VolumeSource {
         }
         return AutoCloseable { worker.interrupt() }
     }
+}
+
+/**
+ * Drive temperatures from hwmon: `drivetemp` for SATA (the module must be loaded), `nvme` for NVMe.
+ * A folder's drive is found through the mount table: its partition, the disk it's on (through
+ * device-mapper for LUKS and LVM), then the hwmon whose device is that disk's. USB sticks and most
+ * USB cases have no sensor. The limit is the drive's own `temp1_max`, else 5 °C under `temp1_crit`,
+ * else 55 °C for a SATA drive and 70 °C for NVMe.
+ */
+class HwmonThermal(private val sys: File = File("/sys"), private val mounts: File = File("/proc/self/mounts")) : ThermalSource {
+    override fun read(root: String): Heat? {
+        val disk = deviceOf(root)?.let(::diskOf) ?: return null
+        val hw = hwmonOf(disk) ?: return null
+        val c = milli(File(hw, "temp1_input")) ?: return null
+        val plausible = 30f..120f
+        val limit = milli(File(hw, "temp1_max"))?.takeIf { it in plausible }
+            ?: milli(File(hw, "temp1_crit"))?.takeIf { it in plausible }?.minus(5)
+            ?: if (File(hw, "name").readText().trim() == "nvme") 70f else 55f
+        return Heat(disk, c, warn = limit - 5, limit = limit, cool = limit - 10)
+    }
+
+    /** The partition [root] is mounted from: `nvme0n1p2`, `dm-0`, `sdb1`. */
+    private fun deviceOf(root: String): String? {
+        val mount = mounts.readLines().mapNotNull { line ->
+            val f = line.split(' ')
+            if (f.size < 2) null else unescape(f[0]) to unescape(f[1])
+        }.filter { (_, mp) -> root == mp || root.startsWith(if (mp == "/") mp else "$mp/") }.maxByOrNull { it.second.length }
+        // tmpfs, network shares, FUSE: no drive.
+        return mount?.first?.takeIf { it.startsWith("/dev/") }?.let { File(it).canonicalFile.name }
+    }
+
+    // The mount table writes spaces, tabs and backslashes in octal: `\040`.
+    private fun unescape(s: String) = s.replace(Regex("""\\([0-7]{3})""")) { it.groupValues[1].toInt(8).toChar().toString() }
+
+    private fun diskOf(name: String): String? {
+        val block = File(sys, "class/block/$name")
+        if (!block.exists()) return null
+        File(block, "slaves").listFiles()?.firstOrNull()?.let { return diskOf(it.name) }
+        return if (File(block, "partition").exists()) block.canonicalFile.parentFile.name else name
+    }
+
+    private fun hwmonOf(disk: String): File? {
+        val device = File(sys, "block/$disk/device").takeIf { it.exists() }?.canonicalFile ?: return null
+        // With NVMe multipath, a disk's device is its subsystem, which links to its controllers.
+        val devices = setOf(device) + device.listFiles { f -> f.name.matches(Regex("nvme\\d+")) }.orEmpty().map { it.canonicalFile }
+        return File(sys, "class/hwmon").listFiles().orEmpty().firstOrNull { hw ->
+            File(hw, "name").takeIf { it.exists() }?.readText()?.trim() in setOf("drivetemp", "nvme") &&
+                File(hw, "device").takeIf { it.exists() }?.canonicalFile in devices
+        }
+    }
+
+    private fun milli(f: File): Float? = if (f.exists()) f.readText().trim().toLongOrNull()?.let { it / 1000f } else null
 }
 
 /** inotify through java.nio's WatchService; one service per watched folder. */

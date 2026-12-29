@@ -5,6 +5,7 @@ import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.RecentFilesSource
+import com.mediaviewer.data.fs.ThermalSource
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.VolumeSource
@@ -43,6 +44,9 @@ interface AppServices {
     val trashPlace: TrashPlace? get() = null
     val volumes: VolumeSource
     val folderWatcher: FolderWatcher
+
+    /** Drive temperatures, to slow down writes to a hot drive; null where there are none. */
+    val thermal: ThermalSource? get() = null
 
     /** Whether the app may read all files (Android's all-files access). */
     fun hasStoragePermission(): Boolean

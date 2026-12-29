@@ -33,6 +33,8 @@ import coil3.memory.MemoryCache
 import com.mediaviewer.data.CrashHandler
 import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.fs.AndroidFolderWatcher
+import com.mediaviewer.data.fs.AndroidThermal
+import com.mediaviewer.data.fs.ThermalSource
 import com.mediaviewer.data.fs.AndroidVolumes
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.MediaScan
@@ -111,6 +113,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
 
     override val volumes: VolumeSource by lazy { AndroidVolumes(this) }
     override val folderWatcher: FolderWatcher = AndroidFolderWatcher
+    override val thermal: ThermalSource by lazy { AndroidThermal(this) }
     val pdfRendering: PdfRendering<Bitmap> = PdfFile
 
     override val appFilesDir: File get() = filesDir
