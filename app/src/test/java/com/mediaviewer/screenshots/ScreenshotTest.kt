@@ -580,11 +580,21 @@ class ScreenshotTest {
             settle()
             compose.onNodeWithText("3 operations", substring = true).assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-status.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            // The bar's buttons act on the first running one; paused, the next running one gets them.
+            compose.onNodeWithContentDescription("Pause Copying 120 files to Photos").performClick()
+            settle()
+            // Paused, not stopped: ✕'s touch area once covered ⏸'s middle.
+            org.junit.Assert.assertEquals(com.mediaviewer.data.fs.FileOperations.State.PAUSED, ops.ops.value.first { it.id == copy.id }.state)
+            compose.onNodeWithContentDescription("Pause Writing trip.zip").assertExists()
+            compose.onNodeWithContentDescription("Pause Copying 120 files to Photos").assertDoesNotExist()
+            ops.resume(copy.id)
+            settle()
             // One left: its speed chart, small, in the status line.
             move.finish()
             pack.finish()
             settle()
             compose.onNodeWithText("Copying 120 files to Photos", substring = true).assertExists()
+            compose.onNodeWithContentDescription("Pause").assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-status-one.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
         } finally {
             listOf(copy, move, pack).forEach { it.finish() }
