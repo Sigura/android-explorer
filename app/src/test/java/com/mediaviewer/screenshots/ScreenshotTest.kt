@@ -580,7 +580,9 @@ class ScreenshotTest {
             compose.runOnUiThread { model.setFocusTarget(File(root, "IMG_0003.png").path) }
             settle()
             compose.onNodeWithText("3 operations").assertExists()
-            compose.onNodeWithText("Slowed down: disk at 58 °C").assertExists()
+            // The words only in the tooltip: the ⚠ button carries them for screen readers.
+            compose.onNodeWithText("Slowed down", substring = true).assertDoesNotExist()
+            compose.onNodeWithContentDescription("Slowed down: disk at 58 °C").assertExists()
             // Paused, the move keeps the chart of the speed it went at.
             compose.onNodeWithText("Paused · DSC_1188.ARW", substring = true).assertExists()
             org.junit.Assert.assertTrue(ops.ops.value.first { it.id == move.id }.samples.isNotEmpty())
@@ -589,7 +591,7 @@ class ScreenshotTest {
             compose.onNodeWithContentDescription("Slowed down: disk at 58 °C").performClick()
             settle()
             org.junit.Assert.assertNull(ops.ops.value.first { it.id == copy.id }.cap)
-            compose.onNodeWithText("Full speed: disk at 58 °C").assertExists()
+            compose.onNodeWithContentDescription("Full speed: disk at 58 °C").assertExists()
             compose.onAllNodesWithText("58 °C").assertCountEquals(1)
             compose.onRoot().captureRoboImage(File("build/operations-panel-full-speed.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
             compose.onNodeWithContentDescription("Full speed: disk at 58 °C").performClick()
@@ -597,7 +599,8 @@ class ScreenshotTest {
             org.junit.Assert.assertEquals(21L shl 20, ops.ops.value.first { it.id == copy.id }.cap)
             compose.runOnUiThread { model.settingsStore.update { it.copy(infoPanel = false) } }
             settle()
-            compose.onNodeWithText("3 operations · Slowed down: disk at 58 °C", substring = true).assertExists()
+            compose.onNodeWithText("3 operations · ", substring = true).assertExists()
+            compose.onNodeWithText("Slowed down", substring = true).assertDoesNotExist()
             compose.onNodeWithContentDescription("Slowed down: disk at 58 °C").assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-status.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
             // The bar's buttons act on the first running one; paused, the next running one gets them.
