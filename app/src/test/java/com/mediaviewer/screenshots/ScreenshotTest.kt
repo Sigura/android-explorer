@@ -709,6 +709,70 @@ class ScreenshotTest {
         compose.onNodeWithText("Size").assertExists()
     }
 
+    /** Settings beside the side panel take the folder's place; a folder chosen in the panel closes them (owner, 2026-12-29). */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun settingsBesidePanel() {
+        val holidays = File(storage, "Holidays").apply { mkdirs() }
+        File(holidays, "Plan.txt").writeText("")
+        val work = File(storage, "Work").apply { mkdirs() }
+        var model: AppViewModel? = null
+        launch { vm ->
+            model = vm
+            vm.settingsStore.update { it.copy(homePanel = true, infoPanel = false) }
+            vm.openFolder(work.path)
+            vm.openFolder(holidays.path)
+        }
+        compose.runOnUiThread { model!!.showOverlay(Overlay.SETTINGS) }
+        settle()
+        compose.onNodeWithText("Interval").assertExists()
+        compose.onNodeWithText("Work").assertExists()
+        capture("settings-pane.png")
+        compose.onNodeWithText("Work").performClick()
+        settle()
+        compose.onNodeWithText("Interval").assertDoesNotExist()
+        assertEquals(work.path, model!!.listing.value?.path)
+    }
+
+    /** Not a screenshot: Delete asks first when folders are in it; files alone go at once, with Undo (owner, 2026-12-29). */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-mdpi")
+    fun deleteAsksForFolders() {
+        val root = File(storage, "Tidy").apply { mkdirs() }
+        val old = File(root, "Old").apply { mkdirs() }
+        File(old, "inside.txt").writeText("x")
+        File(root, "a.txt").writeText("a")
+        launch { vm ->
+            vm.settingsStore.update { it.copy(mouseMode = MouseMode.DESKTOP, detailsView = true, homePanel = false, infoPanel = false) }
+            vm.openFolder(root.path)
+        }
+        compose.onNodeWithText("a.txt").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Delete (Del)").performClick()
+        settle()
+        compose.onNodeWithText("Cancel").assertDoesNotExist()
+        compose.onNodeWithText("a.txt").assertDoesNotExist()
+
+        compose.onNodeWithText("Old").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Delete (Del)").performClick()
+        settle()
+        compose.onNodeWithText("Delete Old?").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        settle()
+        compose.onNodeWithText("Old").assertExists()
+        assertTrue(old.isDirectory)
+
+        compose.onNodeWithText("Old").performMouseInput { rightClick() }
+        settle()
+        compose.onNodeWithText("Delete (Del)").performClick()
+        settle()
+        compose.onNodeWithText("Delete").performClick()
+        settle()
+        compose.onNodeWithText("Old").assertDoesNotExist()
+    }
+
     /** Not a screenshot: too narrow for the folder's main columns, the home panel gives way; its button brings it back. */
     @Test
     @Config(qualifiers = "w1000dp-h800dp-mdpi")
