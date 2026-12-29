@@ -580,11 +580,13 @@ class ScreenshotTest {
             compose.onNodeWithText("3 operations").assertExists()
             compose.onNodeWithText("Slowed down: disk at 58 °C").assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-panel.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
-            // A click on the thermometer: full speed for this copy, another slows it down again.
+            // A click on ⚠: full speed for this copy and the temperature alone; another click slows it down again.
             compose.onNodeWithContentDescription("Slowed down: disk at 58 °C").performClick()
             settle()
             org.junit.Assert.assertNull(ops.ops.value.first { it.id == copy.id }.cap)
             compose.onNodeWithText("Full speed: disk at 58 °C").assertExists()
+            compose.onAllNodesWithText("58 °C").assertCountEquals(1)
+            compose.onRoot().captureRoboImage(File("build/operations-panel-full-speed.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
             compose.onNodeWithContentDescription("Full speed: disk at 58 °C").performClick()
             settle()
             org.junit.Assert.assertEquals(21L shl 20, ops.ops.value.first { it.id == copy.id }.cap)
