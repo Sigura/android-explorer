@@ -283,7 +283,7 @@ class Thumbnails(
             abandon(job)
             throw DecodeTimeout()
         } catch (e: kotlinx.coroutines.CancellationException) {
-            drop(job)
+            drop(job, (SCAN_MS + DECODE_MS * 3) * timeoutScale())
             throw e
         }
     }

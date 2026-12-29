@@ -6,6 +6,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -25,6 +26,36 @@ object FileChanges {
     fun changed(vararg paths: String) {
         if (paths.isNotEmpty()) listener(paths.toList())
     }
+}
+
+/**
+ * A file written for the user (copies, unpacking, new archives): synced to the disk every
+ * [FileOps.SYNC_BYTES] and when closed. Linux would otherwise hold gigabytes for a slow USB drive in
+ * RAM: progress would reach 100 % long before the data is written, and the write-back stalls other apps.
+ */
+class SyncedFileOutput(file: File) : OutputStream() {
+    private val out = FileOutputStream(file)
+    private var unsynced = 0L
+
+    override fun write(b: Int) {
+        out.write(b)
+        count(1)
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        out.write(b, off, len)
+        count(len)
+    }
+
+    private fun count(n: Int) {
+        unsynced += n
+        if (unsynced >= FileOps.SYNC_BYTES) {
+            out.fd.sync()
+            unsynced = 0
+        }
+    }
+
+    override fun close() = out.use { it.fd.sync() }
 }
 
 object FileOps {
@@ -123,25 +154,16 @@ object FileOps {
         val partName = ".${target.name}.part".takeIf { it.toByteArray().size <= 255 } ?: ".${target.name.hashCode().toUInt()}.part"
         val part = File(target.parentFile, partName)
         try {
-            FileOutputStream(part).use { out ->
+            SyncedFileOutput(part).use { out ->
                 val buf = ByteArray(1 shl 20)
-                var unsynced = 0L
                 while (true) {
                     coroutineContext.ensureActive()
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    // Linux would otherwise hold gigabytes for a slow USB drive in RAM: progress would reach
-                    // 100 % long before the data is written, and the write-back stalls other apps.
-                    unsynced += n
-                    if (unsynced >= SYNC_BYTES) {
-                        out.fd.sync()
-                        unsynced = 0
-                    }
                     FileOperations.wrote(n.toLong())
                     FileOperations.pausePoint()
                 }
-                out.fd.sync()
             }
             if (!part.renameTo(target)) throw IOException("can't create ${target.name}")
             FileChanges.changed(target.path)

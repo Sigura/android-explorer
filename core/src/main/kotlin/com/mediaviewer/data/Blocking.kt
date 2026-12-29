@@ -51,10 +51,21 @@ object StuckDrives {
 
     private val stuck = ConcurrentHashMap<String, AtomicInteger>()
 
-    /** The volume [path] is on; before the volume list is known, its first two folders (`/storage/XXXX-XXXX`, `/media/user`). */
-    fun driveOf(path: String): String =
-        roots.filter { path == it || path.startsWith("$it/") }.maxByOrNull { it.length }
-            ?: path.split('/').take(3).joinToString("/")
+    /**
+     * The volume [path] is on. Before the volume list is known: the usual mount folder (`/media/user/NAME`,
+     * `/run/media/user/NAME`, `/mnt/NAME`, `/storage/XXXX-XXXX`), else its first two folders.
+     */
+    fun driveOf(path: String): String {
+        roots.filter { path == it || path.startsWith("$it/") }.maxByOrNull { it.length }?.let { return it }
+        val parts = path.split('/')
+        val depth = when {
+            path.startsWith("/run/media/") -> 5
+            path.startsWith("/media/") -> 4
+            path.startsWith("/storage/emulated/") -> 4
+            else -> 3
+        }
+        return parts.take(depth).joinToString("/")
+    }
 
     fun isStuck(path: String): Boolean = (stuck[driveOf(path)]?.get() ?: 0) >= LIMIT
 

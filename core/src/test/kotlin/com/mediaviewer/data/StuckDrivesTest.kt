@@ -15,12 +15,17 @@ class StuckDrivesTest {
     }
 
     @Test
-    fun `a path belongs to the longest volume root it is under, else to its first two folders`() {
+    fun `a path belongs to the longest volume root it is under, else to its usual mount folder`() {
         StuckDrives.roots = listOf("/storage/emulated/0", "/storage/1234-ABCD", "/media/u/usb")
         assertEquals("/storage/1234-ABCD", StuckDrives.driveOf("/storage/1234-ABCD/DCIM/a.jpg"))
         assertEquals("/media/u/usb", StuckDrives.driveOf("/media/u/usb"))
-        assertEquals("/media/u", StuckDrives.driveOf("/media/u/usb2/a.jpg"))
+        assertEquals("/media/u/usb2", StuckDrives.driveOf("/media/u/usb2/a.jpg"))
+        assertEquals("/run/media/u/usb3", StuckDrives.driveOf("/run/media/u/usb3/DCIM/a.jpg"))
+        assertEquals("/home/u", StuckDrives.driveOf("/home/u/Pictures/a.jpg"))
         assertEquals("mtp://dev", StuckDrives.driveOf("mtp://dev/storage/a.jpg"))
+        StuckDrives.roots = emptyList()
+        assertEquals("/storage/emulated/0", StuckDrives.driveOf("/storage/emulated/0/x/a.jpg"))
+        assertEquals("/storage/1234-ABCD", StuckDrives.driveOf("/storage/1234-ABCD/DCIM/a.jpg"))
     }
 
     @Test
