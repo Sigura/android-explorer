@@ -1,0 +1,93 @@
+name: Release
+
+# Pushing release/vX.Y.Z publishes GitHub release vX.Y.Z of that commit with the signed
+# APK and the .deb. X.Y.Z must equal packageVersion in desktop/build.gradle.kts.
+on:
+  push:
+    branches: ['release/v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without the v, e.g. 0.1.0 (must equal packageVersion in desktop/build.gradle.kts)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the version
+        id: version
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            v="$VERSION_INPUT"
+          else
+            v="${GITHUB_REF_NAME#release/v}"
+          fi
+          declared="$(sed -n 's/.*packageVersion = "\(.*\)".*/\1/p' desktop/build.gradle.kts)"
+          if [[ "$v" != "$declared" ]]; then
+            echo "::error::Version '$v' isn't packageVersion '$declared' of desktop/build.gradle.kts"
+            exit 1
+          fi
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "::error::Release v$v already exists"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
+
+      - name: Write the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MEDIAVIEWER_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.MEDIAVIEWER_KEY_ALIAS }}
+          KEYSTORE_PASS: ${{ secrets.MEDIAVIEWER_KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          for s in KEYSTORE_BASE64 KEY_ALIAS KEYSTORE_PASS; do
+            if [[ -z "${!s}" ]]; then
+              echo "::error::Repository secret MEDIAVIEWER_$s is not set"
+              exit 1
+            fi
+          done
+          base64 -d <<<"$KEYSTORE_BASE64" > "$RUNNER_TEMP/release.jks"
+          echo "PAGEPATCH_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        env:
+          PAGEPATCH_KEY_ALIAS: ${{ secrets.MEDIAVIEWER_KEY_ALIAS }}
+          PAGEPATCH_KEYSTORE_PASS: ${{ secrets.MEDIAVIEWER_KEYSTORE_PASS }}
+        run: bash build-apk.sh --ci --variant release
+
+      - name: Build the .deb
+        run: bash build-deb.sh --no-color --variant release
+
+      - name: Publish the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s failglob
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+            --title "Media Viewer $VERSION" --generate-notes \
+            release/media-viewer-release.apk release/media-viewer_*_amd64.deb
