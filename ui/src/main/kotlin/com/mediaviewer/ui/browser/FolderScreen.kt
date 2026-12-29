@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -67,7 +68,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -82,6 +83,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -394,6 +396,21 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         if (browser.reveal == null) return@LaunchedEffect
         delay(1500)
         browser.reveal = null
+    }
+    browser.confirmDelete?.let { list ->
+        val folders = list.count { it.isFolder }
+        val files = list.size - folders
+        val what = listOfNotNull(
+            if (folders == 1) "1 folder" else "$folders folders",
+            when (files) { 0 -> null; 1 -> "1 file"; else -> "$files files" },
+        ).joinToString(" and ")
+        AlertDialog(
+            onDismissRequest = { browser.confirmDelete = null },
+            title = { Text(if (list.size == 1) "Delete ${list[0].name}?" else "Delete $what?") },
+            text = { Text("Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash. Undo stays for 5 seconds.") },
+            confirmButton = { TextButton(onClick = { browser.delete(list, confirmed = true) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { browser.confirmDelete = null }) { Text("Cancel") } },
+        )
     }
     browser.pendingTransfer?.let { t ->
         FolderPicker(
@@ -1180,7 +1197,7 @@ private fun TopBar(
             if (panelButton) {
                 TipIconButton("Side panel (F9)", onClick = vm::toggleHomePanel) { Icon(Icons.Rounded.ViewSidebar, contentDescription = "Side panel") }
             }
-            TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Home, contentDescription = "Storage") }
+            TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Devices, contentDescription = "Storage") }
             if (!recent) {
                 val rootLabel = volume?.label ?: "/"
                 TipIconButton(rootLabel, onClick = { if (base != path) vm.openFolder(base, focus = path) }) {

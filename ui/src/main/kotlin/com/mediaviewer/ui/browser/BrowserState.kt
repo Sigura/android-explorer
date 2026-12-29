@@ -302,8 +302,16 @@ class BrowserState(
     /** Delete in the menus and the Delete key: not in an archive that can't be changed (RAR). */
     val canDelete: Boolean get() = !inArchive || archiveWritable
 
-    fun delete(list: List<FileEntry>) {
+    /** A Delete with folders in it, waiting for the user's yes; files alone go without asking (owner, 2026-12-29). */
+    var confirmDelete by mutableStateOf<List<FileEntry>?>(null)
+
+    fun delete(list: List<FileEntry>, confirmed: Boolean = false) {
         if (list.isEmpty() || !canDelete) return
+        if (!confirmed && list.any { it.isFolder }) {
+            confirmDelete = list
+            return
+        }
+        confirmDelete = null
         clearSelection()
         vm.delete(list)
     }
