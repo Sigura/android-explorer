@@ -140,8 +140,12 @@ object FileOperations {
         /** The drive lock held while running [onDrive]; let go while paused, so the next operation can go on. */
         @Volatile private var drive: Mutex? = null
 
-        /** Runs [block] once no other operation writes to [path]'s drive; until then the operation shows as queued. */
-        suspend fun <T> onDrive(path: String, block: suspend () -> T): T {
+        /**
+         * Runs [block] once no other operation writes to [path]'s drive; until then the operation shows as
+         * queued. A null [path] runs it at once.
+         */
+        suspend fun <T> onDrive(path: String?, block: suspend () -> T): T {
+            if (path == null) return block()
             val lock = drives.computeIfAbsent(StuckDrives.driveOf(path)) { Mutex() }
             take(lock)
             drive = lock

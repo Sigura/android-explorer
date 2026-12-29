@@ -369,7 +369,7 @@ object Archives {
             onProgress(n++, total, out.name)
             try {
                 out.parentFile?.mkdirs()
-                out.outputStream().buffered().use { copy(input, it, Long.MAX_VALUE) }
+                SyncedFileOutput(out).buffered().use { copy(input, it, Long.MAX_VALUE) }
                 op?.addBytes(out.length())
             } catch (e: Exception) {
                 out.delete()
@@ -749,7 +749,7 @@ object Archives {
 
     private fun rewriteTar(f: File, format: Format, tmp: File, adds: List<New>, target: (String) -> String?, check: () -> Unit, wrote: (Long) -> Unit) {
         val written = HashSet<String>()
-        val raw = BufferedOutputStream(tmp.outputStream(), 64 * 1024)
+        val raw = BufferedOutputStream(SyncedFileOutput(tmp), 64 * 1024)
         val compressed: OutputStream = when (format) {
             Format.TAR_GZ -> GzipCompressorOutputStream(raw)
             Format.TAR_XZ -> XZCompressorOutputStream(raw)

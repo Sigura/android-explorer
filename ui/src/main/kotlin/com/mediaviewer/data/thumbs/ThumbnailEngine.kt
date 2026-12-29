@@ -27,6 +27,7 @@ import com.mediaviewer.domain.model.OtherKind
 import com.mediaviewer.platform.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +36,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -97,7 +99,7 @@ abstract class ThumbnailEngine<F>(
     private val active = MutableStateFlow(0)
     /**
      * Decodes running at once: half the cores, so the UI and other apps keep the rest. A decode that
-     * timed out or was cancelled gives its slot back even while its thread is still stuck.
+     * timed out gives its slot back even while its thread is still stuck ([abandon], [drop]).
      */
     private val slots = Semaphore(max(2, Runtime.getRuntime().availableProcessors() / 2))
     private val held = ConcurrentHashMap<Job, Slot>()
@@ -105,6 +107,8 @@ abstract class ThumbnailEngine<F>(
     private val abandonScope = CoroutineScope(
         SupervisorJob() + Executors.newCachedThreadPool(blockingThreads("thumb", Thread.NORM_PRIORITY - 1)).asCoroutineDispatcher(),
     )
+
+    private val releaseScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private inner class Slot {
         private val state = AtomicInteger() // 0 waiting for a permit, 1 holding it, 2 given back
@@ -297,7 +301,7 @@ abstract class ThumbnailEngine<F>(
             abandon(job)
             throw DecodeTimeout()
         } catch (e: kotlinx.coroutines.CancellationException) {
-            drop(job)
+            drop(job, ms * timeoutScale())
             throw e
         }
     }
@@ -327,10 +331,18 @@ abstract class ThumbnailEngine<F>(
         return job
     }
 
-    /** Cancels a decode the caller no longer waits for; it frees its slot even if it ignores the interrupt. */
-    protected fun drop(job: Job) {
-        held.remove(job)?.giveBack()
+    /**
+     * Cancels a decode the caller no longer waits for (a tile scrolled away). Decoders finish what they
+     * started despite the interrupt, so it keeps its slot and fast scrolling can't run more decodes than
+     * the slots allow; one still running after [watchdogMs] is stuck and gives its slot back.
+     */
+    protected fun drop(job: Job, watchdogMs: Long) {
         job.cancel()
+        val slot = held[job] ?: return
+        releaseScope.launch {
+            delay(watchdogMs)
+            if (!job.isCompleted) slot.giveBack()
+        }
     }
 
     /**
@@ -354,7 +366,8 @@ abstract class ThumbnailEngine<F>(
             abandoned.add(path)
             job.invokeOnCompletion { abandoned.remove(path) }
         }
-        drop(job)
+        held.remove(job)?.giveBack()
+        job.cancel()
         if (path != null) StuckDrives.timedOut(path, job)
     }
 

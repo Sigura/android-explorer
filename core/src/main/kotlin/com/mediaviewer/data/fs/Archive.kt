@@ -43,7 +43,7 @@ object Archive {
         val partName = ".${target.name}.part".takeIf { it.toByteArray().size <= 255 } ?: ".${target.name.hashCode().toUInt()}.part"
         val part = File(target.parentFile, partName)
         try {
-            BufferedOutputStream(part.outputStream(), 1 shl 16).use { out ->
+            BufferedOutputStream(SyncedFileOutput(part), 1 shl 16).use { out ->
                 when (format) {
                     ArchiveFormat.ZIP -> writeZip(items, out, files, onProgress)
                     ArchiveFormat.TAR_GZ -> writeTarGz(items, out, files, onProgress)

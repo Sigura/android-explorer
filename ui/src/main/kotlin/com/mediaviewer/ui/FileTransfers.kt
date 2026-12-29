@@ -2,6 +2,7 @@ package com.mediaviewer.ui
 
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewModelScope
+import com.mediaviewer.data.StuckDrives
 import com.mediaviewer.data.UiMessage
 import com.mediaviewer.data.fs.Archives
 import com.mediaviewer.data.fs.FileChanges
@@ -216,7 +217,9 @@ internal class FileTransfers(private val vm: AppViewModel) {
             }
             return
         }
-        copyWithSummary(destDir, entries.size, move, after = {
+        // A move within one drive is a rename, done at once: it doesn't wait behind a copy to that drive.
+        val drive = destDir.takeUnless { move && entries.all { StuckDrives.driveOf(it.path) == StuckDrives.driveOf(destDir) } }
+        copyWithSummary(destDir, entries.size, move, drive = drive, after = {
             if (move) entries.forEach { e -> if (!File(e.path).exists()) listing?.remove(e.path) }
         }, bytes = { bytesIn(entries) }) { progress -> FileOps.transfer(entries.map { it.path }, destDir, move, progress) }
     }
@@ -520,6 +523,8 @@ internal class FileTransfers(private val vm: AppViewModel) {
         total: Int,
         move: Boolean,
         quietIfNothing: Boolean = false,
+        /** The drive it waits for ([FileOperations.Handle.onDrive]); null: none. */
+        drive: String? = destDir,
         after: () -> Unit = {},
         /** Offered as *Undo* on the summary when everything went (a drop moved with Shift). */
         undo: (() -> Unit)? = null,
@@ -541,7 +546,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             var ok = false
             try {
-                op.onDrive(destDir) {
+                op.onDrive(drive) {
                     // Bytes make the bar move inside large files; counted for plain copies, which write them all.
                     if (bytes != null) {
                         // A device folder or a provider's folder can take a while to list.
