@@ -84,6 +84,12 @@ interface UiPlatform {
     /** Moves [entries] to the system trash, asking first if the system wants to: the ones moved, and how many couldn't go. */
     suspend fun moveToTrash(entries: List<FileEntry>): Pair<List<FileEntry>, Int> = emptyList<FileEntry>() to entries.size
 
+    /** Whether this app opens folders for other apps (Linux), and which app does otherwise; null where it can't be chosen. Blocking. */
+    fun fileManager(): FileManagerChoice? = null
+
+    /** Makes this app the one that opens folders ([on]), or gives them back to the one before; the choice afterwards. Blocking. */
+    fun setFileManager(on: Boolean): FileManagerChoice? = null
+
     /** The player screen's *File info*: label and value pairs (name, size, duration, tags). */
     suspend fun fileInfo(path: String): List<Pair<String, String>>
 
@@ -101,6 +107,9 @@ interface UiPlatform {
     @Composable
     fun BoxScope.LivePreview(entry: FileEntry, srcW: Int, srcH: Int, controls: VideoControls? = null)
 }
+
+/** *Default file manager*: whether this app is it, and the name of the app that opens folders when it isn't (Dolphin). */
+data class FileManagerChoice(val isThis: Boolean, val other: String?)
 
 /** What a live preview's controls ask for and what its player reports (todo §14.7). Starts playing, muted. */
 @Stable
