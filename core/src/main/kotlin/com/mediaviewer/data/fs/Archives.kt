@@ -363,7 +363,7 @@ object Archives {
         val op = FileOperations.current()
         if (wanted.isNotEmpty()) eachEntry(archive, wanted.keys) { inner, input ->
             job?.ensureActive()
-            if (op != null && FileOperations.ops.value.any { it.id == op.id && it.state == FileOperations.State.PAUSED }) kotlinx.coroutines.runBlocking(job ?: kotlin.coroutines.EmptyCoroutineContext) { op.awaitRunning() }
+            op?.holdWhilePaused(job)
             job?.ensureActive()
             val out = wanted.getValue(inner)
             onProgress(n++, total, out.name)

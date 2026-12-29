@@ -31,6 +31,25 @@ interface VolumeSource {
 }
 
 object Volumes {
+    /** Mount points of the mounted volumes; set when the volume list changes. */
+    @Volatile var roots: List<String> = emptyList()
+
+    /**
+     * The volume [path] is on. Before the volume list is known: the usual mount folder (`/media/user/NAME`,
+     * `/run/media/user/NAME`, `/mnt/NAME`, `/storage/XXXX-XXXX`), else its first two folders.
+     */
+    fun driveOf(path: String): String {
+        roots.filter { path == it || path.startsWith("$it/") }.maxByOrNull { it.length }?.let { return it }
+        val parts = path.split('/')
+        val depth = when {
+            path.startsWith("/run/media/") -> 5
+            path.startsWith("/media/") -> 4
+            path.startsWith("/storage/emulated/") -> 4
+            else -> 3
+        }
+        return parts.take(depth).joinToString("/")
+    }
+
     /** The volume root containing [path], or null if it is on none of them. */
     fun rootOf(path: String, volumes: List<Volume>): Volume? =
         volumes.filter { path == it.path || path.startsWith(it.path + "/") }.maxByOrNull { it.path.length }
