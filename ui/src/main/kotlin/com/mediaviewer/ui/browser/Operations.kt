@@ -203,7 +203,7 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
             modifier = Modifier.weight(1f, fill = false),
         )
         // A small queue (owner, 2026-12-29): the buttons act on the first running operation, else the first.
-        val first = ops.firstOrNull { it.state == State.RUNNING } ?: ops.first()
+        val first = ops.firstOrNull { it.state == State.RUNNING && !it.queued } ?: ops.firstOrNull { it.state == State.RUNNING } ?: ops.first()
         // The gap keeps ✕'s 48 dp touch area off ⏸'s middle: without it a tap on ⏸ stopped the copy.
         PauseAndStop(first, 24.dp, 16.dp, name = first.title.takeIf { ops.size > 1 }, gap = 8.dp)
     }
@@ -276,9 +276,10 @@ private fun iconOf(kind: Kind): ImageVector = when (kind) {
     Kind.UNPACK -> Icons.Rounded.Unarchive
 }
 
-/** `IMG_0042.jpg · 42 / 120 · 312 MB of 1.2 GB · 48 MB/s · 18 s left`, or `Paused · …`. */
+/** `IMG_0042.jpg · 42 / 120 · 312 MB of 1.2 GB · 48 MB/s · 18 s left`, or `Paused · …`, or `Queued · …`. */
 internal fun detailOf(op: Op): String = listOfNotNull(
     "Paused".takeIf { op.state == State.PAUSED },
+    "Queued".takeIf { op.queued && op.state == State.RUNNING },
     op.item,
     "${(op.index + 1).coerceAtMost(op.count)} / ${op.count}".takeIf { op.count > 1 },
     op.bytesTotal?.let { "${TextFormat.size(op.bytesDone)} of ${TextFormat.size(it)}" },

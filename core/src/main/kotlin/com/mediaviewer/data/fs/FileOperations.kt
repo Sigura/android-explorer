@@ -1,5 +1,6 @@
 package com.mediaviewer.data.fs
 
+import com.mediaviewer.data.StuckDrives
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,6 +12,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
@@ -29,6 +32,8 @@ object FileOperations {
         val kind: Kind,
         val title: String,
         val state: State = State.RUNNING,
+        /** Waiting for another operation that writes to the same drive ([Handle.onDrive]). */
+        val queued: Boolean = false,
         /** The file being worked on. */
         val item: String? = null,
         val index: Int = 0,
@@ -82,6 +87,8 @@ object FileOperations {
     val succeeded: SharedFlow<Op> = _succeeded.asSharedFlow()
 
     private val stops = HashMap<Long, () -> Unit>()
+    /** One operation at a time writes to a drive: two copies to one USB stick or disk only slow each other down. */
+    private val drives = ConcurrentHashMap<String, Mutex>()
     private var ids = 0L
 
     @Volatile var clock: () -> Long = { System.nanoTime() / 1_000_000 }
@@ -130,6 +137,37 @@ object FileOperations {
     private fun change(id: Long, f: (Op) -> Op) = _ops.update { list -> list.map { if (it.id == id) f(it) else it } }
 
     class Handle internal constructor(val id: Long) {
+        /** The drive lock held while running [onDrive]; let go while paused, so the next operation can go on. */
+        @Volatile private var drive: Mutex? = null
+
+        /** Runs [block] once no other operation writes to [path]'s drive; until then the operation shows as queued. */
+        suspend fun <T> onDrive(path: String, block: suspend () -> T): T {
+            val lock = drives.computeIfAbsent(StuckDrives.driveOf(path)) { Mutex() }
+            take(lock)
+            drive = lock
+            try {
+                return block()
+            } finally {
+                drive?.let {
+                    drive = null
+                    it.unlock()
+                }
+            }
+        }
+
+        private suspend fun take(lock: Mutex) {
+            if (!lock.tryLock()) {
+                change(id) { it.copy(queued = true) }
+                try {
+                    lock.lock()
+                } finally {
+                    change(id) { it.copy(queued = false, sinceMs = clock()) }
+                }
+            } else {
+                change(id) { it.copy(sinceMs = clock()) }
+            }
+        }
+
         fun progress(index: Int, count: Int, item: String?, bytesDone: Long? = null) = change(id) {
             val now = clock()
             val active = if (it.state == State.RUNNING) it.activeMs + now - it.sinceMs else it.activeMs
@@ -152,7 +190,17 @@ object FileOperations {
 
         /** Waits while the operation is paused; workers call it between files. */
         suspend fun awaitRunning() {
+            if (ops.value.none { it.id == id && it.state == State.PAUSED }) return
+            val lock = drive
+            if (lock != null) {
+                drive = null
+                lock.unlock()
+            }
             ops.first { list -> list.none { it.id == id && it.state == State.PAUSED } }
+            if (lock != null) {
+                take(lock)
+                drive = lock
+            }
         }
 
         /** Takes the operation out of the list; [ok] when it did all it had to, without errors or a stop. */

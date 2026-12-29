@@ -276,6 +276,7 @@ class MtpConnection(
                     out.setLength(0)
                     val buf = ByteArray(CHUNK)
                     var off = 0L
+                    var synced = 0L
                     while (off < o.size) {
                         coroutineContext.ensureActive()
                         val want = minOf(CHUNK.toLong(), o.size - off)
@@ -283,8 +284,13 @@ class MtpConnection(
                         if (n <= 0) throw IOException("read error")
                         out.write(buf, 0, n.toInt())
                         off += n
+                        if (off - synced >= FileOps.SYNC_BYTES) {
+                            out.fd.sync()
+                            synced = off
+                        }
                         onProgress(off, o.size)
                     }
+                    out.fd.sync()
                 }
             } else {
                 // Whole-file transfer: one call, so its watchdog grows with the size (≥ 1 MB/s).

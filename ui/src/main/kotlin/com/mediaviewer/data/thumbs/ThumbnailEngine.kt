@@ -1,7 +1,10 @@
 package com.mediaviewer.data.thumbs
 
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.StuckDrives
+import com.mediaviewer.data.blockingThreads
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
@@ -25,12 +28,12 @@ import com.mediaviewer.platform.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.IOException
@@ -46,6 +50,8 @@ import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
@@ -64,7 +70,7 @@ private class DecodeAttempt(val path: String, val scale: Int) : AbstractCoroutin
  * Thumbnail scheduler and cache (README §2, rules 3–6, and §2.1 watchdogs). The UI only asks
  * for visible tiles once scrolling has stopped, and cancels the request when a tile leaves the
  * screen; this class bounds parallelism, applies watchdog timeouts and caches the last 100
- * results. A watchdog counts only the time a decode runs, not the time it waits for a thread.
+ * results within a memory budget ([cacheBytes]). A watchdog counts only the time a decode runs, not the time it waits for a thread.
  * A broken file is not retried automatically during the session; a timed-out one is, once no
  * other thumbnail work is running ([awaitRetry]), with a longer watchdog each time.
  *
@@ -81,7 +87,7 @@ abstract class ThumbnailEngine<F>(
     /** A thumbnail, the tile width it was decoded for, and the file's size and mtime then. */
     private class Cached(val thumb: Thumb<ImageBitmap>, val width: Int, val size: Long, val mtime: Long)
 
-    private val cache = Lru<String, Cached>(MIN_CACHE)
+    private val cache = Lru<String, Cached>(MIN_CACHE, cacheBytes()) { bytesOf(it.thumb) }
     private val failed = ConcurrentHashMap<String, Boolean>() // path -> timed out
     /** Timeouts so far per path; each one doubles the watchdogs of the next attempt, up to ×8 ([MAX_SCALE_SHIFT]). */
     private val timeouts = ConcurrentHashMap<String, Int>()
@@ -89,9 +95,26 @@ abstract class ThumbnailEngine<F>(
     private val abandoned: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Thumbnail loads that are decoding right now; 0 = idle. */
     private val active = MutableStateFlow(0)
-    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(max(2, Runtime.getRuntime().availableProcessors() / 2))
-    /** Abandoned decodes keep running here after a timeout; their result is dropped. */
-    protected val abandonScope = CoroutineScope(SupervisorJob() + decodeDispatcher)
+    /**
+     * Decodes running at once: half the cores, so the UI and other apps keep the rest. A decode that
+     * timed out or was cancelled gives its slot back even while its thread is still stuck.
+     */
+    private val slots = Semaphore(max(2, Runtime.getRuntime().availableProcessors() / 2))
+    private val held = ConcurrentHashMap<Job, Slot>()
+    /** Below normal priority: on Android that is the background level, so scrolling stays smooth. Linux's JVM ignores it. */
+    private val abandonScope = CoroutineScope(
+        SupervisorJob() + Executors.newCachedThreadPool(blockingThreads("thumb", Thread.NORM_PRIORITY - 1)).asCoroutineDispatcher(),
+    )
+
+    private inner class Slot {
+        private val state = AtomicInteger() // 0 waiting for a permit, 1 holding it, 2 given back
+
+        fun take() = state.compareAndSet(0, 1)
+
+        fun giveBack() {
+            if (state.getAndSet(2) == 1) slots.release()
+        }
+    }
 
     @Volatile override var largeGifBytes: Long = 40L * 1024 * 1024
 
@@ -175,6 +198,7 @@ abstract class ThumbnailEngine<F>(
     override fun ensureCapacity(visibleTiles: Int) {
         val want = max(MIN_CACHE, visibleTiles)
         if (want > cache.maxSize()) cache.resize(want)
+        cache.keep(visibleTiles)
     }
 
     override fun clearMemory() = cache.evictAll()
@@ -265,10 +289,7 @@ abstract class ThumbnailEngine<F>(
      */
     protected suspend fun <T> watchdog(ms: Long, block: () -> T): T {
         val started = CompletableDeferred<Unit>()
-        val job: Deferred<T> = abandonScope.async {
-            started.complete(Unit)
-            runInterruptible { block() }
-        }
+        val job = decodeAsync(started, block)
         return try {
             started.await()
             withTimeout(ms * timeoutScale()) { job.await() }
@@ -276,9 +297,40 @@ abstract class ThumbnailEngine<F>(
             abandon(job)
             throw DecodeTimeout()
         } catch (e: kotlinx.coroutines.CancellationException) {
-            job.cancel()
+            drop(job)
             throw e
         }
+    }
+
+    /**
+     * Starts [block] on a decode thread once a slot is free; [started] completes when it begins. A
+     * file on a drive that stopped answering ([StuckDrives]) fails at once with [DecodeTimeout].
+     */
+    protected suspend fun <T> decodeAsync(started: CompletableDeferred<Unit>, block: () -> T): Deferred<T> {
+        coroutineContext[DecodeAttempt]?.path?.let { if (StuckDrives.isStuck(it)) throw DecodeTimeout() }
+        val slot = Slot()
+        val job = abandonScope.async {
+            slots.acquire()
+            if (!slot.take()) {
+                slots.release()
+                throw kotlinx.coroutines.CancellationException("dropped while waiting")
+            }
+            try {
+                started.complete(Unit)
+                runInterruptible { block() }
+            } finally {
+                slot.giveBack()
+            }
+        }
+        held[job] = slot
+        job.invokeOnCompletion { held.remove(job) }
+        return job
+    }
+
+    /** Cancels a decode the caller no longer waits for; it frees its slot even if it ignores the interrupt. */
+    protected fun drop(job: Job) {
+        held.remove(job)?.giveBack()
+        job.cancel()
     }
 
     /**
@@ -302,7 +354,8 @@ abstract class ThumbnailEngine<F>(
             abandoned.add(path)
             job.invokeOnCompletion { abandoned.remove(path) }
         }
-        job.cancel()
+        drop(job)
+        if (path != null) StuckDrives.timedOut(path, job)
     }
 
     // ---------------------------------------------------------------- static images
@@ -766,6 +819,24 @@ abstract class ThumbnailEngine<F>(
         private const val MAX_FONT_BYTES = 40L * 1024 * 1024
         const val FONT_SAMPLE = "Aa Bb 123"
         const val MIN_CACHE = 100
+
+        /** A fifth of the heap the system gives the app (Android's memory class), within 32–384 MB. */
+        fun cacheBytes(): Long = (Runtime.getRuntime().maxMemory() / 5).coerceIn(32L shl 20, 384L shl 20)
+
+        fun bytesOf(t: Thumb<ImageBitmap>): Long = when (t) {
+            is Thumb.Image -> bytesOf(t.still.image)
+            is Thumb.Strip -> t.frames.sumOf(::bytesOf)
+            is Thumb.Text -> bytesOf(t.image)
+            is Thumb.Cover -> bytesOf(t.still.image)
+            is Thumb.Folder -> t.groups.values.sumOf { g -> g.sumOf { bytesOf(it.image) } }
+        }
+
+        private fun bytesOf(b: ImageBitmap): Long = b.width.toLong() * b.height * when (b.config) {
+            ImageBitmapConfig.Alpha8 -> 1
+            ImageBitmapConfig.Rgb565 -> 2
+            ImageBitmapConfig.F16 -> 8
+            else -> 4
+        }
         /** A thumbnail up to 25 % smaller than its tile is still sharp enough. */
         const val UPSCALE_SLACK = 1.25f
         const val SCAN_MS = 3_000L
@@ -788,9 +859,14 @@ abstract class ThumbnailEngine<F>(
     }
 }
 
-/** A small LRU map, safe across threads; counts entries like Android's `LruCache`. */
-internal class Lru<K, V>(private var max: Int) {
+/**
+ * A small LRU map, safe across threads. It holds at most [max] entries and, past the [keep] most
+ * recently used ones, at most [maxBytes] as [sizeOf] counts them. Sizes are counted at each trim: a
+ * folder collage grows after it is cached.
+ */
+internal class Lru<K, V>(private var max: Int, private val maxBytes: Long = Long.MAX_VALUE, private val sizeOf: (V) -> Long = { 0 }) {
     private val map = LinkedHashMap<K, V>(16, 0.75f, true)
+    private var keep = 0
 
     @Synchronized fun get(key: K): V? = map[key]
 
@@ -808,6 +884,12 @@ internal class Lru<K, V>(private var max: Int) {
         trim()
     }
 
+    /** The [count] most recently used entries (the tiles on screen) stay whatever their size. */
+    @Synchronized fun keep(count: Int) {
+        keep = count
+        trim()
+    }
+
     @Synchronized fun evictAll() = map.clear()
 
     private fun trim() {
@@ -815,6 +897,13 @@ internal class Lru<K, V>(private var max: Int) {
         while (map.size > max && it.hasNext()) {
             it.next()
             it.remove()
+        }
+        if (maxBytes == Long.MAX_VALUE) return
+        var bytes = map.values.sumOf(sizeOf)
+        val eldest = map.entries.iterator()
+        while (bytes > maxBytes && map.size > keep && eldest.hasNext()) {
+            bytes -= sizeOf(eldest.next().value)
+            eldest.remove()
         }
     }
 }

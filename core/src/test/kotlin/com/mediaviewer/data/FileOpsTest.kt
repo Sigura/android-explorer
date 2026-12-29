@@ -3,10 +3,13 @@ package com.mediaviewer.data
 import com.mediaviewer.data.fs.FileChanges
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FileOps
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -159,6 +162,61 @@ class FileOpsTest {
         } finally {
             copy.finish()
             FileOperations.clock = { System.nanoTime() / 1_000_000 }
+        }
+    }
+
+    @Test
+    fun `a second operation to the same drive waits as queued, one to another drive goes on`() = runBlocking {
+        val first = FileOperations.start(FileOperations.Kind.COPY, "Copying to a", count = 1) {}
+        val second = FileOperations.start(FileOperations.Kind.COPY, "Copying to a again", count = 1) {}
+        val other = FileOperations.start(FileOperations.Kind.COPY, "Copying to b", count = 1) {}
+        val release = CompletableDeferred<Unit>()
+        val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+        fun queued(op: FileOperations.Handle) = FileOperations.ops.value.single { it.id == op.id }.queued
+        StuckDrives.roots = listOf("/media/u/a", "/media/u/b")
+        try {
+            val a = launch(Dispatchers.IO) { first.onDrive("/media/u/a/x") { order += "first"; release.await() } }
+            while (order.isEmpty()) delay(5)
+            val b = launch(Dispatchers.IO) { second.onDrive("/media/u/a/y") { order += "second" } }
+            withTimeout(5000) { other.onDrive("/media/u/b/x") { order += "other" } }
+            while (!queued(second)) delay(5)
+            assertEquals(listOf("first", "other"), order.toList())
+            release.complete(Unit)
+            withTimeout(5000) { a.join(); b.join() }
+            assertEquals(listOf("first", "other", "second"), order.toList())
+            assertFalse(queued(second))
+        } finally {
+            listOf(first, second, other).forEach { it.finish() }
+            StuckDrives.roots = emptyList()
+        }
+    }
+
+    @Test
+    fun `a paused operation lets the next one on its drive go on, and waits for it when continued`() = runBlocking {
+        val paused = FileOperations.start(FileOperations.Kind.COPY, "Copying, paused", count = 1) {}
+        val next = FileOperations.start(FileOperations.Kind.COPY, "Copying next", count = 1) {}
+        val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val goOn = CompletableDeferred<Unit>()
+        try {
+            val a = launch(Dispatchers.IO) {
+                paused.onDrive("/media/u/c/x") {
+                    FileOperations.pause(paused.id)
+                    paused.awaitRunning()
+                    order += "paused"
+                }
+            }
+            while (FileOperations.ops.value.none { it.id == paused.id && it.state == FileOperations.State.PAUSED }) delay(5)
+            val b = launch(Dispatchers.IO) { next.onDrive("/media/u/c/y") { order += "next"; goOn.await() } }
+            while (order.isEmpty()) delay(5)
+            FileOperations.resume(paused.id)
+            delay(100)
+            assertEquals(listOf("next"), order.toList())
+            goOn.complete(Unit)
+            withTimeout(5000) { a.join(); b.join() }
+            assertEquals(listOf("next", "paused"), order.toList())
+        } finally {
+            paused.finish()
+            next.finish()
         }
     }
 }

@@ -33,8 +33,6 @@ import com.mediaviewer.domain.model.FileEntry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -240,36 +238,33 @@ class Thumbnails(
         }
         val first = CompletableDeferred<Thumb.Strip<ImageBitmap>>()
         val started = CompletableDeferred<Unit>()
-        val job = abandonScope.async {
-            started.complete(Unit)
-            runInterruptible {
-                val r = MediaMetadataRetriever()
-                try {
-                    r.setDataSource(entry.path)
-                    val m = readVideoMeta(r)
-                    meta.put(entry.path, entry.size, entry.mtime, m)
-                    val frames = ArrayList<ImageBitmap>()
-                    val todo = ArrayDeque(FRACTIONS.toList())
-                    val t0 = SystemClock.uptimeMillis()
-                    var last: Bitmap? = null
-                    while (todo.isNotEmpty()) {
-                        if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                        val us = (m.durationMs * todo.removeFirst() * 1000).toLong()
-                        val bmp = distinctFrame(r, us, m, w, h, last) ?: continue
-                        frames.add(bmp.asImageBitmap())
-                        last = bmp
-                        if (frames.size == 1) {
-                            first.complete(Thumb.Strip(frames.toList(), m.width, m.height, m.durationMs, gif = false, complete = false))
-                            if (firstOnly) break
-                            // A slow file (software codec, no seek index): 3 frames instead of 5 (todo §10.3).
-                            if (SystemClock.uptimeMillis() - t0 > SLOW_FIRST_FRAME_MS) todo.retainAll { it in SLOW_FRACTIONS }
-                        }
+        val job = decodeAsync(started) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(entry.path)
+                val m = readVideoMeta(r)
+                meta.put(entry.path, entry.size, entry.mtime, m)
+                val frames = ArrayList<ImageBitmap>()
+                val todo = ArrayDeque(FRACTIONS.toList())
+                val t0 = SystemClock.uptimeMillis()
+                var last: Bitmap? = null
+                while (todo.isNotEmpty()) {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                    val us = (m.durationMs * todo.removeFirst() * 1000).toLong()
+                    val bmp = distinctFrame(r, us, m, w, h, last) ?: continue
+                    frames.add(bmp.asImageBitmap())
+                    last = bmp
+                    if (frames.size == 1) {
+                        first.complete(Thumb.Strip(frames.toList(), m.width, m.height, m.durationMs, gif = false, complete = false))
+                        if (firstOnly) break
+                        // A slow file (software codec, no seek index): 3 frames instead of 5 (todo §10.3).
+                        if (SystemClock.uptimeMillis() - t0 > SLOW_FIRST_FRAME_MS) todo.retainAll { it in SLOW_FRACTIONS }
                     }
-                    if (frames.isEmpty()) throw IllegalStateException("no video frames")
-                    Thumb.Strip(frames, m.width, m.height, m.durationMs, gif = false, complete = !firstOnly)
-                } finally {
-                    r.release()
                 }
+                if (frames.isEmpty()) throw IllegalStateException("no video frames")
+                Thumb.Strip(frames, m.width, m.height, m.durationMs, gif = false, complete = !firstOnly)
+            } finally {
+                r.release()
             }
         }
         try {
@@ -288,7 +283,7 @@ class Thumbnails(
             abandon(job)
             throw DecodeTimeout()
         } catch (e: kotlinx.coroutines.CancellationException) {
-            job.cancel()
+            drop(job)
             throw e
         }
     }
