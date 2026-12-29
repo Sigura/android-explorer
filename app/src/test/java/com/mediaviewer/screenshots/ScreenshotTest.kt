@@ -554,12 +554,14 @@ class ScreenshotTest {
         com.mediaviewer.data.fs.FileOperations.clock = { now }
         val ops = com.mediaviewer.data.fs.FileOperations
         val copy = ops.start(com.mediaviewer.data.fs.FileOperations.Kind.COPY, "Copying 120 files to Photos", count = 120, bytesTotal = 1_288_490_188L) {}
-        val move = ops.start(com.mediaviewer.data.fs.FileOperations.Kind.MOVE, "Moving 3 folders to Backup", count = 940) {}
+        val move = ops.start(com.mediaviewer.data.fs.FileOperations.Kind.MOVE, "Moving 3 folders to Backup", count = 940, bytesTotal = 8_589_934_592L) {}
         val pack = ops.start(com.mediaviewer.data.fs.FileOperations.Kind.ARCHIVE, "Writing trip.zip", count = 1) {}
         // 20 s of a copy whose speed rises, dips while small files go, and settles.
         repeat(40) { k ->
             now += 500
             copy.addBytes((4_000_000 + 3_000_000 * kotlin.math.sin(k / 4.0) + 80_000L * k).toLong())
+            // The move to another drive, at a steadier 90 MB/s or so, until it's paused.
+            move.addBytes((45_000_000 + 6_000_000 * kotlin.math.cos(k / 3.0)).toLong())
         }
         copy.progress(41, 120, "IMG_0042.jpg")
         // Its disk is near its limit: slowed down to 21 MB/s.
@@ -579,6 +581,9 @@ class ScreenshotTest {
             settle()
             compose.onNodeWithText("3 operations").assertExists()
             compose.onNodeWithText("Slowed down: disk at 58 °C").assertExists()
+            // Paused, the move keeps the chart of the speed it went at.
+            compose.onNodeWithText("Paused · DSC_1188.ARW", substring = true).assertExists()
+            org.junit.Assert.assertTrue(ops.ops.value.first { it.id == move.id }.samples.isNotEmpty())
             compose.onRoot().captureRoboImage(File("build/operations-panel.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
             // A click on ⚠: full speed for this copy and the temperature alone; another click slows it down again.
             compose.onNodeWithContentDescription("Slowed down: disk at 58 °C").performClick()
