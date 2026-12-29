@@ -3,6 +3,7 @@ package com.mediaviewer.ui
 import com.mediaviewer.platform.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mediaviewer.data.StuckDrives
 import com.mediaviewer.data.UiMessage
 import com.mediaviewer.data.abandonable
 import com.mediaviewer.data.fs.Drafts
@@ -535,7 +536,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     fun refreshVolumes() {
         viewModelScope.launch {
-            _volumes.value = withContext(Dispatchers.IO) { mv.volumes.list() }
+            _volumes.value = withContext(Dispatchers.IO) { mv.volumes.list() }.also { v -> StuckDrives.roots = v.filter { it.mounted }.map { it.path } }
         }
     }
 

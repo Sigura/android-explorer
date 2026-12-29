@@ -37,6 +37,9 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.mediaviewer.desktop.MainKt"
+        // G1 keeps the heap it grew to while browsing a large folder; this hands the unused part back to
+        // the system after a minute without a collection. Ignored where the JVM picks the serial collector.
+        jvmArgs += listOf("-XX:G1PeriodicGCInterval=60000")
         buildTypes.release.proguard {
             // ProGuard's optimiser broke FolderScreen: it drops a dead store into half of a long's two
             // local slots and writes a stack map that still says long, so the JVM rejects the class (VerifyError).

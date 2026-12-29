@@ -3,6 +3,7 @@ package com.mediaviewer.data.fs
 import com.mediaviewer.platform.Log
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import kotlin.coroutines.coroutineContext
@@ -27,6 +28,9 @@ object FileChanges {
 }
 
 object FileOps {
+    /** Copies sync to the disk after this many bytes: Linux keeps unwritten data for a slow drive in RAM. */
+    const val SYNC_BYTES = 32L shl 20
+
     data class Result(val done: Int, val failed: List<Pair<String, String>>)
 
     suspend fun transfer(
@@ -109,25 +113,35 @@ object FileOps {
     }
 
     /**
-     * Writes [input] to [target] in 1 MB chunks, checking for Stop between them. It is written under
-     * a hidden `.part` name and renamed at the end, so an app killed mid-copy leaves no file that
-     * looks complete; a partial file is removed.
+     * Writes [input] to [target] in 1 MB chunks, checking for Stop between them, and syncs it to the disk
+     * every 32 MB and at the end. It is written under a hidden `.part` name and renamed at the end, so
+     * an app killed mid-copy or an unplugged drive leaves no file that looks complete; a partial file
+     * is removed.
      */
     suspend fun copyStream(input: InputStream, target: File) {
         // A name near the 255-byte limit has no room for the dot and ".part": a short one then.
         val partName = ".${target.name}.part".takeIf { it.toByteArray().size <= 255 } ?: ".${target.name.hashCode().toUInt()}.part"
         val part = File(target.parentFile, partName)
         try {
-            part.outputStream().use { out ->
+            FileOutputStream(part).use { out ->
                 val buf = ByteArray(1 shl 20)
+                var unsynced = 0L
                 while (true) {
                     coroutineContext.ensureActive()
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    // Linux would otherwise hold gigabytes for a slow USB drive in RAM: progress would reach
+                    // 100 % long before the data is written, and the write-back stalls other apps.
+                    unsynced += n
+                    if (unsynced >= SYNC_BYTES) {
+                        out.fd.sync()
+                        unsynced = 0
+                    }
                     FileOperations.wrote(n.toLong())
                     FileOperations.pausePoint()
                 }
+                out.fd.sync()
             }
             if (!part.renameTo(target)) throw IOException("can't create ${target.name}")
             FileChanges.changed(target.path)

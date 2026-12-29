@@ -77,7 +77,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
     override val errors by lazy { ErrorReporter(filesDir, appScope) }
     override val settings: SettingsStorage by lazy { SettingsStore(dataStore, appScope) }
     val meta: MetaStorage by lazy { MetaStore(this) }
-    override val thumbnails: ThumbnailSource<ImageBitmap, Typeface> by lazy {
+    private val thumbnailsLazy = lazy<ThumbnailSource<ImageBitmap, Typeface>> {
         Thumbnails(meta, errors).also {
             it.remote = { entry -> mtp.thumbnail(entry) }
             it.remoteFolder = { path -> mtp.folderPreview(path) }
@@ -86,6 +86,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
             it.contentResolver = contentResolver
         }
     }
+    override val thumbnails: ThumbnailSource<ImageBitmap, Typeface> by thumbnailsLazy
 
     /** Cameras and phones over USB (todo §9). */
     override val mtp: MtpDeviceAccess by lazy { MtpDevices(this, appScope, settings) }
@@ -207,6 +208,12 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
                 StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().penaltyLog().build(),
             )
         }
+    }
+
+    /** In the background with memory short, the system would kill the app next: thumbnails are cheap to make again. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND && thumbnailsLazy.isInitialized()) thumbnails.clearMemory()
     }
 
     /** Coil is used by the slideshow for full-screen images and animated GIF/WebP playback. */

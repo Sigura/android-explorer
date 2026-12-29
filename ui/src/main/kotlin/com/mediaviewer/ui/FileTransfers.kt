@@ -43,18 +43,20 @@ internal class FileTransfers(private val vm: AppViewModel) {
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             var ok = false
             try {
-                // What is left is written again.
-                op.total(bytesOrUnknown { Archives.contentSize(archive) - bytesIn(entries) })
-                val backup = try {
-                    Archives.delete(entries.map { it.path }, archiveCheck(op)) { n -> op.addBytes(n) }
-                } catch (e: java.io.IOException) {
-                    errors.notify("Couldn't delete: ${e.message}", entries[0].path, important = true)
-                    return@launch
+                op.onDrive(archive) {
+                    // What is left is written again.
+                    op.total(bytesOrUnknown { Archives.contentSize(archive) - bytesIn(entries) })
+                    val backup = try {
+                        Archives.delete(entries.map { it.path }, archiveCheck(op)) { n -> op.addBytes(n) }
+                    } catch (e: java.io.IOException) {
+                        errors.notify("Couldn't delete: ${e.message}", entries[0].path, important = true)
+                        return@onDrive
+                    }
+                    withContext(Dispatchers.Main) {
+                        archiveUndo(if (entries.size == 1) "Deleted ${entries[0].name}" else "Deleted ${entries.size} items", backup) { onRestored(entries) }
+                    }
+                    ok = true
                 }
-                withContext(Dispatchers.Main) {
-                    archiveUndo(if (entries.size == 1) "Deleted ${entries[0].name}" else "Deleted ${entries.size} items", backup) { onRestored(entries) }
-                }
-                ok = true
             } finally {
                 op.finish(ok)
             }
@@ -111,42 +113,44 @@ internal class FileTransfers(private val vm: AppViewModel) {
             val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "adding-${System.nanoTime()}")
             var ok = false
             try {
-                val files = local ?: run {
-                    // Copied into the staging folder, then copied again into the archive with what it holds.
-                    if (stagedBytes != null) {
-                        op.progress(0, 0, "counting the size")
-                        op.total(bytesOrUnknown { stagedBytes()?.let { 2 * it + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) } })
+                op.onDrive(destDir) {
+                    val files = local ?: run {
+                        // Copied into the staging folder, then copied again into the archive with what it holds.
+                        if (stagedBytes != null) {
+                            op.progress(0, 0, "counting the size")
+                            op.total(bytesOrUnknown { stagedBytes()?.let { 2 * it + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) } })
+                        }
+                        staging.mkdirs()
+                        val r = stage!!(staging.path) { i, n, name -> op.progress(i, n, name) }
+                        r.failed.forEach { (p, why) -> errors.readError(p, why) }
+                        staging.listFiles()?.toList().orEmpty()
                     }
-                    staging.mkdirs()
-                    val r = stage!!(staging.path) { i, n, name -> op.progress(i, n, name) }
-                    r.failed.forEach { (p, why) -> errors.readError(p, why) }
-                    staging.listFiles()?.toList().orEmpty()
-                }
-                if (files.isEmpty()) return@launch
-                op.progress(0, 1, "writing $archiveName")
-                // The rewrite copies what the archive holds and adds the files; a drop's staging copy is already counted.
-                val staged = FileOperations.ops.value.firstOrNull { it.id == op.id }?.bytesDone ?: 0L
-                op.total(staged + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) + files.sumOf { f -> f.walkTopDown().filter { it.isFile }.sumOf { it.length() } })
-                val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
-                val backup = Archives.add(destDir, files, archiveCheck(op)) { n -> op.addBytes(n) }
-                if (move) {
-                    Archives.discard(backup)
-                    files.forEach { it.deleteRecursively() }
-                    FileChanges.changed(*files.map { it.path }.toTypedArray())
-                }
-                withContext(Dispatchers.Main) {
-                    val text = "${if (move) "Moved" else "Added"} ${files.size} to $archiveName"
+                    if (files.isEmpty()) return@onDrive
+                    op.progress(0, 1, "writing $archiveName")
+                    // The rewrite copies what the archive holds and adds the files; a drop's staging copy is already counted.
+                    val staged = FileOperations.ops.value.firstOrNull { it.id == op.id }?.bytesDone ?: 0L
+                    op.total(staged + (archiveOf(destDir)?.let(Archives::contentSize) ?: 0L) + files.sumOf { f -> f.walkTopDown().filter { it.isFile }.sumOf { it.length() } })
+                    val replaced = files.count { Archives.stat("$destDir/${it.name}") != null }
+                    val backup = Archives.add(destDir, files, archiveCheck(op)) { n -> op.addBytes(n) }
                     if (move) {
-                        files.forEach { listing?.remove(it.path) }
-                        errors.notify(text, log = false)
-                    } else if (replaced == 0) {
                         Archives.discard(backup)
-                        errors.notify(text, log = false)
-                    } else {
-                        archiveUndo("$text, $replaced replaced", backup)
+                        files.forEach { it.deleteRecursively() }
+                        FileChanges.changed(*files.map { it.path }.toTypedArray())
                     }
+                    withContext(Dispatchers.Main) {
+                        val text = "${if (move) "Moved" else "Added"} ${files.size} to $archiveName"
+                        if (move) {
+                            files.forEach { listing?.remove(it.path) }
+                            errors.notify(text, log = false)
+                        } else if (replaced == 0) {
+                            Archives.discard(backup)
+                            errors.notify(text, log = false)
+                        } else {
+                            archiveUndo("$text, $replaced replaced", backup)
+                        }
+                    }
+                    ok = true
                 }
-                ok = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -185,7 +189,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         val job = coroutineContext[Job]
         return {
             job?.ensureActive()
-            if (FileOperations.ops.value.any { it.id == op.id && it.state == FileOperations.State.PAUSED }) kotlinx.coroutines.runBlocking { op.awaitRunning() }
+            if (FileOperations.ops.value.any { it.id == op.id && it.state == FileOperations.State.PAUSED }) kotlinx.coroutines.runBlocking(job ?: kotlin.coroutines.EmptyCoroutineContext) { op.awaitRunning() }
             job?.ensureActive()
         }
     }
@@ -537,25 +541,27 @@ internal class FileTransfers(private val vm: AppViewModel) {
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             var ok = false
             try {
-                // Bytes make the bar move inside large files; counted for plain copies, which write them all.
-                if (bytes != null) {
-                    // A device folder or a provider's folder can take a while to list.
-                    op.progress(0, total, "counting the size")
-                    op.total(bytesOrUnknown { bytes() })
-                }
-                val r = work { i, n, item -> op.progress(i, n, item) }
-                withContext(Dispatchers.Main) {
-                    when {
-                        r.failed.isEmpty() && undo != null && r.done > 0 ->
-                            errors.message(UiMessage("${if (move) "Moved" else "Copied"} ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, onDismiss = undoDismissed, important = true))
-                        r.failed.isEmpty() -> if (r.done > 0 || !quietIfNothing) errors.notify("${if (move) "Moved" else "Copied"} ${r.done} to $name", log = false)
-                        else -> {
-                            r.failed.forEach { (p, why) -> errors.readError(p, why) }
-                            errors.notify("${r.failed.size} of $total couldn't be ${if (move) "moved" else "copied"}: ${r.failed[0].second}", r.failed[0].first)
+                op.onDrive(destDir) {
+                    // Bytes make the bar move inside large files; counted for plain copies, which write them all.
+                    if (bytes != null) {
+                        // A device folder or a provider's folder can take a while to list.
+                        op.progress(0, total, "counting the size")
+                        op.total(bytesOrUnknown { bytes() })
+                    }
+                    val r = work { i, n, item -> op.progress(i, n, item) }
+                    withContext(Dispatchers.Main) {
+                        when {
+                            r.failed.isEmpty() && undo != null && r.done > 0 ->
+                                errors.message(UiMessage("${if (move) "Moved" else "Copied"} ${r.done} to $name", actionLabel = "Undo", durationMs = 5000, onAction = undo, onDismiss = undoDismissed, important = true))
+                            r.failed.isEmpty() -> if (r.done > 0 || !quietIfNothing) errors.notify("${if (move) "Moved" else "Copied"} ${r.done} to $name", log = false)
+                            else -> {
+                                r.failed.forEach { (p, why) -> errors.readError(p, why) }
+                                errors.notify("${r.failed.size} of $total couldn't be ${if (move) "moved" else "copied"}: ${r.failed[0].second}", r.failed[0].first)
+                            }
                         }
                     }
+                    ok = r.failed.isEmpty()
                 }
-                ok = r.failed.isEmpty()
             } finally {
                 op.finish(ok)
                 withContext(NonCancellable + Dispatchers.Main) { after() }
