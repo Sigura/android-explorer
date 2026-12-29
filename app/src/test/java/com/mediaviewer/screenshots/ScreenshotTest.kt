@@ -592,7 +592,7 @@ class ScreenshotTest {
             settle()
             org.junit.Assert.assertNull(ops.ops.value.first { it.id == copy.id }.cap)
             compose.onNodeWithContentDescription("Full speed: disk at 58 °C").assertExists()
-            compose.onAllNodesWithText("58 °C").assertCountEquals(1)
+            compose.onAllNodesWithText("58°").assertCountEquals(1)
             compose.onRoot().captureRoboImage(File("build/operations-panel-full-speed.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
             compose.onNodeWithContentDescription("Full speed: disk at 58 °C").performClick()
             settle()

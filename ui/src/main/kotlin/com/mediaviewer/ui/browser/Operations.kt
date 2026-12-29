@@ -25,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.clickable
@@ -118,14 +117,14 @@ private fun OperationRow(op: Op) {
             )
         }
         // Small buttons side by side: the row's text keeps the room (owner: the 48 dp buttons had too much padding).
-        if (op.throttle != null) HeatButton(op, 32.dp, 26.dp, 9.sp)
         PauseAndStop(op, 32.dp, 20.dp)
     }
 }
 
 @Composable
-private fun PauseAndStop(op: Op, size: Dp, iconSize: Dp, name: String? = null, gap: Dp = 0.dp) {
+private fun PauseAndStop(op: Op, size: Dp, iconSize: Dp, name: String? = null, gap: Dp = 0.dp, hot: Op? = op.takeIf { it.throttle != null }) {
     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        hot?.let { HeatButton(it, size, iconSize) }
         val paused = op.state == State.PAUSED
         val label = (if (paused) "Continue" else "Pause") + (name?.let { " $it" } ?: "")
         val stop = "Stop" + (name?.let { " $it" } ?: "")
@@ -139,17 +138,21 @@ private fun PauseAndStop(op: Op, size: Dp, iconSize: Dp, name: String? = null, g
 }
 
 /**
- * An operation's hot drive, beside its other buttons: the temperature over a faint ⚠ while it is slowed
- * down, the temperature alone at full speed; the words only in the tooltip (owner, 2026-12-29). Hover or
- * long press shows the details; a click lets it write at full speed, another slows it down again. Its
- * touch area is 48 dp whatever [size].
+ * An operation's hot drive, the first of its ⏸ and ✕ and the size of them (owner, 2026-12-29): the
+ * temperature over a faint ⚠ while it is slowed down, the temperature alone at full speed; the words only
+ * in the tooltip. Without a temperature (Android) the ⚠ shows alone. Hover or long press shows the
+ * details; a click lets it write at full speed, another slows it down again.
  */
 @Composable
-private fun HeatButton(op: Op, size: Dp, iconSize: Dp, fontSize: TextUnit) {
+private fun HeatButton(op: Op, size: Dp, iconSize: Dp) {
+    val short = heatShortOf(op)
+    val fontSize = (iconSize.value / 2).sp
     TipIconButton(heatDetailsOf(op), onClick = { FileOperations.fullSpeed(op.id, !op.fullSpeed) }, modifier = Modifier.size(size)) {
         Box(Modifier.semantics { contentDescription = heatOf(op) ?: "" }, contentAlignment = Alignment.Center) {
-            if (!op.fullSpeed) Icon(Icons.Rounded.Warning, contentDescription = null, tint = heatColor(op).copy(alpha = 0.3f), modifier = Modifier.size(iconSize))
-            Text(heatShortOf(op), color = heatColor(op), fontSize = fontSize, lineHeight = fontSize, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (!op.fullSpeed || short.isEmpty()) {
+                Icon(Icons.Rounded.Warning, contentDescription = null, tint = heatColor(op).copy(alpha = if (short.isEmpty()) 1f else 0.3f), modifier = Modifier.size(iconSize))
+            }
+            if (short.isNotEmpty()) Text(short, color = heatColor(op), fontSize = fontSize, lineHeight = fontSize, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -211,7 +214,6 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
             Text("Done", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             return@Row
         }
-        ops.firstOrNull { it.throttle != null }?.let { HeatButton(it, 32.dp, 14.dp, 9.sp) }
         val f = combinedFraction(ops)
         // The chart, small, of the operation that ends last: its time left is the bar's (owner, 2026-12-29).
         val charted = ops.filter { it.bytesTotal != null && it.samples.isNotEmpty() && it.fraction != null }
@@ -232,7 +234,7 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
         // A small queue (owner, 2026-12-29): the buttons act on the first running operation, else the first.
         val first = ops.firstOrNull { it.state == State.RUNNING && !it.queued } ?: ops.firstOrNull { it.state == State.RUNNING } ?: ops.first()
         // The gap keeps ✕'s 48 dp touch area off ⏸'s middle: without it a tap on ⏸ stopped the copy.
-        PauseAndStop(first, 24.dp, 16.dp, name = first.title.takeIf { ops.size > 1 }, gap = 8.dp)
+        PauseAndStop(first, 24.dp, 16.dp, name = first.title.takeIf { ops.size > 1 }, gap = 8.dp, hot = ops.firstOrNull { it.throttle != null })
     }
 }
 
@@ -326,10 +328,10 @@ internal fun heatOf(op: Op): String? {
     return (if (op.fullSpeed) "Full speed: " else "Slowed down: ") + hot
 }
 
-/** `58 °C`, or on Android the thermal status: `moderate`. */
+/** `58°`, small enough for a button; empty on Android, which has a status and no temperature. */
 internal fun heatShortOf(op: Op): String {
     val h = op.throttle?.heat ?: return ""
-    return if (h.celsius) "${h.value.roundToInt()} °C" else h.status ?: ""
+    return if (h.celsius) "${h.value.roundToInt()}°" else ""
 }
 
 /** `Slowed down: disk at 58 °C` / `sda: 58 °C, limit 60 °C` / `21 MB/s instead of about 100 MB/s` / `Click for full speed`, one to a line. */
