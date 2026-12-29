@@ -180,10 +180,11 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
             return@Row
         }
         val f = combinedFraction(ops)
-        val one = ops.singleOrNull()
+        // The chart, small, of the operation that ends last: its time left is the bar's (owner, 2026-12-29).
+        val charted = ops.filter { it.bytesTotal != null && it.samples.isNotEmpty() && it.fraction != null }
+            .maxByOrNull { if (it.state == State.RUNNING) it.leftMs ?: 0L else -1L }
         when {
-            // One operation with its speeds: the chart, small.
-            one != null && one.bytesTotal != null && one.samples.isNotEmpty() && f != null -> SpeedChart(one, f, Modifier.width(120.dp).height(16.dp))
+            charted != null -> SpeedChart(charted, charted.fraction!!, Modifier.width(120.dp).height(16.dp))
             f != null -> LinearProgressIndicator(progress = { f }, modifier = Modifier.width(120.dp))
             else -> LinearProgressIndicator(Modifier.width(120.dp))
         }

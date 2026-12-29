@@ -602,9 +602,15 @@ class ScreenshotTest {
     fun operationsShowOnOtherScreens() {
         val dir = File(storage, "Documents").apply { mkdirs() }
         val file = File(dir, "Notes.txt").apply { writeText("Shopping list\n") }
+        var now = 0L
+        com.mediaviewer.data.fs.FileOperations.clock = { now }
         val copy = com.mediaviewer.data.fs.FileOperations.start(com.mediaviewer.data.fs.FileOperations.Kind.COPY, "Copying 2 items to Photos", count = 2, bytesTotal = 10_000_000L) {}
         copy.progress(0, 2, "IMG_0001.jpg")
-        copy.addBytes(4_000_000L)
+        // 4 s of copying, so the bar has speeds to draw.
+        repeat(8) { k ->
+            now += 500
+            copy.addBytes(300_000L + 60_000L * k)
+        }
         try {
             lateinit var model: AppViewModel
             // An earlier test's last folder would open again; this one starts at home.
@@ -637,6 +643,7 @@ class ScreenshotTest {
             compose.onNodeWithText("Done").assertDoesNotExist()
         } finally {
             copy.finish()
+            com.mediaviewer.data.fs.FileOperations.clock = { System.nanoTime() / 1_000_000 }
         }
     }
 
