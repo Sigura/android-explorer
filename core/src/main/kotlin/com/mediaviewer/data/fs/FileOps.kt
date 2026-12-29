@@ -17,14 +17,17 @@ import kotlin.coroutines.coroutineContext
  */
 /**
  * Files the app wrote, moved, renamed or deleted, for the media index (`MediaScan`): Android 8–10
- * don't notice changes made through file paths, so galleries and Recent files would go stale.
+ * don't notice changes made through file paths, so galleries and Recent files would go stale. Folder
+ * sizes ([FolderSizes]) follow them too.
  * Plain Kotlin here, so this code stays free of Android APIs.
  */
 object FileChanges {
     @Volatile var listener: (List<String>) -> Unit = {}
 
     fun changed(vararg paths: String) {
-        if (paths.isNotEmpty()) listener(paths.toList())
+        if (paths.isEmpty()) return
+        listener(paths.toList())
+        FolderSizes.shared.changed(paths.toList())
     }
 }
 

@@ -5,6 +5,7 @@ import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.RecentFilesSource
+import com.mediaviewer.data.fs.DriveReaders
 import com.mediaviewer.data.fs.ThermalSource
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.TrashPlace
@@ -47,6 +48,9 @@ interface AppServices {
 
     /** Drive temperatures, to slow down writes to a hot drive; null where there are none. */
     val thermal: ThermalSource? get() = null
+
+    /** How many folders of a drive the disk usage view reads at once. */
+    val driveReaders: DriveReaders get() = DriveReaders { 1 }
 
     /** Whether the app may read all files (Android's all-files access). */
     fun hasStoragePermission(): Boolean

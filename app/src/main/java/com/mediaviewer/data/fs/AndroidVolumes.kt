@@ -64,3 +64,9 @@ class AndroidThermal(context: Context) : ThermalSource {
 
     private fun statusName(s: Int) = listOf("cool", "light", "moderate", "severe", "critical", "emergency", "shutdown")[s]
 }
+
+/** Folders read at once for the disk usage view: half the cores, 2 to 4, on the phone's own storage; 1 on an SD card or USB drive. */
+object AndroidReaders : DriveReaders {
+    override fun of(drive: String): Int =
+        if (drive.startsWith("/storage/emulated/") || drive.startsWith("/data/")) (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4) else 1
+}

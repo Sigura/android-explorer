@@ -133,4 +133,28 @@ class LinuxVolumesTest {
         assertNull(thermal.read("/media/u/stick"))
         assertNull(thermal.read("/run/user"))
     }
+
+    /** One reader on a spinning disk, a USB stick and a tmpfs; more on the NVMe drive. */
+    @Test
+    fun foldersReadAtOnceByDrive() {
+        val mounts = tmp.newFile("mounts").apply {
+            writeText(
+                """
+                /dev/dm-0 / ext4 rw,relatime 0 0
+                tmpfs /run tmpfs rw 0 0
+                /dev/sda1 /media/u/Back\040up ext4 rw 0 0
+                /dev/sdb1 /media/u/stick vfat rw 0 0
+                """.trimIndent(),
+            )
+        }
+        val sys = sysfs()
+        write(File(sys, "block/sda/queue/rotational"), "1\n")
+        write(File(sys, "block/nvme0n1/queue/rotational"), "0\n")
+        write(File(sys, "block/sdb/queue/rotational"), "0\n")
+        val readers = SysfsReaders(sys, mounts)
+        assertEquals(1, readers.of("/media/u/Back up"))
+        assertEquals(1, readers.of("/media/u/stick"))
+        assertEquals(1, readers.of("/run/user"))
+        assertEquals((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4), readers.of("/home/u"))
+    }
 }
