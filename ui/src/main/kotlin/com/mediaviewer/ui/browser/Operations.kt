@@ -112,15 +112,21 @@ private fun OperationRow(op: Op) {
             )
         }
         // Small buttons side by side: the row's text keeps the room (owner: the 48 dp buttons had too much padding).
-        Row {
-            val paused = op.state == State.PAUSED
-            val label = if (paused) "Continue" else "Pause"
-            TipIconButton(label, onClick = { if (paused) FileOperations.resume(op.id) else FileOperations.pause(op.id) }, modifier = Modifier.size(32.dp)) {
-                Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = label, modifier = Modifier.size(20.dp))
-            }
-            TipIconButton("Stop", onClick = { FileOperations.stop(op.id) }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Stop", modifier = Modifier.size(20.dp))
-            }
+        PauseAndStop(op, 32.dp, 20.dp)
+    }
+}
+
+@Composable
+private fun PauseAndStop(op: Op, size: Dp, iconSize: Dp, name: String? = null, gap: Dp = 0.dp) {
+    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        val paused = op.state == State.PAUSED
+        val label = (if (paused) "Continue" else "Pause") + (name?.let { " $it" } ?: "")
+        val stop = "Stop" + (name?.let { " $it" } ?: "")
+        TipIconButton(label, onClick = { if (paused) FileOperations.resume(op.id) else FileOperations.pause(op.id) }, modifier = Modifier.size(size)) {
+            Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = label, modifier = Modifier.size(iconSize))
+        }
+        TipIconButton(stop, onClick = { FileOperations.stop(op.id) }, modifier = Modifier.size(size)) {
+            Icon(Icons.Rounded.Close, contentDescription = stop, modifier = Modifier.size(iconSize))
         }
     }
 }
@@ -188,7 +194,18 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
             f != null -> LinearProgressIndicator(progress = { f }, modifier = Modifier.width(120.dp))
             else -> LinearProgressIndicator(Modifier.width(120.dp))
         }
-        Text(summaryOf(ops), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(
+            summaryOf(ops),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        // A small queue (owner, 2026-12-29): the buttons act on the first running operation, else the first.
+        val first = ops.firstOrNull { it.state == State.RUNNING } ?: ops.first()
+        // The gap keeps ✕'s 48 dp touch area off ⏸'s middle: without it a tap on ⏸ stopped the copy.
+        PauseAndStop(first, 24.dp, 16.dp, name = first.title.takeIf { ops.size > 1 }, gap = 8.dp)
     }
 }
 
