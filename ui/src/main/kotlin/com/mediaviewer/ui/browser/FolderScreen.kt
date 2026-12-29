@@ -69,6 +69,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -83,6 +84,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -155,6 +157,7 @@ import com.mediaviewer.domain.FileSearch
 import com.mediaviewer.domain.ListenStatus
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SortBy
+import com.mediaviewer.data.fs.FolderSizes
 import com.mediaviewer.domain.SortSpec
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
@@ -239,7 +242,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         value = if (re == null) null else withContext(Dispatchers.Default) { FileSearch.keepNames(listed, re) }
     }
     val filtering = filter.isNotEmpty()
-    val entries = if (filtering) filtered ?: listed else listed
+    val found = if (filtering) filtered ?: listed else listed
     val status by listing.status.collectAsState()
     val focusTarget by vm.focusTarget.collectAsState()
     val volumes by vm.volumes.collectAsState()
@@ -253,7 +256,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val writable = !remote || archiveWritable
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
-    val realFolder = remember(listing.path, entries) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
+    val realFolder = remember(listing.path, found) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
     // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
     val makeIn = when {
@@ -261,8 +264,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         inRecent -> realFolder
         else -> listing.path
     }
-    val bookFolder = if (!inRecent) listing.path else remember(realFolder, entries) { realFolder?.takeIf { r -> entries.all { File(it.path).parent == r } } }
-    val sort by vm.folderSort.collectAsState()
+    val bookFolder = if (!inRecent) listing.path else remember(realFolder, found) { realFolder?.takeIf { r -> found.all { File(it.path).parent == r } } }
+    val folderSort by vm.folderSort.collectAsState()
+    // Disk usage (owner, 2026-12-29): only where there are real folders to count.
+    val disk = vm.diskUsage && !remote && !inRecent
+    val sort = if (disk) folderSort.copy(by = SortBy.SIZE, descending = true) else folderSort
+    LaunchedEffect(disk, listing.path) { if (disk) withContext(Dispatchers.IO) { FolderSizes.shared.show(listing.path) } }
+    val usage = diskUsage(found, on = disk)
+    // Biggest first while counting goes on; the arrows, ranges and the grid all follow this order.
+    val entries = usage?.order ?: found
     val nowPlaying by vm.bookPlayer.state.collectAsState()
     val playingPath = nowPlaying?.path?.takeIf { p -> if (inRecent) entries.any { it.path == p } else nowPlaying?.folder == bookFolder }
     // Books among the subfolders (todo §10.1): read again when playback pauses, changes file or book.
@@ -404,10 +414,19 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             if (folders == 1) "1 folder" else "$folders folders",
             when (files) { 0 -> null; 1 -> "1 file"; else -> "$files files" },
         ).joinToString(" and ")
+        // Counted by the disk usage view: how much goes, once every folder is counted to the end.
+        val counted = list.filter { it.isFolder }.map { FolderSizes.shared.size(it.path) }
+        val sizeNote = if (counted.all { it?.done == true }) {
+            val files = list.count { !it.isFolder } + counted.sumOf { it!!.files }
+            val bytes = list.filter { !it.isFolder }.sumOf { it.size } + counted.sumOf { it!!.bytes }
+            " ${if (files == 1L) "1 file" else "$files files"}, ${TextFormat.size(bytes)}."
+        } else {
+            ""
+        }
         AlertDialog(
             onDismissRequest = { browser.confirmDelete = null },
             title = { Text(if (list.size == 1) "Delete ${list[0].name}?" else "Delete $what?") },
-            text = { Text("Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash. Undo stays for 5 seconds.") },
+            text = { Text("Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash.$sizeNote Undo stays for 5 seconds.") },
             confirmButton = { TextButton(onClick = { browser.delete(list, confirmed = true) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { browser.confirmDelete = null }) { Text("Cancel") } },
         )
@@ -675,14 +694,17 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             .focusable(),
     ) {
         val tileDp = if (settings.tileAuto) autoTileDp(maxWidth, isTv) else settings.tileDp
-        val details = settings.detailsView && wide
+        // The disk usage view is a details view, on phones too: its sizes and bars need the rows.
+        val details = disk || settings.detailsView && wide
         val columns = if (details) 1 else max(1, (maxWidth / tileDp.dp).toInt())
         val headerH = if (details) DETAILS_HEADER_HEIGHT else 0.dp
         // Counts and sizes under the folder, in desktop-sized windows (todo §14).
         val statusH = if (wide && !isTv) STATUS_HEIGHT else 0.dp
         val nameNeed = if (details) detailsNameWidth(entries) else 0.dp
         val emptyColumns = remember(entries) { DetailsColumn.emptyIn(entries) }
-        val detailsColumns = remember(maxWidth, nameNeed, settings.detailsHidden, emptyColumns) { DetailsColumns(maxWidth, nameNeed, settings.detailsHidden + emptyColumns) }
+        // Size always shows in the disk usage view, even when turned off in Settings.
+        val hiddenColumns = settings.detailsHidden + emptyColumns - (if (disk) setOf(DetailsColumn.SIZE.key) else emptySet())
+        val detailsColumns = remember(maxWidth, nameNeed, hiddenColumns) { DetailsColumns(maxWidth, nameNeed, hiddenColumns) }
         val agoNow = agoClock(entries, on = details && detailsColumns.date)
         layout[0] = tileDp
         layout[1] = columns
@@ -739,7 +761,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 }
                 items(entries, key = { it.path }, contentType = { if (details) "row" else it.type }) { e ->
                     if (details) {
-                        DetailsRow(e, browser, gate, detailsColumns, agoNow, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
+                        DetailsRow(e, browser, gate, detailsColumns, agoNow, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT), usage = usage)
                         return@items
                     }
                     EntryTile(
@@ -858,7 +880,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         filterBar = true
                         filterFocus++
                     },
-                    details = if (wide) details else null,
+                    details = if (wide && !disk) details else null,
+                    diskUsage = if (remote || inRecent) null else disk,
                     panelButton = wide && !isTv,
                     sort = SortChoice(
                         sort, own = listing.path in folderSorts, open = sortMenu,
@@ -1167,6 +1190,8 @@ private fun TopBar(
     details: Boolean? = null,
     /** Windows wide enough for the home panel: its show / hide button. */
     panelButton: Boolean = false,
+    /** The disk usage view's button, on or off; null where nothing can be counted (devices, archives, recent files). */
+    diskUsage: Boolean? = null,
 ) {
     val statusTop = topInset()
     // Inside an archive (todo §14.1) that can't be changed: RAR (todo §14.12).
@@ -1225,7 +1250,17 @@ private fun TopBar(
                 }
             }
             val setTile: (Int) -> Unit = { dp -> vm.settingsStore.update { it.copy(tileDp = dp, tileAuto = false) } }
-            if (compact) {
+            if (diskUsage != null) {
+                TipIconButton(if (diskUsage) "Disk usage: on" else "Disk usage", onClick = vm::toggleDiskUsage) {
+                    Icon(
+                        Icons.Rounded.PieChart, contentDescription = "Disk usage",
+                        tint = if (diskUsage) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    )
+                }
+            }
+            if (diskUsage == true) {
+                // Sizes decide the order; the slider and Sort would do nothing.
+            } else if (compact) {
                 // Phones: the slider would squeeze the breadcrumbs; it opens from a button instead.
                 var open by remember { mutableStateOf(false) }
                 Box {

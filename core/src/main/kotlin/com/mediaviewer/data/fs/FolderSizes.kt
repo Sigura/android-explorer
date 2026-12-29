@@ -52,6 +52,8 @@ class FolderSizes(
     private class Heat(var readMs: Long? = null, var warm: Boolean = false, var hot: Boolean = false)
 
     private val lock = Any()
+    /** One write of [store] at a time; taken before [lock], never inside it. */
+    private val saveLock = Any()
     private val nodes = HashMap<String, Node>()
     /** Folders waiting to be read, by drive; sorted by path, so a folder's tree is one range. */
     private val pending = HashMap<String, TreeSet<String>>()
@@ -62,6 +64,9 @@ class FolderSizes(
     private var focus: String? = null
     @Volatile private var on = false
     @Volatile private var tickMs = 0L
+
+    /** Where the counts are kept between runs: written each time reading stops, read by [load]. */
+    @Volatile private var store: File? = null
 
     /** Drive temperatures; null: reading never slows down for heat. */
     @Volatile var thermal: ThermalSource? = null
@@ -120,6 +125,83 @@ class FolderSizes(
             }
         }
         spawnAll()
+    }
+
+    /**
+     * Takes the counts kept in [file] from an earlier run, and keeps them there from now on. They are
+     * checked as folders are shown again ([show]): a folder whose modified time changed is read again.
+     * Blocking.
+     */
+    fun load(file: File) {
+        // Held through the read and the merge: a save meanwhile would write over the file with less.
+        synchronized(saveLock) { loadLocked(file) }
+        tick(force = true)
+    }
+
+    private fun loadLocked(file: File) {
+        // Another window of this run loaded it already.
+        if (store == file) return
+        store = file
+        if (!file.exists()) return
+        val read = try {
+            java.io.DataInputStream(file.inputStream().buffered()).use { input ->
+                if (input.readInt() != STORE_VERSION) return
+                List(input.readInt()) {
+                    val n = Node(input.readUTF(), null, input.readLong().takeIf { it != NO_DEV })
+                    n.own = input.readLong()
+                    n.ownFiles = input.readLong()
+                    n.mtime = input.readLong()
+                    n.listed = input.readBoolean()
+                    n
+                }
+            }
+        } catch (e: IOException) {
+            Log.w("FolderSizes", "Can't read the kept folder sizes from $file", e)
+            return
+        }
+        synchronized(lock) {
+            val fresh = read.filter { it.path !in nodes }
+            fresh.forEach { nodes[it.path] = it }
+            for (n in fresh) {
+                n.bytes = n.own
+                n.files = n.ownFiles
+                n.left = if (n.listed) 0 else 1
+                if (!n.listed) queue(n.path)
+            }
+            // The deepest first, so each folder's tree is summed before it is added to its parent.
+            for (n in fresh.sortedByDescending { p -> p.path.count { it == '/' } }) {
+                val parent = nodes[File(n.path).parent ?: continue]?.takeIf { it.listed } ?: continue
+                n.parent = parent
+                parent.children[File(n.path).name] = n
+                add(parent, n.bytes, n.files, n.left)
+            }
+        }
+    }
+
+    private class Saved(val path: String, val dev: Long, val own: Long, val files: Long, val mtime: Long, val listed: Boolean)
+
+    private fun save(): Unit = synchronized(saveLock) {
+        val file = store ?: return
+        val all = synchronized(lock) { nodes.values.map { Saved(it.path, it.dev as? Long ?: NO_DEV, it.own, it.ownFiles, it.mtime, it.listed) } }
+        val tmp = File(file.path + ".part")
+        try {
+            java.io.DataOutputStream(tmp.outputStream().buffered()).use { out ->
+                out.writeInt(STORE_VERSION)
+                out.writeInt(all.size)
+                for (r in all) {
+                    out.writeUTF(r.path)
+                    out.writeLong(r.dev)
+                    out.writeLong(r.own)
+                    out.writeLong(r.files)
+                    out.writeLong(r.mtime)
+                    out.writeBoolean(r.listed)
+                }
+            }
+            if (!tmp.renameTo(file)) throw IOException("Can't rename $tmp")
+        } catch (e: IOException) {
+            Log.w("FolderSizes", "Can't keep the folder sizes in $file", e)
+            tmp.delete()
+        }
     }
 
     fun size(path: String): Size? = synchronized(lock) { nodes[path]?.let { Size(it.bytes, it.files, it.left == 0) } }
@@ -181,8 +263,12 @@ class FolderSizes(
                 spawnAll()
             }
         } finally {
-            synchronized(lock) { running[drive] = (running[drive] ?: 1) - 1 }
+            val last = synchronized(lock) {
+                running[drive] = (running[drive] ?: 1) - 1
+                running.values.all { it == 0 }
+            }
             tick(force = true)
+            if (last) save()
         }
     }
 
@@ -376,5 +462,7 @@ class FolderSizes(
         const val WARM_PAUSE_MS = 50L
 
         private val UNIX = "unix" in FileSystems.getDefault().supportedFileAttributeViews()
+        private const val STORE_VERSION = 1
+        private const val NO_DEV = Long.MIN_VALUE
     }
 }
