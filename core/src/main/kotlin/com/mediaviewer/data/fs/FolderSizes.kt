@@ -77,12 +77,28 @@ class FolderSizes(
     val version: StateFlow<Long> = _version.asStateFlow()
 
     /** Starts reading what waits, or ([on] false) stops after the folders being read; what was counted stays. */
+    private var users = 0
+
+    /**
+     * A window turns its disk usage view on or ([on] false) off: reading goes on while any window has it
+     * on, so turning it off in one Linux window doesn't stop the count another one shows.
+     */
+    fun use(on: Boolean) {
+        val any = synchronized(lock) {
+            users = (users + if (on) 1 else -1).coerceAtLeast(0)
+            users > 0
+        }
+        enable(any)
+    }
+
     fun enable(on: Boolean) {
         val drives = synchronized(lock) {
             this.on = on
             if (on) pending.filterValues { it.isNotEmpty() }.keys.toList() else emptyList()
         }
         drives.forEach(::spawn)
+        // Turned off (the last window closing, too): a save waiting for its 30 s is written now.
+        if (!on && saveQueued) Thread({ save() }, "folder sizes save").apply { isDaemon = true }.start()
     }
 
     /**
@@ -178,6 +194,36 @@ class FolderSizes(
         }
     }
 
+    @Volatile private var savedMs: Long? = null
+    @Volatile private var saveQueued = false
+
+    /**
+     * [save] now, or at most once every [SAVE_MS]: with the view on, every finished copy reads a folder
+     * again, and the whole cache would be written each time.
+     */
+    private fun saveSoon() {
+        val wait = savedMs?.let { SAVE_MS - (clock() - it) } ?: 0
+        if (wait <= 0) {
+            savedMs = clock()
+            save()
+            return
+        }
+        synchronized(saveLock) {
+            if (saveQueued) return
+            saveQueued = true
+        }
+        Thread({
+            Thread.sleep(wait)
+            synchronized(saveLock) { saveQueued = false }
+            savedMs = clock()
+            save()
+        }, "folder sizes save").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+            start()
+        }
+    }
+
     private class Saved(val path: String, val dev: Long, val own: Long, val files: Long, val mtime: Long, val listed: Boolean)
 
     private fun save(): Unit = synchronized(saveLock) {
@@ -268,7 +314,7 @@ class FolderSizes(
                 running.values.all { it == 0 }
             }
             tick(force = true)
-            if (last) save()
+            if (last) saveSoon()
         }
     }
 
@@ -456,6 +502,8 @@ class FolderSizes(
         val shared = FolderSizes()
 
         const val TICK_MS = 150L
+        /** The cache is written at most this often. */
+        const val SAVE_MS = 30_000L
         /** How often a drive an operation writes to, or a hot one, is looked at again. */
         const val OPERATION_WAIT_MS = 500L
         /** The pause after each folder while the drive is warm. */

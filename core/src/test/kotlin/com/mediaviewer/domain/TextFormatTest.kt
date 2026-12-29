@@ -28,6 +28,17 @@ class TextFormatTest {
         assertEquals("Nothing here", TextFormat.folderStatus(emptyList(), emptySet(), 0))
     }
 
+    /** The disk usage view: folders' counted bytes go into the size, with "counting…" until they are done. */
+    @Test fun folderStatusWithCountedFolders() {
+        val dir = FileEntry("/d/Trips", "Trips", MediaType.FOLDER, 4096, 0)
+        val a = FileEntry("/d/a.jpg", "a.jpg", MediaType.IMAGE, 3 * 1024 * 1024, 0)
+        val bytes = { e: FileEntry -> if (e.isFolder) 7L * 1024 * 1024 else e.size }
+        assertEquals("1 folder, 1 file: 10.0 MB", TextFormat.folderStatus(listOf(dir, a), emptySet(), 2, bytes))
+        assertEquals("1 folder, 1 file: 10.0 MB, counting…", TextFormat.folderStatus(listOf(dir, a), emptySet(), 2, bytes) { it.isFolder })
+        assertEquals("1 of 2 selected: 1 folder: 7.0 MB", TextFormat.folderStatus(listOf(dir, a), setOf(dir.path), 2, bytes))
+        assertEquals("Nothing here", TextFormat.folderStatus(emptyList(), emptySet(), 0, bytes))
+    }
+
     @Test fun agoInWords() {
         val now = 1_000_000_000_000L
         assertEquals("0 s ago", TextFormat.ago(now - 400, now))
