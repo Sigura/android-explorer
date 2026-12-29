@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.ui.browser.OperationsBar
+import com.mediaviewer.ui.browser.ReportPresses
 import com.mediaviewer.ui.playback.LocalMiniPlayerHeight
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.LocalUiPlatform
@@ -68,6 +69,7 @@ val HOME_PANEL_MIN_WIDTH = 840.dp
 fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> Unit) {
     val shown by vm.settings.collectAsState()
     var panelFocused by remember { mutableStateOf(false) }
+    ReportPresses {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -134,6 +136,7 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
                     }),
             )
         }
+    }
     }
 }
 

@@ -1,6 +1,24 @@
 package com.mediaviewer.ui.browser
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -150,12 +168,17 @@ private fun SpeedChart(op: Op, fraction: Float, modifier: Modifier) {
  * a click shows the panel.
  */
 @Composable
-fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = Modifier, done: Boolean = false) {
     Row(
         modifier.clickable(onClickLabel = "Show operations", onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (done) Icon(Icons.Rounded.Check, contentDescription = "Done", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        if (ops.isEmpty()) {
+            Text("Done", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            return@Row
+        }
         val f = combinedFraction(ops)
         val one = ops.singleOrNull()
         when {
@@ -168,14 +191,62 @@ fun OperationsSummary(ops: List<Op>, onClick: () -> Unit, modifier: Modifier = M
     }
 }
 
-/** The operations as one strip, for screens without the information panel: a tap opens their list above it. */
+/**
+ * The operations as one strip, for screens without the information panel: a tap opens their list above
+ * it, a tap anywhere else closes it again.
+ */
 @Composable
 fun OperationsBar(ops: List<Op>, modifier: Modifier = Modifier, height: Dp = 32.dp) {
-    if (ops.isEmpty()) return
+    val done = rememberJustSucceeded()
+    if (ops.isEmpty() && !done) return
     var open by remember { mutableStateOf(false) }
-    Column(modifier) {
-        if (open) OperationsList(ops, Modifier.fillMaxWidth().heightIn(max = 320.dp))
-        OperationsSummary(ops, onClick = { open = !open }, modifier = Modifier.fillMaxWidth().height(height))
+    val bounds = remember { arrayOf(Rect.Zero) }
+    if (open) {
+        val presses = LocalPresses.current
+        LaunchedEffect(presses) { presses.collect { if (!bounds[0].contains(it)) open = false } }
+    }
+    Column(modifier.onGloballyPositioned { bounds[0] = it.boundsInWindow() }) {
+        if (open && ops.isNotEmpty()) OperationsList(ops, Modifier.fillMaxWidth().heightIn(max = 320.dp))
+        OperationsSummary(ops, onClick = { open = !open }, modifier = Modifier.fillMaxWidth().height(height), done = done)
+    }
+}
+
+/** True for a moment after an operation ends well: the bars show a ✓ (owner, 2026-12-29). */
+@Composable
+fun rememberJustSucceeded(): Boolean {
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        FileOperations.succeeded.collectLatest {
+            done = true
+            delay(DONE_MS)
+            done = false
+        }
+    }
+    return done
+}
+
+private const val DONE_MS = 2000L
+
+/** Presses anywhere in the window, in window coordinates, seen before the screens handle them. */
+val LocalPresses = staticCompositionLocalOf<SharedFlow<Offset>> { MutableSharedFlow() }
+
+/** Reports the presses on [content] to [LocalPresses] without taking them, so the press still does what it does. */
+@Composable
+fun ReportPresses(content: @Composable () -> Unit) {
+    val presses = remember { MutableSharedFlow<Offset>(extraBufferCapacity = 4) }
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { at[0] = it }
+            .pointerInput(presses) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    at[0]?.takeIf { it.isAttached }?.let { presses.tryEmit(it.localToWindow(down.position)) }
+                }
+            },
+    ) {
+        CompositionLocalProvider(LocalPresses provides presses, content = content)
     }
 }
 

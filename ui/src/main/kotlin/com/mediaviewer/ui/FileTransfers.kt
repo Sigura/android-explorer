@@ -41,6 +41,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
             onStop = { job?.cancel() },
         )
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
+            var ok = false
             try {
                 // What is left is written again.
                 op.total(bytesOrUnknown { Archives.contentSize(archive) - bytesIn(entries) })
@@ -53,8 +54,9 @@ internal class FileTransfers(private val vm: AppViewModel) {
                 withContext(Dispatchers.Main) {
                     archiveUndo(if (entries.size == 1) "Deleted ${entries[0].name}" else "Deleted ${entries.size} items", backup) { onRestored(entries) }
                 }
+                ok = true
             } finally {
-                op.finish()
+                op.finish(ok)
             }
         }
     }
@@ -107,6 +109,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
         )
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
             val staging = File(Archives.cacheDir ?: File(System.getProperty("java.io.tmpdir")), "adding-${System.nanoTime()}")
+            var ok = false
             try {
                 val files = local ?: run {
                     // Copied into the staging folder, then copied again into the archive with what it holds.
@@ -143,12 +146,13 @@ internal class FileTransfers(private val vm: AppViewModel) {
                         archiveUndo("$text, $replaced replaced", backup)
                     }
                 }
+                ok = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 errors.notify("Couldn't add to $archiveName: ${e.message}", destDir, important = true)
             } finally {
-                op.finish()
+                op.finish(ok)
                 staging.deleteRecursively()
                 withContext(NonCancellable + Dispatchers.Main) { after() }
             }
@@ -531,6 +535,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
             onStop = { job?.cancel() },
         )
         job = FileOperations.scope.launch(FileOperations.Context(op)) {
+            var ok = false
             try {
                 // Bytes make the bar move inside large files; counted for plain copies, which write them all.
                 if (bytes != null) {
@@ -550,8 +555,9 @@ internal class FileTransfers(private val vm: AppViewModel) {
                         }
                     }
                 }
+                ok = r.failed.isEmpty()
             } finally {
-                op.finish()
+                op.finish(ok)
                 withContext(NonCancellable + Dispatchers.Main) { after() }
             }
         }

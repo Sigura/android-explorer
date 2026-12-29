@@ -592,7 +592,10 @@ class ScreenshotTest {
         }
     }
 
-    /** Operations as a bar on the home screen and in the editor; a tap opens their list. Images go to build/. */
+    /**
+     * Operations as a bar on the home screen and in the editor; a tap opens their list, a tap elsewhere
+     * closes it, and a ✓ shows for a moment when one ends well. Images go to build/.
+     */
     @OptIn(ExperimentalRoborazziApi::class)
     @Test
     @Config(qualifiers = "w1280dp-h800dp-mdpi")
@@ -604,11 +607,15 @@ class ScreenshotTest {
         copy.addBytes(4_000_000L)
         try {
             lateinit var model: AppViewModel
-            launch { vm -> model = vm }
+            // An earlier test's last folder would open again; this one starts at home.
+            launch { vm -> model = vm; vm.goRoot() }
             compose.onNodeWithText("Copying 2 items to Photos", substring = true).assertExists().performClick()
             settle()
             compose.onNodeWithText("1 operation").assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-home.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            compose.onNodeWithText("Choose a folder").performClick()
+            settle()
+            compose.onNodeWithText("1 operation").assertDoesNotExist()
             compose.runOnUiThread {
                 model.openFolder(dir.path)
                 model.openText(FolderScanner.entryFor(file, showHidden = false)!!, orElse = { error("not text") })
@@ -620,6 +627,14 @@ class ScreenshotTest {
             settle()
             compose.onNodeWithText("1 operation").assertExists()
             compose.onRoot().captureRoboImage(File("build/operations-editor.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            copy.finish(ok = true)
+            compose.mainClock.advanceTimeBy(500)
+            compose.waitForIdle()
+            compose.onNodeWithText("Done").assertExists()
+            compose.onRoot().captureRoboImage(File("build/operations-done.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            compose.mainClock.advanceTimeBy(3000)
+            compose.waitForIdle()
+            compose.onNodeWithText("Done").assertDoesNotExist()
         } finally {
             copy.finish()
         }

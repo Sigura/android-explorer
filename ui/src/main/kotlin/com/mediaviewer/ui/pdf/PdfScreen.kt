@@ -491,10 +491,12 @@ fun PdfScreen(vm: AppViewModel, screen: Screen.Pdf) {
                 }
             }
             // Reading with the bars hidden, as in the slideshow: they come back with the bars.
-            OperationsBar(
-                if (bars) operations else emptyList(),
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).windowInsetsPadding(WindowInsets.navigationBars),
-            )
+            if (bars) {
+                OperationsBar(
+                    operations,
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).windowInsetsPadding(WindowInsets.navigationBars),
+                )
+            }
         }
         if (state.goTo) GoToDialog(state.pageCount, view.page(), onGo = { view.goTo(it); state.goTo = false }, onDismiss = { state.goTo = false })
     }
