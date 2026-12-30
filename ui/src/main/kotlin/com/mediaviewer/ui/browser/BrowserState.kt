@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import androidx.lifecycle.viewModelScope
 import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.domain.OpenWith
@@ -53,6 +54,9 @@ class BrowserState(
 
     /** 1 with the back tile in front of the entries, 0 in a top folder, which has none. */
     var lead = 1
+
+    /** An arrow at the grid's edge from the focused item: true when it took the focus out (side panel, top bar). */
+    var leaveGrid: (Key) -> Boolean = { false }
 
     /** The folder's favourites, in the order on screen; worked out once per listing or favourites change (see [favouritesOf]). */
     var shownFavourites: List<String> = emptyList()

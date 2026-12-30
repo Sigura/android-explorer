@@ -354,7 +354,9 @@ fun TileFrame(
                                 val move = pendingMove
                                 pendingMove = 0
                                 input.keyStep = null
-                                if (move != 0) focusManager.moveFocus(if (move < 0) FocusDirection.Left else FocusDirection.Right)
+                                if (move != 0 && !browser.leaveGrid(if (move < 0) Key.DirectionLeft else Key.DirectionRight)) {
+                                    focusManager.moveFocus(if (move < 0) FocusDirection.Left else FocusDirection.Right)
+                                }
                                 true
                             }
                             else -> false

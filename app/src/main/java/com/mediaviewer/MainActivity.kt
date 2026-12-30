@@ -282,6 +282,13 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> event.action == KeyEvent.ACTION_DOWN
             else -> event.isShiftPressed
         }
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            // Compose spends an unhandled Back on moving the focus out to the enclosing focusable
+            // (FocusDirection.Exit), so with a TV remote every Back took two presses. Screens take Back
+            // through BackHandler only, so it goes there straight away.
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             // DeX: an unconsumed right-click arrives as Back (README §3.9).
             if (SystemClock.uptimeMillis() - MouseBack.lastSecondaryPress < MouseBack.RIGHT_CLICK_BACK_MS) return true

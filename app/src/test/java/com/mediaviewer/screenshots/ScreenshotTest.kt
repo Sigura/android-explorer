@@ -43,6 +43,7 @@ import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.data.settings.MouseMode
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.ui.AppViewModel
+import com.mediaviewer.ui.Screen
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -63,6 +64,7 @@ class ScreenshotTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     private val out = File("../docs/screenshots")
+    private var activity: android.app.Activity? = null
     private val storage by lazy { ShadowEnvironment.addExternalDir("emulated/0") }
 
     @Test
@@ -905,8 +907,71 @@ class ScreenshotTest {
         capture("editor.png")
     }
 
-    /** Starts the app with all-files access granted, then [show]s a screen and lets thumbnails load. */
-    private fun launch(show: (AppViewModel) -> Unit) {
+    /** Not a screenshot: a TV remote (arrows, OK, Back) gets from the side panel into a folder, opens a picture and comes back. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    fun tvRemoteGoesBetweenPanelAndFiles() {
+        val root = File(storage, "TvRemote").apply { mkdirs() }
+        val dirs = listOf("Alps", "Coast", "Lisbon").mapIndexed { i, name ->
+            File(root, name).apply { mkdirs() }.also { d -> repeat(3) { j -> landscape(File(d, "IMG_%04d.png".format(i * 10 + j)), seed = i * 3 + j) } }
+        }
+        repeat(6) { landscape(File(root, "PXL_%04d.png".format(it)), seed = 20 + it) }
+        lateinit var vm: AppViewModel
+        launch(tv = true) {
+            vm = it
+            // More folders: with them ← from ".." landed on a hidden part of the path in the top bar, not in the panel.
+            (1..8).forEach { k -> it.toggleFavourite(File(root, "Extra$k").apply { mkdirs() }.path) }
+            it.toggleFavourite(dirs[1].path)
+            it.openFolder(root.path)
+        }
+        // The panel is 320 dp wide by default, 2 px a dp at xhdpi.
+        val panelRight = 320f * 2
+        fun focused(): Pair<String, androidx.compose.ui.geometry.Rect> {
+            val n = compose.onAllNodes(isFocused()).fetchSemanticsNodes().single()
+            fun texts(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+                node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } + node.children.flatMap(::texts)
+            return texts(n).joinToString() to n.boundsInRoot
+        }
+        fun inPanel() = focused().second.let { it.width > 0 && it.right <= panelRight }
+        fun remote(code: Int) {
+            compose.runOnUiThread {
+                activity!!.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+                activity!!.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+            }
+            settle()
+        }
+        fun remoteUntil(code: Int, done: () -> Boolean) {
+            repeat(12) { if (done()) return; remote(code) }
+            assertTrue("focus: ${focused()}", done())
+        }
+        // The panel stays beside the folder on a 1080p TV (960 dp): the remote has no F9 or panel button.
+        compose.onAllNodesWithText("Coast").assertCountEquals(2)
+        remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue(focused().toString(), !inPanel())
+        remote(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        assertTrue(focused().toString(), inPanel())
+        remoteUntil(android.view.KeyEvent.KEYCODE_DPAD_DOWN) { inPanel() && focused().first.startsWith("Coast") }
+        remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(Screen.Folder(dirs[1].path), vm.screen.value)
+        remote(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertTrue(focused().toString(), !inPanel())
+        remoteUntil(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) { "IMG_" in focused().first }
+        remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(vm.screen.value.toString(), vm.screen.value is Screen.Slideshow)
+        // One press of Back each: out of the slideshow, then up a folder.
+        remote(android.view.KeyEvent.KEYCODE_BACK)
+        assertEquals(Screen.Folder(dirs[1].path), vm.screen.value)
+        remote(android.view.KeyEvent.KEYCODE_BACK)
+        assertEquals(Screen.Folder(root.path), vm.screen.value)
+        // ↑ from the first row reaches the top bar, ← from the first column the panel.
+        remoteUntil(android.view.KeyEvent.KEYCODE_DPAD_UP) { focused().second.top < 64f * 2 }
+        assertTrue(focused().toString(), !inPanel())
+        remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        remoteUntil(android.view.KeyEvent.KEYCODE_DPAD_LEFT) { inPanel() }
+    }
+
+    /** Starts the app with all-files access granted, then [show]s a screen and lets thumbnails load. [tv]: as on Android TV. */
+    private fun launch(tv: Boolean = false, show: (AppViewModel) -> Unit) {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         storage.mkdirs()
         // The native graphics runtime looks up java.nio classes on first use; done first on a decoder thread, that lookup aborts the JVM.
@@ -915,12 +980,20 @@ class ScreenshotTest {
         shadowOf(app.packageManager).setPackagesForUid(uid, app.packageName)
         shadowOf(app.getSystemService(AppOpsManager::class.java))
             .setMode(MANAGE_EXTERNAL_STORAGE, uid, app.packageName, AppOpsManager.MODE_ALLOWED)
+        if (tv) shadowOf(app.getSystemService(android.app.UiModeManager::class.java)).setCurrentModeType(android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
         ActivityScenario.launch(MainActivity::class.java).onActivity {
+            activity = it
             val vm = ViewModelProvider(it)[AppViewModel::class.java]
             // Settings and recent folders outlive a test in this JVM: each test starts from the defaults.
             vm.settingsStore.update { AppSettings() }
             vm.settingsStore.recent.value.forEach { r -> vm.removeRecent(r.path) }
             show(vm)
+        }
+        // A TV is never in touch mode, and only outside it do buttons take the focus. Key events sent to the
+        // activity skip ViewRootImpl, which would leave touch mode on the first one, so it is left here (hidden API).
+        if (tv) compose.runOnUiThread {
+            val root = android.view.View::class.java.getMethod("getViewRootImpl").invoke(activity!!.window.decorView)!!
+            root.javaClass.getDeclaredMethod("ensureTouchModeLocally", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(root, false)
         }
         settle()
     }
