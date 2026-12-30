@@ -28,6 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -86,13 +90,16 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
         var pulled by remember { mutableStateOf<Dp?>(null) }
         val width = fit(dragged ?: shown.homePanelDp.dp)
         // The folder beside the panel keeps room for the details view's main columns; in a narrower window
-        // the panel gives way after them (owner, 2026-12-28). The panel button or F9 brings it back.
+        // the panel gives way after them (owner, 2026-12-28). The panel button or F9 brings it back. A TV has
+        // neither, and a 1080p one is only 960 dp wide: there the panel stays.
         val infoW = if (shown.infoPanel && screen is Screen.Folder) shown.infoPanelDp.dp else 0.dp
-        val autoHidden = screen is Screen.Folder && maxWidth - width - infoW < DETAILS_FULL_WIDTH
+        val autoHidden = screen is Screen.Folder && !LocalUiPlatform.current.isTelevision && maxWidth - width - infoW < DETAILS_FULL_WIDTH
         SideEffect { vm.homePanelAutoHidden = autoHidden }
         val hidden = screen is Screen.Folder && (!shown.homePanel || autoHidden && !vm.homePanelForced)
         val settings = vm.overlay.collectAsState().value == Overlay.SETTINGS
-        if (maxWidth < HOME_PANEL_MIN_WIDTH || hidden || !(screen == Screen.Root || screen is Screen.Folder)) {
+        val besideFolder = !(maxWidth < HOME_PANEL_MIN_WIDTH || hidden || !(screen == Screen.Root || screen is Screen.Folder))
+        SideEffect { vm.homePanelShown = besideFolder }
+        if (!besideFolder) {
             content()
             if (settings) SettingsScreen(vm)
             return@BoxWithConstraints
@@ -103,6 +110,10 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
             if (before[0] != screen && vm.overlay.value == Overlay.SETTINGS) vm.showOverlay(null)
             before[0] = screen
         }
+        val panelFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            vm.panelFocus.collect { panelFocus.requestFocus() }
+        }
         val density = LocalDensity.current
         val drag = rememberDraggableState { px ->
             pulled = (pulled ?: width) + with(density) { px.toDp() }
@@ -110,7 +121,15 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
         }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(width).fillMaxHeight().onFocusChanged { panelFocused = it.hasFocus }) { RootScreen(vm, inPanel = true) }
+                Box(
+                    Modifier
+                        .width(width)
+                        .fillMaxHeight()
+                        .onFocusChanged { panelFocused = it.hasFocus }
+                        .focusRequester(panelFocus)
+                        .focusRestorer()
+                        .focusGroup(),
+                ) { RootScreen(vm, inPanel = true) }
                 VerticalDivider(thickness = Dp.Hairline, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     if (screen is Screen.Folder) {

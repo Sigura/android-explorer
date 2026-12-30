@@ -1244,6 +1244,18 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (screen.value is Screen.Folder) _folderFocus.tryEmit(Unit)
     }
 
+    /** The side panel is beside the open folder, so ← from the folder's first column can go to it ([focusPanel]). */
+    var homePanelShown = false
+
+    private val _panelFocus = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** ← from the file list's left edge: the side panel takes the focus, back on the item it had. */
+    val panelFocus: SharedFlow<Unit> = _panelFocus.asSharedFlow()
+
+    fun focusPanel() {
+        _panelFocus.tryEmit(Unit)
+    }
+
     /** Selections left behind in folders, with when: back within [LEFT_SELECTION_MS], the folder gets its selection again. */
     private val leftSelections = HashMap<String, Pair<Set<String>, Long>>()
 

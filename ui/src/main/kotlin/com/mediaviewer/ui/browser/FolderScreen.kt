@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -324,6 +325,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val gate = remember { ScrollGate(grid) }
     val isTv = platform.isTelevision
     val rootFocus = remember { FocusRequester() }
+    val barFocus = remember { FocusRequester() }
     var gridHasFocus by remember { mutableStateOf(false) }
     var barVisible by remember { mutableStateOf(true) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -550,6 +552,19 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         vm.setFocusTarget(if (target == 0) BACK_KEY else entries[target - 1].path)
     }
 
+    // Compose's focus search doesn't leave the grid by itself: from a scaled-up focused tile the top bar
+    // overlaps it, and ← in the first column stays in the grid. So the edges hand the focus over here.
+    // ← goes to the side panel from the first item, and on a TV (no Tab, no mouse) from the whole first column.
+    browser.leaveGrid = { key ->
+        val cols = layout[1]
+        val at = (browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } + 1 } ?: 0) - firstIndex
+        when {
+            key == Key.DirectionLeft && vm.homePanelShown && (at == 0 || isTv && at % cols == 0) -> vm.focusPanel().let { true }
+            key == Key.DirectionUp && at in 0 until cols && (barVisible || browser.selectionMode) -> barFocus.requestFocus().let { true }
+            else -> false
+        }
+    }
+
     // The information panel needs the room of a desktop window (Material's "expanded" width).
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
     val operations by FileOperations.ops.collectAsState()
@@ -663,6 +678,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         }
                         true
                     }
+                    !shift && !ctrl && !alt && gridHasFocus && browser.leaveGrid(ev.key) -> true
                     // Arrows move by index, the Back tile first: a row of the grid is `columns` items. The
                     // focus search Compose does by default lost its way among scaled tiles and off screen.
                     !shift && !ctrl && !alt && gridHasFocus && !isTv && ev.key in setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight) -> {
@@ -863,7 +879,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             visible = barVisible || browser.selectionMode,
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopCenter).focusRequester(barFocus).focusGroup(),
         ) {
             if (browser.selectionMode) {
                 SelectionBar(browser, remote, inRecent, settings.favouriteFiles, manualOrder = !favouriteOrders[listing.path].isNullOrEmpty(), onResetOrder = vm::resetFavouriteOrder)
