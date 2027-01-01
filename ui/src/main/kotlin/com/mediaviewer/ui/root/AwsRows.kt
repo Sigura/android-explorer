@@ -99,6 +99,7 @@ internal fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
             copyLink?.let { "Copy link" to it },
             s?.code?.let { c -> "Copy code" to { platform.copyPath(c) } },
             if (running) "Cancel" to cancel else null,
+            "Refresh" to { vm.refreshAws(true) },
         ),
         subtitleLines = 3,
         action = if (running) ({
