@@ -796,33 +796,15 @@ private fun BoxScope.StripContent(entry: FileEntry, input: TileInput, gate: Scro
 private fun BoxScope.FolderContent(entry: FileEntry, input: TileInput, gate: ScrollGate, listen: ListenStatus?, onPlay: ((Boolean) -> Unit)?) {
     val st = rememberThumb(entry, gate)
     val folder = (st as? TileState.Ready)?.thumb as? Thumb.Folder
-    val thumbs = LocalThumbnails.current
-    val size = LocalTileConfig.current.sizePx
     val firstOnly = LocalTileConfig.current.firstFrameOnly
     var autoGroup by remember(entry.path) { mutableIntStateOf(0) }
     val groupCount = folder?.groupCount ?: 0
-    LaunchedEffect(groupCount, input.scrubbing, firstOnly) {
-        if (groupCount < 2 || input.scrubbing || firstOnly) return@LaunchedEffect
-        // Staggered per folder, so the visible tiles don't all change at the same moment.
-        val stagger = (entry.path.hashCode() and 0x7fff) % FOLDER_CYCLE_MS
-        delay(stagger)
-        while (true) {
-            delay(FOLDER_CYCLE_MS)
-            gate.awaitIdle()
-            autoGroup = (autoGroup + 1) % groupCount
-        }
+    FolderCycle(entry, gate, groupCount, enabled = groupCount >= 2 && !input.scrubbing && !firstOnly) {
+        autoGroup = (autoGroup + 1) % groupCount
     }
     // An empty or unreadable folder (e.g. Android/data) has no groups at all.
     val group = folder?.takeIf { it.groupCount > 0 }?.let { input.index(it.groupCount) ?: autoGroup.coerceIn(0, it.groupCount - 1) } ?: 0
-    var stills by remember(entry.path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
-    LaunchedEffect(folder, group) {
-        if (folder == null) return@LaunchedEffect
-        folder.groups[group]?.let {
-            stills = it
-            return@LaunchedEffect
-        }
-        stills = thumbs.loadFolderGroup(folder, group, size.width, size.height)
-    }
+    val stills = rememberFolderStills(entry, folder, group)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Icon(
             Icons.Rounded.Folder,
@@ -853,6 +835,38 @@ private fun BoxScope.FolderContent(entry: FileEntry, input: TileInput, gate: Scr
 
 private const val FOLDER_CYCLE_MS = 3000L
 
+/** The pictures of [folder]'s [group], loaded when they aren't in memory yet; the last ones stay while the next load. */
+@Composable
+private fun rememberFolderStills(entry: FileEntry, folder: Thumb.Folder?, group: Int): List<Still<ImageBitmap>> {
+    val thumbs = LocalThumbnails.current
+    val size = LocalTileConfig.current.sizePx
+    var stills by remember(entry.path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
+    LaunchedEffect(folder, group) {
+        if (folder == null || folder.groupCount == 0) return@LaunchedEffect
+        val g = group.coerceIn(0, folder.groupCount - 1)
+        stills = folder.groups[g] ?: thumbs.loadFolderGroup(folder, g, size.width, size.height)
+    }
+    return stills
+}
+
+/**
+ * Calls [step] every [FOLDER_CYCLE_MS] while [enabled] and the list is idle, restarting when [key] changes. Staggered
+ * per folder, so the visible ones don't all change at the same moment.
+ */
+@Composable
+private fun FolderCycle(entry: FileEntry, gate: ScrollGate, key: Any?, enabled: Boolean, step: () -> Unit) {
+    val current by rememberUpdatedState(step)
+    LaunchedEffect(key, enabled) {
+        if (!enabled) return@LaunchedEffect
+        delay((entry.path.hashCode() and 0x7fff) % FOLDER_CYCLE_MS)
+        while (true) {
+            delay(FOLDER_CYCLE_MS)
+            gate.awaitIdle()
+            current()
+        }
+    }
+}
+
 /**
  * A folder in the details view (owner, 2027-01-01): its icon as large as the row's thumbnail, with no box behind it, and
  * one picture from inside centred on it. The pictures take turns as in the tiles' collage, one at a time.
@@ -861,31 +875,17 @@ private const val FOLDER_CYCLE_MS = 3000L
 internal fun BoxScope.FolderIconPreview(entry: FileEntry, gate: ScrollGate) {
     val st = rememberThumb(entry, gate)
     val folder = (st as? TileState.Ready)?.thumb as? Thumb.Folder
-    val thumbs = LocalThumbnails.current
-    val size = LocalTileConfig.current.sizePx
-    val firstOnly = LocalTileConfig.current.firstFrameOnly
     var group by remember(entry.path) { mutableIntStateOf(0) }
     var index by remember(entry.path) { mutableIntStateOf(0) }
-    var stills by remember(entry.path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
     val groupCount = folder?.groupCount ?: 0
-    LaunchedEffect(folder, group) {
-        if (folder == null || groupCount == 0) return@LaunchedEffect
-        stills = folder.groups[group.coerceIn(0, groupCount - 1)] ?: thumbs.loadFolderGroup(folder, group.coerceIn(0, groupCount - 1), size.width, size.height)
-    }
-    LaunchedEffect(groupCount, firstOnly) {
-        if (groupCount == 0 || firstOnly) return@LaunchedEffect
-        // Staggered per folder, as the tiles are.
-        delay((entry.path.hashCode() and 0x7fff) % FOLDER_CYCLE_MS)
-        while (true) {
-            delay(FOLDER_CYCLE_MS)
-            gate.awaitIdle()
-            // Each picture of a group, then the next group.
-            if (index + 1 < stills.size) {
-                index++
-            } else {
-                index = 0
-                if (groupCount > 1) group = (group + 1) % groupCount
-            }
+    val stills = rememberFolderStills(entry, folder, group)
+    FolderCycle(entry, gate, groupCount, enabled = groupCount > 0 && !LocalTileConfig.current.firstFrameOnly) {
+        // Each picture of a group, then the next group.
+        if (index + 1 < stills.size) {
+            index++
+        } else {
+            index = 0
+            if (groupCount > 1) group = (group + 1) % groupCount
         }
     }
     Icon(
