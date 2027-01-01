@@ -290,3 +290,23 @@ class BookTimesTest {
         assertEquals(listOf(1f, 1f, 1f), BookTimes(paths, listOf(null, null, null)).weights(0, 0))
     }
 }
+
+class TileSpacingTest {
+    /** The grown tile's edge against the next tile's, with its margin: never under it. */
+    private fun clears(cell: Float, gap: Float) {
+        val m = TileSpacing.margin(cell, gap)
+        val tile = cell - 2 * m
+        val sticksOut = tile * (TileSpacing.FOCUS_SCALE - 1) / 2
+        assertTrue("cell $cell: $sticksOut > ${2 * m + gap}", sticksOut <= 2 * m + gap + 1e-4f)
+        // The grid's sides: the grown first and last columns stay inside it.
+        assertTrue(sticksOut <= m + TileSpacing.edge(cell, m, 2f) + 1e-4f)
+    }
+
+    @Test fun focusedTileClearsItsNeighbours() {
+        // A 200 dp cell grows 5 dp a side against a 3 dp gap: about 1 dp of margin, as the owner guessed (half the border).
+        assertEquals(0.976f, TileSpacing.margin(200f, 3f), 0.001f)
+        // Small tiles grow less than the gap: no margin.
+        assertEquals(0f, TileSpacing.margin(110f, 3f), 0f)
+        for (cell in listOf(72f, 110f, 200f, 300f, 480f, 1200f)) clears(cell, 3f)
+    }
+}
