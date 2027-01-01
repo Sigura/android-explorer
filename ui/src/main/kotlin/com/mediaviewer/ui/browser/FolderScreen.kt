@@ -1700,17 +1700,8 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
 @Composable
 private fun FastScroller(grid: LazyGridState, entries: List<FileEntry>, sortBy: SortBy, gate: ScrollGate, usage: DiskUsage?, modifier: Modifier) {
     val scope = rememberCoroutineScope()
-    var show by remember { mutableStateOf(false) }
+    val show = rememberScrolling(grid.isScrollInProgress || gate.dragging, lingerMs = 1500)
     var dragY by remember { mutableFloatStateOf(-1f) }
-    val scrolling = grid.isScrollInProgress
-    LaunchedEffect(scrolling, gate.dragging) {
-        if (scrolling || gate.dragging) {
-            show = true
-        } else {
-            delay(1500)
-            show = false
-        }
-    }
     val info = grid.layoutInfo
     val total = info.totalItemsCount
     val visible = info.visibleItemsInfo.size

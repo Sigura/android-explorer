@@ -467,7 +467,7 @@ private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
             while (!pages.done && pages.lines.size < last + TextPages.PAGE_LINES) pages.more()
         }
     }
-    val bars = rememberScrolling(list)
+    val bars = rememberScrolling(list.isScrollInProgress)
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.35f).sp)
     val numberColour = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
@@ -509,16 +509,15 @@ private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
     }
 }
 
-/** True while [list] scrolls and for [BARS_LINGER_MS] after. */
+/** True while [active] (a list scrolls, a thumb is dragged) and for [lingerMs] after: when scroll bars show. */
 @Composable
-internal fun rememberScrolling(list: LazyListState): Boolean {
+internal fun rememberScrolling(active: Boolean, lingerMs: Long = BARS_LINGER_MS): Boolean {
     var bars by remember { mutableStateOf(false) }
-    val scrolling = list.isScrollInProgress
-    LaunchedEffect(scrolling) {
-        if (scrolling) {
+    LaunchedEffect(active) {
+        if (active) {
             bars = true
         } else {
-            delay(BARS_LINGER_MS)
+            delay(lingerMs)
             bars = false
         }
     }
@@ -543,13 +542,9 @@ internal fun PreviewScrollBar(list: LazyListState, total: Float, show: Boolean, 
             if (t < n) target = null
         }
     }
-    val info = list.layoutInfo
-    val count = total.coerceAtLeast(1f)
-    val first = info.visibleItemsInfo.firstOrNull()
-    val partial = if (first == null || first.size == 0) 0f else list.firstVisibleItemScrollOffset.toFloat() / first.size
-    val thumb = (info.visibleItemsInfo.size / count).coerceIn(0.05f, 1f)
-    val at = ((list.firstVisibleItemIndex + partial) / count).coerceIn(0f, 1f - thumb)
-    val current by rememberUpdatedState(thumb to count)
+    val count by rememberUpdatedState(total.coerceAtLeast(1f))
+    // Read where drawn and pressed, not here: reading the list's position in composition would recompose every scroll frame.
+    fun thumb() = (list.layoutInfo.visibleItemsInfo.size / count).coerceIn(0.05f, 1f)
     val colour = MaterialTheme.colorScheme.primary
     Canvas(
         modifier
@@ -567,10 +562,10 @@ internal fun PreviewScrollBar(list: LazyListState, total: Float, show: Boolean, 
                         }
                         val c = ev.changes.firstOrNull() ?: continue
                         if (dragging && c.pressed && size.height > 0) {
-                            val (t, n) = current
+                            val t = thumb()
                             val y = (c.position.y / size.height).coerceIn(0f, 1f)
                             // The pointer holds the thumb by its middle.
-                            target = ((y - t / 2).coerceIn(0f, 1f - t) * n).toInt()
+                            target = ((y - t / 2).coerceIn(0f, 1f - t) * count).toInt()
                             c.consume()
                         }
                     }
@@ -578,11 +573,15 @@ internal fun PreviewScrollBar(list: LazyListState, total: Float, show: Boolean, 
             },
     ) {
         if (show || hovered || dragging) {
+            val t = thumb()
+            val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
+            val partial = if (first == null || first.size == 0) 0f else list.firstVisibleItemScrollOffset.toFloat() / first.size
+            val at = ((list.firstVisibleItemIndex + partial) / count).coerceIn(0f, 1f - t)
             val w = BAR_DP.dp.toPx()
             val left = size.width - w
             val r = CornerRadius(w / 2)
             drawRoundRect(colour.copy(alpha = if (hovered || dragging) 0.35f else 0.2f), topLeft = Offset(left, 0f), size = Size(w, size.height), cornerRadius = r)
-            drawRoundRect(colour, topLeft = Offset(left, at * size.height), size = Size(w, thumb * size.height), cornerRadius = r)
+            drawRoundRect(colour, topLeft = Offset(left, at * size.height), size = Size(w, t * size.height), cornerRadius = r)
         }
     }
 }
