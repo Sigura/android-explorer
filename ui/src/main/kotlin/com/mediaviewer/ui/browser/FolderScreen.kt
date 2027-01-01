@@ -662,7 +662,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         browser.focused?.let(browser::selectRangeTo)
                         true
                     }
-                    // Shift + arrows select a range; on a video tile Shift + ←/→ steps through its frames first (TileFrame).
+                    // Shift + arrows select a range, video tiles included; a TV remote steps through a video's frames instead (TileFrame).
                     shift && !ctrl && !alt && gridHasFocus && ev.key in setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight) -> {
                         val from = browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } } ?: -1
                         val step = when (ev.key) {

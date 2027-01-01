@@ -336,7 +336,8 @@ fun TileFrame(
                         val dir = if (ev.key == Key.DirectionLeft) -1 else 1
                         when {
                             !scrubbable -> false
-                            ev.isShiftPressed -> {
+                            // With a keyboard Shift + ←/→ selects, as on any other tile (owner, 2027-01-01).
+                            ev.isShiftPressed && isTv -> {
                                 if (down) input.keyStep = (input.keyStep ?: 0) + dir
                                 true
                             }
