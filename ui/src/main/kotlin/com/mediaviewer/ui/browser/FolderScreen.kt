@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.data.thumbs.Heavy
 import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.canPrint
@@ -279,8 +280,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val writable = !remote || archiveWritable
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
-    // Disk usage on an SSH host would walk the whole remote tree over sshfs (spec §5.2 item 8).
-    val onHost = vm.hostOf(listing.path) != null
+    // Settings → Performance: Off everywhere, or Auto on a drive or SSH host that reads slowly (HeavyWork).
+    val canCount = vm.thumbnails.allows(Heavy.DISK_USAGE, listing.path)
     val realFolder = remember(listing.path, found) { if (inRecent) vm.recentFiles.realFolder(listing.path) else null }
     // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
@@ -293,7 +294,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val bookFolder = if (inTrash) null else if (!inRecent) listing.path else remember(realFolder, found) { realFolder?.takeIf { r -> found.all { File(it.path).parent == r } } }
     val folderSort by vm.folderSort.collectAsState()
     // Disk usage (owner, 2026-12-29): only where there are real folders to count.
-    val disk = vm.diskUsage && !remote && !inRecent && !onHost
+    val disk = vm.diskUsage && !remote && !inRecent && canCount
     val sort = if (disk) folderSort.copy(by = SortBy.SIZE, descending = true) else folderSort
     LaunchedEffect(disk, listing.path) { if (disk) withContext(Dispatchers.IO) { FolderSizes.shared.show(listing.path) } }
     val usage = diskUsage(found, on = disk)
@@ -697,7 +698,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ev.key == Key.F5 -> vm.reload().let { true }
                     ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
                     ctrl && (ev.key == Key.One || ev.key == Key.Two) -> vm.settingsStore.update { it.copy(detailsView = ev.key == Key.Two) }.let { true }
-                    ctrl && ev.key == Key.Three && !remote && !inRecent && !onHost -> vm.toggleDiskUsage().let { true }
+                    ctrl && ev.key == Key.Three && !remote && !inRecent && canCount -> vm.toggleDiskUsage().let { true }
                     ev.key == Key.F11 -> vm.settingsStore.update { it.copy(infoPanel = !it.infoPanel) }.let { true }
                     alt && (ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> vm.settingsStore.update { it.copy(infoPanel = true) }.let { true }
                     ctrl && ev.key == Key.H -> vm.toggleHidden().let { true }
@@ -977,7 +978,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                         filterFocus++
                     },
                     details = if (wide && !disk) details else null,
-                    diskUsage = if (remote || inRecent || onHost) null else disk,
+                    diskUsage = if (remote || inRecent || !canCount) null else disk,
                     panelButton = wide && !isTv,
                     sort = SortChoice(
                         sort, own = listing.path in folderSorts, open = sortMenu,

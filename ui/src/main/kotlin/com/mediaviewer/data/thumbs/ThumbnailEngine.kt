@@ -8,6 +8,7 @@ import com.mediaviewer.data.blockingThreads
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.TAG
+import com.mediaviewer.data.fs.Volumes
 import com.mediaviewer.data.history.BookFolder
 import com.mediaviewer.data.meta.MediaMeta
 import com.mediaviewer.data.meta.MetaStorage
@@ -44,7 +45,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.IOException
@@ -64,7 +64,7 @@ import com.mediaviewer.data.fs.Archives
 class DecodeTimeout : Exception("decode timed out")
 
 /** The file a [ThumbnailEngine.load] decodes and how much longer its watchdogs allow after earlier timeouts. */
-private class DecodeAttempt(val path: String, val scale: Int) : AbstractCoroutineContextElement(Key) {
+private class DecodeAttempt(val path: String, val scale: Int, val priority: Long) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<DecodeAttempt>
 }
 
@@ -123,8 +123,13 @@ abstract class ThumbnailEngine<F>(
     /** The same for the `recent://` folders (todo §12); not cached, since they change all the time. */
     @Volatile var recentFolder: ((String) -> Pair<List<FileEntry>, Int>?)? = null
 
-    /** Paths where videos and folders keep their icon: folders on an SSH host unless Settings turns previews on (spec §5.2 item 8). */
-    @Volatile var iconsOnly: ((String) -> Boolean)? = null
+    @Volatile override var heavyModes: Map<Heavy, HeavyMode> = emptyMap()
+
+    /** Read speeds per drive or SSH host, from the pictures decoded there. */
+    val speeds = ReadSpeeds()
+
+    override fun allows(heavy: Heavy, path: String, size: Long): Boolean =
+        HeavyWork.allows(heavy, heavyModes[heavy] ?: HeavyMode.AUTO, speeds.of(Volumes.driveOf(path)), size)
 
     /** Files whose content turned out not to be text: no preview, no retry this session. */
     private val notText: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -213,12 +218,14 @@ abstract class ThumbnailEngine<F>(
                 if (entry.type == MediaType.IMAGE) archiveStill(entry, width, height)?.let { emit(cachePut(entry, width, Thumb.Image(it))) }
                 else if (entry.isFolder) archiveFolder(entry.path, width, height)?.let { emit(cachePut(entry, width, it)) }
             } else when (entry.type) {
-                MediaType.IMAGE ->
+                // Settings → Performance: a big picture on a slow drive or host keeps its icon until it is selected (full).
+                MediaType.IMAGE -> if (full || allows(Heavy.BIG_PREVIEWS, entry.path, entry.size)) {
                     if (mayAnimate(entry)) animatedStill(entry, width, height, full, firstOnly) { emit(it) }
-                    else emit(cachePut(entry, width, Thumb.Image(still(entry.path, width, height))))
-                MediaType.ANIMATED -> gif(entry, width, height, full, firstOnly) { emit(it) }
-                MediaType.VIDEO -> if (iconsOnly?.invoke(entry.path) != true) video(entry, width, height, firstOnly) { emit(it) }
-                MediaType.FOLDER -> if (iconsOnly?.invoke(entry.path) != true) emit(cachePut(entry, width, folder(entry.path, width, height)))
+                    else emit(cachePut(entry, width, Thumb.Image(measuredStill(entry, width, height))))
+                }
+                MediaType.ANIMATED -> if (full || allows(Heavy.BIG_PREVIEWS, entry.path, entry.size)) gif(entry, width, height, full, firstOnly) { emit(it) }
+                MediaType.VIDEO -> if (allows(Heavy.VIDEO_THUMBS, entry.path)) video(entry, width, height, firstOnly) { emit(it) }
+                MediaType.FOLDER -> if (allows(Heavy.COLLAGES, entry.path)) emit(cachePut(entry, width, folder(entry.path, width, height)))
                 MediaType.OTHER ->
                     if (Archives.isArchive(entry)) archiveFolder(entry.path, width, height)?.let { emit(cachePut(entry, width, it)) }
                     else other(entry, width, height)?.let { emit(cachePut(entry, width, it)) }
@@ -241,7 +248,7 @@ abstract class ThumbnailEngine<F>(
         } finally {
             active.update { it - 1 }
         }
-    }.flowOn(DecodeAttempt(entry.path, 1 shl min(timeouts[entry.path] ?: 0, MAX_SCALE_SHIFT)))
+    }.flowOn(DecodeAttempt(entry.path, 1 shl min(timeouts[entry.path] ?: 0, MAX_SCALE_SHIFT), HeavyWork.priority(entry.type, entry.size)))
 
     /**
      * A local file that failed as its extension says: when its first bytes say otherwise (todo §14.13), the
@@ -293,8 +300,9 @@ abstract class ThumbnailEngine<F>(
      * file on a drive that stopped answering ([StuckDrives]) fails at once with [DecodeTimeout].
      */
     protected suspend fun <T> decodeAsync(started: CompletableDeferred<Unit>, block: () -> T): Deferred<T> {
-        coroutineContext[DecodeAttempt]?.path?.let { if (StuckDrives.isStuck(it)) throw DecodeTimeout() }
-        return decodes.start(started, block)
+        val attempt = coroutineContext[DecodeAttempt]
+        attempt?.path?.let { if (StuckDrives.isStuck(it)) throw DecodeTimeout() }
+        return decodes.start(started, attempt?.priority ?: HeavyWork.priority(MediaType.OTHER, 0), block)
     }
 
     /** A decode the caller no longer waits for (a tile scrolled away); see [DecodeSlots.drop]. */
@@ -328,6 +336,12 @@ abstract class ThumbnailEngine<F>(
     // ---------------------------------------------------------------- static images
 
     protected suspend fun still(path: String, w: Int, h: Int): Still<ImageBitmap> = watchdog(DECODE_MS) { decodeStill(path, w, h) }
+
+    /** [still], after the drive's read speed is sampled from the same file ([ReadSpeeds.sample]), on the decode thread. */
+    private suspend fun measuredStill(entry: FileEntry, w: Int, h: Int): Still<ImageBitmap> = watchdog(DECODE_MS) {
+        speeds.sample(Volumes.driveOf(entry.path), File(entry.path))
+        decodeStill(entry.path, w, h)
+    }
 
     /** Scale that covers the tile, capped so panoramas don't decode huge. */
     protected fun coverScale(srcW: Int, srcH: Int, w: Int, h: Int): Float {
@@ -832,7 +846,7 @@ abstract class ThumbnailEngine<F>(
  * JVM ignores it. A decode that timed out gives its slot back even while its thread is still stuck.
  */
 internal class DecodeSlots(count: Int = max(2, Runtime.getRuntime().availableProcessors() / 2)) {
-    private val permits = Semaphore(count)
+    private val permits = PriorityGate(count)
     private val held = ConcurrentHashMap<Job, Slot>()
     private val scope = CoroutineScope(
         SupervisorJob() + Executors.newCachedThreadPool(blockingThreads("thumb", Thread.NORM_PRIORITY - 1)).asCoroutineDispatcher(),
@@ -850,10 +864,10 @@ internal class DecodeSlots(count: Int = max(2, Runtime.getRuntime().availablePro
     }
 
     /** Starts [block] once a slot is free; [started] completes when it begins. */
-    fun <T> start(started: CompletableDeferred<Unit>, block: () -> T): Deferred<T> {
+    fun <T> start(started: CompletableDeferred<Unit>, priority: Long, block: () -> T): Deferred<T> {
         val slot = Slot()
         val job = scope.async {
-            permits.acquire()
+            permits.acquire(priority)
             if (!slot.take()) {
                 permits.release()
                 throw kotlinx.coroutines.CancellationException("dropped while waiting")
