@@ -61,8 +61,9 @@ fun LocationBar(
     toLocal: (String) -> String? = { it },
 ) {
     val home = remember { System.getProperty("user.home").orEmpty().ifEmpty { "/" } }
+    fun shownFolder(path: String) = toDisplay(path).let { if (it.endsWith("/")) it else "$it/" }
     var field by remember {
-        val shown = toDisplay(current).let { if (it.endsWith("/")) it else "$it/" }
+        val shown = shownFolder(current)
         mutableStateOf(TextFieldValue(shown, TextRange(0, shown.length)))
     }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
@@ -91,7 +92,7 @@ fun LocationBar(
     }
 
     fun complete(path: String) {
-        val t = toDisplay(path).let { if (it.endsWith("/")) it else "$it/" }
+        val t = shownFolder(path)
         field = TextFieldValue(t, TextRange(t.length))
         error = null
     }

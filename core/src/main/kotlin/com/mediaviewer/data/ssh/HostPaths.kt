@@ -23,8 +23,8 @@ object HostPaths {
 
     /**
      * What the user typed, as a path of this computer: a host path ([mounts]: mount name → mount folder) becomes one
-     * under its mount folder; anything else is returned as it is. Null for a host path whose `..` would climb out of
-     * its mount, into this computer's own folders.
+     * under its mount folder, keeping a trailing `/` (completion lists inside the folder then); anything else is returned
+     * as it is. Null for a host path whose `..` would climb out of its mount, into this computer's own folders.
      */
     fun local(text: String, mounts: Map<String, String>): String? {
         for ((name, folder) in mounts.entries.sortedByDescending { prefix(it.key).length }) {
@@ -38,7 +38,8 @@ object HostPaths {
                 ".." -> if (parts.isEmpty()) return null else parts.removeAt(parts.size - 1)
                 else -> parts.add(part)
             }
-            return (listOf(folder.trimEnd('/')) + parts).joinToString("/")
+            val path = (listOf(folder.trimEnd('/')) + parts).joinToString("/")
+            return if (rest.endsWith("/")) "$path/" else path
         }
         return text
     }
