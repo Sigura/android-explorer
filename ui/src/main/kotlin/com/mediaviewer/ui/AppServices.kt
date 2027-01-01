@@ -13,6 +13,7 @@ import com.mediaviewer.data.fs.VolumeSource
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.settings.SettingsStorage
+import com.mediaviewer.data.ssh.RemoteHosts
 import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.playback.BookPlayback
 import java.io.File
@@ -48,6 +49,9 @@ interface AppServices {
 
     /** Drive temperatures, to slow down writes to a hot drive; null where there are none. */
     val thermal: ThermalSource? get() = null
+
+    /** SSH hosts mounted as folders (Linux); null where there are none (Android). */
+    val remoteHosts: RemoteHosts? get() = null
 
     /** How many folders of a drive the disk usage view reads at once. */
     val driveReaders: DriveReaders get() = DriveReaders { 1 }

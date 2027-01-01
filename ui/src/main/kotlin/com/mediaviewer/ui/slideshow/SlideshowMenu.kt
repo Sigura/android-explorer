@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +34,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,6 +68,23 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
     val apps = LocalOtherApps.current
     val first = remember { FocusRequester() }
     var showInfo by remember { mutableStateOf(false) }
+    // A file on an SSH host (spec §5.2 item 8): deleted for good, so asked first.
+    var askDelete by remember { mutableStateOf<String?>(null) }
+    askDelete?.let { host ->
+        AlertDialog(
+            onDismissRequest = { askDelete = null },
+            title = { Text("Delete ${c.current?.name ?: "this file"}?") },
+            text = { Text("Deleted for good on $host: there is no trash and no Undo.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askDelete = null
+                    c.closeMenu()
+                    c.deleteCurrent()
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = null }) { Text("Cancel") } },
+        )
+    }
     val e = c.current
     val operations by FileOperations.ops.collectAsState()
 
@@ -130,8 +149,16 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                // 3. Delete without confirmation (undo snackbar).
-                MenuAction(c, Icons.Rounded.Delete, "Delete") { c.deleteCurrent() }
+                // 3. Delete without confirmation (undo snackbar), except on an SSH host.
+                MenuButton(Icons.Rounded.Delete, "Delete") {
+                    val host = vm.hostOf(c.current?.path)
+                    if (host != null) {
+                        askDelete = host
+                    } else {
+                        c.closeMenu()
+                        c.deleteCurrent()
+                    }
+                }
                 // 4. Back to folder view.
                 MenuAction(c, Icons.AutoMirrored.Rounded.ArrowBack, "Back to folder") { c.close() }
                 MenuAction(c, if (c.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (c.paused) "Play" else "Pause") {

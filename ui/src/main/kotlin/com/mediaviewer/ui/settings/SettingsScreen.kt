@@ -249,6 +249,9 @@ fun SettingsScreen(vm: SettingsHost) {
         item {
             SliderRow("Recent folders", s.recentCount, 1..SettingsStorage.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
         }
+        if (HomeOrder.SSH in vm.homeSections) item {
+            SwitchRow("SSH hosts: video thumbnails and folder collages", "Off: they read whole files over the network", s.sshPreviews) { v -> up { it.copy(sshPreviews = v) } }
+        }
         if (HomeOrder.RECENT_FILES in vm.homeSections) item {
             SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
         }

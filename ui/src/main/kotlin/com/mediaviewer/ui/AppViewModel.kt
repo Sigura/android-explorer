@@ -15,6 +15,8 @@ import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
+import com.mediaviewer.data.ssh.HostKeyDeclined
+import com.mediaviewer.data.ssh.HostKeyQuestion
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FolderSizes
 import com.mediaviewer.data.history.FileHistory
@@ -51,6 +53,7 @@ import com.mediaviewer.ui.search.SearchState
 import com.mediaviewer.domain.PdfAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -125,7 +128,24 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** Recent files, grouped by who made them (todo §12). */
     val recentFiles = mv.recentFiles
 
-    override val homeSections = if (mv.hasRecentFiles) HomeOrder.SECTIONS else HomeOrder.SECTIONS - HomeOrder.RECENT_FILES
+    override val homeSections = HomeOrder.SECTIONS.filter {
+        when (it) {
+            HomeOrder.RECENT_FILES -> mv.hasRecentFiles
+            HomeOrder.SSH -> mv.remoteHosts?.available == true
+            else -> true
+        }
+    }
+
+    /** SSH hosts mounted with sshfs (Linux, spec §5.2 item 8); null on Android. */
+    val remoteHosts = mv.remoteHosts?.takeIf { it.available }
+
+    /** The alias of the SSH host [path] is on; null for local paths. */
+    fun hostOf(path: String?): String? = remoteHosts?.hostOf(path)
+
+    /** An unknown host key waiting for the user's answer, and where the answer goes. */
+    private val _hostKey = MutableStateFlow<HostKeyQuestion?>(null)
+    val hostKey: StateFlow<HostKeyQuestion?> = _hostKey.asStateFlow()
+    private var hostKeyAnswer: CompletableDeferred<Boolean>? = null
     val devices: StateFlow<List<MtpDeviceAccess.Device>> = mtp.devices
 
     /** The folder view's selection from before the process was killed, for the folder it was made in to take once. */
@@ -582,10 +602,12 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             val trash = TrashPaths.isTrash(path)
             // A folder in an archive (todo §14.1); the check reads the disk only for a path that isn't a folder.
             val archive = !remote && !recent && !trash && Archives.split(path) != null
+            val hosts = remoteHosts?.takeIf { it.hostOf(path) != null }
             FolderListing(
                 path, viewModelScope, Sorting.comparator(spec), settings.value.showHidden,
                 scanner = when {
                     remote -> mtp::scan
+                    hosts != null -> hosts::scan
                     recent -> { p, _ -> recentFiles.scan(p) }
                     trash -> { _, _ -> scanTrash() }
                     archive -> Archives::scan
@@ -608,6 +630,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         _listing.value = listing
         _focusTarget.value = focus
         _screen.value = Screen.Folder(path)
+        remoteHosts?.touch(path)
         // Device paths are recent only when they stay valid after unplugging (todo §11.4).
         if (!RecentPaths.isRecent(path) && !TrashPaths.isTrash(path) && (!MtpPaths.isMtp(path) || MtpPaths.isRememberedPath(path))) touchRecent(path)
         settingsStore.saveLastRecentFolder(path.takeIf { RecentPaths.isRecent(it) })
@@ -632,6 +655,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      * connected; plugged in without access, the permission prompt; else a message.
      */
     fun openRemembered(path: String, focus: String? = null) {
+        hostOf(path)?.let { alias -> if (remoteHosts?.isMounted(alias) != true) return openHost(alias, path, focus) }
         if (!MtpPaths.isMtp(path) || mtp.isReady(path)) return openFolder(path, focus)
         if (mtp.requestAccessFor(path)) return
         errors.notify("Plug in ${mtp.nameOf(path) ?: "the device"} to open ${path.substringAfterLast('/')}", path, log = false)
@@ -1070,9 +1094,38 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun delete(all: List<FileEntry>, onRestored: (List<FileEntry>) -> Unit = {}) {
         val (archived, rest) = all.partition { Archives.isInside(it.path) }
         if (archived.isNotEmpty()) transfers.deleteInArchive(archived, onRestored)
-        val (onDevice, entries) = rest.partition { MtpPaths.isMtp(it.path) || mtp.isMirror(it.path) }
+        val (onHost, local) = rest.partition { hostOf(it.path) != null }
+        if (onHost.isNotEmpty()) deleteOnHost(onHost)
+        val (onDevice, entries) = local.partition { MtpPaths.isMtp(it.path) || mtp.isMirror(it.path) }
         if (onDevice.isNotEmpty()) deleteOnDevice(onDevice, onRestored)
         if (entries.isNotEmpty()) removeWithUndo(entries, mv.trash, onRestored)
+    }
+
+    /**
+     * Delete on an SSH host (spec §5.2 item 8): for good, with no Undo, as there is no trash there; the folder
+     * view asked first. Each file or folder has [HOST_DELETE_TIMEOUT_MS]: a host that stops answering fails the rest.
+     */
+    private fun deleteOnHost(entries: List<FileEntry>) {
+        val listing = _listing.value
+        viewModelScope.launch {
+            val failed = ArrayList<FileEntry>()
+            for (e in entries) {
+                val ok = abandonable(HOST_DELETE_TIMEOUT_MS) { File(e.path).deleteRecursively() } == true
+                if (ok) listing?.remove(e.path) else failed.add(e)
+            }
+            val done = entries.size - failed.size
+            val deleted = when (done) {
+                0 -> null
+                1 -> "Deleted ${entries.first { it !in failed }.name} for good"
+                else -> "Deleted $done items for good"
+            }
+            val failure = when (failed.size) {
+                0 -> null
+                1 -> "Couldn't delete ${failed[0].name}"
+                else -> "Couldn't delete ${failed.size} items"
+            }
+            errors.notify(listOfNotNull(deleted, failure).joinToString(". "), failed.firstOrNull()?.path ?: "", log = failure != null, important = failure != null)
+        }
     }
 
     /** *Move to trash* where the trash is [AppServices.systemTrash]: with Undo, and restorable from other apps afterwards. */
@@ -1131,7 +1184,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     fun moveToTrash(all: List<FileEntry>) {
         val bin = mv.systemTrash ?: return
-        val local = all.filter { !MtpPaths.isMtp(it.path) && !mtp.isMirror(it.path) && !RecentPaths.isRecent(it.path) }
+        val local = all.filter { !MtpPaths.isMtp(it.path) && !mtp.isMirror(it.path) && !RecentPaths.isRecent(it.path) && hostOf(it.path) == null }
         if (local.isNotEmpty()) removeWithUndo(local, bin) {}
     }
 
@@ -1446,6 +1499,58 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         }
     }
 
+    /** Reads the SSH hosts again, off the main thread (spec §5.2 item 8). */
+    fun refreshHosts() {
+        val hosts = remoteHosts ?: return
+        viewModelScope.launch(Dispatchers.IO) { hosts.reload() }
+    }
+
+    /**
+     * A tap on an SSH host, or on a remembered folder of one: mounted (asking about an unknown host key first),
+     * then [path] opened, else the host's home folder. Passwords and passphrases go to the desktop's askpass program.
+     */
+    fun openHost(alias: String, path: String? = null, focus: String? = null) {
+        val hosts = remoteHosts ?: return
+        var job: Job? = null
+        setBusy("Connecting to $alias…", onStop = { job?.cancel() }) {
+            job = viewModelScope.launch {
+                try {
+                    val home = hosts.mount(alias, ::askHostKey)
+                    refreshVolumes()
+                    openFolder(path ?: home, focus)
+                } catch (e: HostKeyDeclined) {
+                    // The user said no: nothing to report.
+                } catch (e: java.io.IOException) {
+                    errors.notify("Couldn't connect to $alias: ${e.message}", log = false)
+                }
+            }
+            job?.join()
+        }
+    }
+
+    private suspend fun askHostKey(q: HostKeyQuestion): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        hostKeyAnswer = answer
+        _hostKey.value = q
+        return try {
+            answer.await()
+        } finally {
+            _hostKey.value = null
+            hostKeyAnswer = null
+        }
+    }
+
+    /** The user's answer to [hostKey]. */
+    fun answerHostKey(accept: Boolean) {
+        hostKeyAnswer?.complete(accept)
+    }
+
+    /** *Disconnect* on an SSH host: unmounted like a drive, leaving its folders first. */
+    fun disconnectHost(alias: String) {
+        val hosts = remoteHosts ?: return
+        unmount(Volume(hosts.folderOf(alias), alias, removable = false, freeBytes = 0, totalBytes = 0, remoteHost = true))
+    }
+
     /** ⏏ on a drive: unmounted (and powered off when it can be), leaving its folders first. */
     fun unmount(v: Volume) {
         _listing.value?.let { l ->
@@ -1461,7 +1566,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             job = viewModelScope.launch {
                 try {
                     withContext(Dispatchers.IO) { mv.volumes.unmount(v) }
-                    errors.notify(if (v.ejectable) "${v.label} can be removed" else "${v.label} unmounted", log = false)
+                    errors.notify(if (v.ejectable) "${v.label} can be removed" else if (v.remoteHost) "Disconnected from ${v.label}" else "${v.label} unmounted", log = false)
                 } catch (e: java.io.IOException) {
                     errors.notify("Couldn't unmount ${v.label}: ${e.message}", log = false)
                 }
@@ -1485,6 +1590,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (MtpPaths.isMtp(path)) {
             if (mtp.isConnected(path)) errors.readError(path, "Can't read folder: $reason") else errors.notify("Device not responding — unplug it and plug it in again", path)
             return
+        }
+        hostOf(path)?.let { alias ->
+            if (remoteHosts?.isResponding(alias) == false) return errors.notify("$alias is not responding", path)
         }
         viewModelScope.launch {
             val gone = withContext(Dispatchers.IO) { abandonable(1000) { !File(path).isDirectory } ?: true }
@@ -1657,6 +1765,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
         /** Folders Back remembers; the oldest go first. */
         const val MAX_HISTORY = 100
+
+        /** Deleting one file or folder on an SSH host, with everything in it. */
+        private const val HOST_DELETE_TIMEOUT_MS = 120_000L
 
         /** How long a plugged-in device may take to open before the home screen shows it instead. */
         private const val DEVICE_OPEN_WAIT_MS = 15_000L

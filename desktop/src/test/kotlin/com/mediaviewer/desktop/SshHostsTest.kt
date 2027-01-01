@@ -1,0 +1,239 @@
+package com.mediaviewer.desktop
+
+import com.mediaviewer.data.fs.FolderScanner
+import com.mediaviewer.data.ssh.HostKeyDeclined
+import com.mediaviewer.data.ssh.HostKeyQuestion
+import com.mediaviewer.data.ssh.RemoteHost
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.Collections
+
+class SshHostsTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    /** ssh, sshfs, ssh-keygen, ssh-keyscan and fusermount3 as answers; sshfs and fusermount3 change [mounts]. */
+    private inner class FakeRunner(val installed: Set<String> = setOf("ssh", "sshfs")) : SshRunner {
+        val calls: MutableList<List<String>> = Collections.synchronizedList(ArrayList())
+        val envs: MutableList<Map<String, String>> = Collections.synchronizedList(ArrayList())
+        val mounts: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
+        var known = mutableMapOf<String, String>()
+        var scanned = "nas ssh-ed25519 AAAA\n"
+        var scanFingerprints = "3072 SHA256:rsa nas (RSA)\n256 SHA256:ed nas (ED25519)\n"
+        var sshfsExit = 0
+        var resolved = mapOf(
+            "nas" to "hostname 192.168.1.10\nuser me\nport 22\n",
+            "inside" to "hostname 10.0.0.5\nport 22\nproxyjump bastion\n",
+        )
+
+        override fun run(cmd: List<String>, timeoutMs: Long, env: Map<String, String>, input: String?): SshRunner.Result? {
+            calls.add(cmd)
+            envs.add(env)
+            fun ok(out: String = "") = SshRunner.Result(0, out, "")
+            return when (cmd[0]) {
+                "ssh" -> resolved[cmd[2]]?.let { ok(it) } ?: SshRunner.Result(255, "", "no such host")
+                "ssh-keygen" -> when {
+                    cmd[1] == "-F" -> if (cmd[2] in known) ok("# Host found\n${cmd[2]} ssh-ed25519 AAAA\n") else SshRunner.Result(1, "", "")
+                    cmd.take(3) == listOf("ssh-keygen", "-l", "-F") -> known[cmd[3]]?.let { ok("${cmd[3]} ED25519 $it\n") } ?: SshRunner.Result(1, "", "")
+                    else -> ok(scanFingerprints)
+                }
+                "ssh-keyscan" -> ok(scanned)
+                "sshfs" -> {
+                    if (sshfsExit == 0) {
+                        mounts.add(cmd[2])
+                        // ssh adds the accepted key to known_hosts.
+                        if ("StrictHostKeyChecking=accept-new" in cmd[4]) known["192.168.1.10"] = "SHA256:ed"
+                        ok()
+                    } else {
+                        SshRunner.Result(sshfsExit, "", "read: Connection reset by peer\n")
+                    }
+                }
+                "fusermount3" -> {
+                    mounts.remove(cmd.last())
+                    ok()
+                }
+                else -> null
+            }
+        }
+
+        override fun has(program: String) = program in installed
+    }
+
+    private val root get() = File(tmp.root, "run/ssh")
+    private var now = 0L
+
+    private fun hosts(runner: FakeRunner, config: String = "Host nas inside\nHost *\n"): SshHosts {
+        val file = File(tmp.root, "config").apply { writeText(config) }
+        return SshHosts(
+            runner, root, file,
+            mountTable = { runner.mounts.joinToString("\n") { "x: $it fuse.sshfs rw 0 0" } },
+            timeouts = SshHosts.Timeouts(probe = 300, tick = 60_000, poll = 60_000, idle = 10 * 60_000L),
+            clock = { now },
+            env = { if (it == "SSH_ASKPASS") "/usr/bin/ksshaskpass" else null },
+        )
+    }
+
+    private val never: suspend (HostKeyQuestion) -> Boolean = { fail("asked about a known host"); false }
+
+    @Test
+    fun notAvailableWithoutSshfs() {
+        val h = hosts(FakeRunner(installed = setOf("ssh")))
+        assertFalse(h.available)
+        h.reload()
+        assertEquals(emptyList<RemoteHost>(), h.hosts.value)
+    }
+
+    @Test
+    fun hostsFromTheConfigResolvedBySshG() {
+        val h = hosts(FakeRunner())
+        h.reload()
+        assertEquals(
+            listOf(RemoteHost("nas", "me@192.168.1.10", mounted = false, responding = true), RemoteHost("inside", "10.0.0.5", mounted = false, responding = true)),
+            h.hosts.value,
+        )
+    }
+
+    @Test
+    fun knownHostMountsWithAskpass() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        h.reload()
+        val dir = h.mount("nas", never)
+        assertEquals(File(root, "nas").path, dir)
+        assertTrue(File(dir).isDirectory)
+        val sshfs = r.calls.single { it[0] == "sshfs" }
+        assertEquals(listOf("sshfs", "nas:", dir, "-o"), sshfs.take(4))
+        for (o in listOf("reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "StrictHostKeyChecking=yes")) assertTrue(o, o in sshfs[4].split(','))
+        assertEquals("/usr/bin/ksshaskpass", r.envs[r.calls.indexOf(sshfs)]["SSH_ASKPASS"])
+        assertTrue(r.calls.none { it[0] == "ssh-keyscan" })
+        assertTrue(h.isMounted("nas"))
+        assertEquals("nas", h.hostOf("$dir/photos"))
+        assertEquals(listOf(dir), h.volumes().map { it.path })
+        assertTrue(h.hosts.value.first { it.alias == "nas" }.mounted)
+        // Mounted already: no second sshfs.
+        h.mount("nas", never)
+        assertEquals(1, r.calls.count { it[0] == "sshfs" })
+    }
+
+    @Test
+    fun unknownHostKeyIsAskedOnceWithTheEd25519Fingerprint() = runBlocking {
+        val r = FakeRunner()
+        val h = hosts(r)
+        h.reload()
+        var asked: HostKeyQuestion? = null
+        h.mount("nas") { q -> asked = q; true }
+        assertEquals(HostKeyQuestion("nas", "me@192.168.1.10", "ED25519", "SHA256:ed"), asked)
+        assertTrue(r.calls.single { it[0] == "sshfs" }[4].contains("StrictHostKeyChecking=accept-new"))
+        h.unmount("nas")
+        // Known now: not asked again.
+        h.mount("nas", never)
+        assertTrue(h.isMounted("nas"))
+    }
+
+    @Test
+    fun declinedHostKeyDoesNotConnect() = runBlocking {
+        val r = FakeRunner()
+        val h = hosts(r)
+        try {
+            h.mount("nas") { false }
+            fail("mounted")
+        } catch (e: HostKeyDeclined) {
+            // Expected.
+        }
+        assertTrue(r.calls.none { it[0] == "sshfs" })
+    }
+
+    @Test
+    fun keyChangedBetweenScanAndMountIsRefused() = runBlocking {
+        val r = FakeRunner().apply { scanFingerprints = "256 SHA256:other nas (ED25519)\n" }
+        val h = hosts(r)
+        try {
+            h.mount("nas") { true }
+            fail("mounted")
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message!!, e.message!!.contains("host key changed"))
+        }
+        assertFalse(h.isMounted("nas"))
+    }
+
+    @Test
+    fun proxiedUnknownHostLetsSshAskThroughAskpass() = runBlocking {
+        val r = FakeRunner()
+        val h = hosts(r)
+        h.mount("inside", never)
+        assertTrue(r.calls.none { it[0] == "ssh-keyscan" })
+        assertTrue(r.calls.single { it[0] == "sshfs" }[4].contains("StrictHostKeyChecking=ask"))
+    }
+
+    @Test
+    fun failedMountReportsSshfsMessage() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed"; sshfsExit = 1 }
+        val h = hosts(r)
+        try {
+            h.mount("nas", never)
+            fail("mounted")
+        } catch (e: java.io.IOException) {
+            assertEquals("read: Connection reset by peer", e.message)
+        }
+    }
+
+    @Test
+    fun staleMountsFromACrashedRunAreCleanedUp() {
+        val r = FakeRunner()
+        val stale = File(root, "old").apply { mkdirs() }
+        r.mounts.add(stale.path)
+        r.mounts.add("/home/u/elsewhere")
+        hosts(r).cleanStale()
+        assertEquals(listOf(listOf("fusermount3", "-u", "-z", stale.path)), r.calls.filter { it[0] == "fusermount3" })
+        assertFalse(stale.exists())
+        assertEquals(setOf("/home/u/elsewhere"), r.mounts)
+    }
+
+    @Test
+    fun idleHostIsUnmountedAfterTenMinutes() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        val dir = h.mount("nas", never)
+        now = 9 * 60_000L
+        h.touch("$dir/photos")
+        now = 18 * 60_000L
+        h.tick()
+        assertTrue(h.isMounted("nas"))
+        now = 19 * 60_000L
+        h.tick()
+        assertFalse(h.isMounted("nas"))
+        assertEquals(emptyList<Any>(), h.volumes())
+    }
+
+    @Test
+    fun appExitUnmountsOwnMountsOnly() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        r.mounts.add(File(root, "someone-else").path)
+        h.mount("nas", never)
+        h.unmountAll()
+        assertEquals(setOf(File(root, "someone-else").path), r.mounts)
+    }
+
+    @Test
+    fun hungCallMarksTheHostNotRespondingAndListingsFailAtOnce() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        val dir = h.mount("nas", never)
+        assertNull(h.guarded("nas") { Thread.sleep(5_000) })
+        assertFalse(h.isResponding("nas"))
+        val events = h.scan(dir, showHidden = false).toList()
+        assertEquals(listOf(FolderScanner.Event.Failed("nas is not responding")), events)
+        // The root answers again: the next watchdog round clears it.
+        h.tick()
+        assertTrue(h.isResponding("nas"))
+    }
+}

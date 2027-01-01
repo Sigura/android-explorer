@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -78,6 +79,7 @@ import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.settings.ErrorLogScreen
+import com.mediaviewer.ui.root.HostKeyDialog
 import com.mediaviewer.ui.root.RootScreen
 import com.mediaviewer.ui.pdf.LocalPdfPlatform
 import com.mediaviewer.ui.pdf.PdfScreen
@@ -159,6 +161,7 @@ fun main(args: Array<String>) {
                         services.bookPlayer.close()
                         // Deleted files whose Undo still shows.
                         services.trash.purgePending()
+                        services.ssh.unmountAll()
                         exitApplication()
                     }
                 }
@@ -276,6 +279,12 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
     val busy by vm.busy.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     ShowMessages(vm, snackbar)
+    HostKeyDialog(vm)
+    // Folders on SSH hosts are listed again when the window gets the focus (inotify sees nothing on sshfs).
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo) {
+        snapshotFlow { windowInfo.isWindowFocused }.collect { focused -> if (focused) (vm.services as? DesktopServices)?.ssh?.pollNow() }
+    }
     Box(
         Modifier
             .fillMaxSize()

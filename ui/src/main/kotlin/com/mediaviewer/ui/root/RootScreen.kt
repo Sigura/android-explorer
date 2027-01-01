@@ -69,12 +69,14 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -106,6 +108,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.ssh.RemoteHost
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.mediaviewer.data.history.FolderHistory
 import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.mtp.MtpPaths
@@ -141,6 +145,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val recent by vm.settingsStore.recent.collectAsState()
     val settings by vm.settings.collectAsState()
     val devices by vm.devices.collectAsState()
+    val hosts by (vm.remoteHosts?.hosts ?: remember { MutableStateFlow(emptyList<RemoteHost>()) }).collectAsState()
     val homeOrders by vm.settingsStore.homeOrders.collectAsState()
     // What is being put in order (spec §5.2): FAVOURITES, STORAGE or the sections themselves, or none.
     var arranging by remember { mutableStateOf<String?>(null) }
@@ -185,11 +190,14 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     LaunchedEffect(Unit) {
         vm.refreshVolumes()
         vm.mtp.refresh()
+        vm.refreshHosts()
     }
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     // Recent folders and favourites on a camera or phone (todo §11.4): dimmed while it is unplugged.
     val ready = devices.filter { it.state == MtpDeviceAccess.State.READY }.mapNotNullTo(HashSet()) { it.key }
-    fun absent(path: String) = MtpPaths.deviceOf(path)?.let { it !in ready } == true
+    // And on an SSH host (spec §5.2 item 8): dimmed while it isn't mounted or doesn't answer.
+    val reachable = hosts.filter { it.mounted && it.responding }.mapTo(HashSet()) { it.alias }
+    fun absent(path: String) = MtpPaths.deviceOf(path)?.let { it !in ready } == true || vm.hostOf(path)?.let { it !in reachable } == true
     val platform = LocalUiPlatform.current
     fun recentMenu(path: String, focus: String?) = listOf(
         "Open" to { vm.openRemembered(path, focus = focus) },
@@ -197,8 +205,13 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         (if (path in settings.favourites) "Remove from favourites" else "Add to favourites") to { vm.toggleFavourite(path) },
         "Remove from recent" to { vm.removeRecent(path) },
     )
-    fun where(path: String, parent: String): String =
-        if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
+    fun where(path: String, parent: String): String {
+        vm.hostOf(path)?.let { alias ->
+            val inHome = parent.removePrefix(vm.remoteHosts!!.folderOf(alias)).trimStart('/')
+            return "$alias:$inHome" + if (absent(path)) " · not connected" else ""
+        }
+        return if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
+    }
 
     val operations by FileOperations.ops.collectAsState()
     // The bar under the list, not over it: its open list pushes the last rows up instead of covering them.
@@ -348,8 +361,10 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                 }
             }
             HomeOrder.STORAGE -> {
-                val byPath = volumes.associateBy { it.path }
-                val storage = HomeOrder.apply(homeOrders[STORAGE], volumes.map { it.path }).mapNotNull(byPath::get)
+                // Mounted SSH hosts are volumes too, for the location bar and Up; their own section lists them.
+                val drives = volumes.filter { !it.remoteHost }
+                val byPath = drives.associateBy { it.path }
+                val storage = HomeOrder.apply(homeOrders[STORAGE], drives.map { it.path }).mapNotNull(byPath::get)
                 item(key = "t:$section") { Title(section, storage.size) }
                 itemsIndexed(storage, key = { _, v -> "v:" + v.path }) { i, v ->
                     if (arranging == STORAGE) {
@@ -373,6 +388,30 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                             ) { SpaceBar(v) }
                         }
                     }
+                }
+            }
+            // The Host entries of the SSH client configuration (spec §5.2 item 8); a tap mounts the host and opens its home folder.
+            HomeOrder.SSH -> if (hosts.isNotEmpty()) {
+                item(key = "t:$section") { Title(section) }
+                items(hosts, key = { "h:" + it.alias }) { h ->
+                    val state = when {
+                        !h.mounted -> h.address
+                        !h.responding -> "${h.address} · not responding"
+                        else -> "${h.address} · connected"
+                    }
+                    RootRow(
+                        Icons.Rounded.Dns, h.alias, state, onClick = { vm.openHost(h.alias) },
+                        onDrop = if (h.mounted && h.responding) dropInto(vm, vm.remoteHosts!!.folderOf(h.alias)) else null,
+                        menu = listOfNotNull(
+                            "Open" to { vm.openHost(h.alias) },
+                            if (h.mounted) "Disconnect" to { vm.disconnectHost(h.alias) } else null,
+                        ),
+                        action = if (h.mounted) ({
+                            TipIconButton("Disconnect ${h.alias}", onClick = { vm.disconnectHost(h.alias) }) {
+                                Icon(Icons.Rounded.Eject, contentDescription = null)
+                            }
+                        }) else null,
+                    )
                 }
             }
         }
@@ -403,6 +442,7 @@ fun homeSectionName(id: String): String = when (id) {
     HomeOrder.RECENT -> "Recent"
     HomeOrder.FAVOURITES -> "Favourites"
     HomeOrder.STORAGE -> "Storage"
+    HomeOrder.SSH -> "SSH"
     else -> id
 }
 
@@ -412,6 +452,7 @@ private fun homeSectionIcon(id: String): ImageVector = when (id) {
     HomeOrder.RECENT_FILES -> Icons.Rounded.Schedule
     HomeOrder.RECENT -> Icons.Rounded.History
     HomeOrder.FAVOURITES -> Icons.Rounded.Star
+    HomeOrder.SSH -> Icons.Rounded.Dns
     else -> Icons.Rounded.Storage
 }
 
@@ -709,3 +750,21 @@ private fun FolderPreview(path: String, name: String, icon: ImageVector) {
 
 private val PREVIEW_W = 56.dp
 private val PREVIEW_H = 40.dp
+
+/** An unknown host key before the first connection to an SSH host (spec §5.2 item 8): its fingerprint, asked once. */
+@Composable
+fun HostKeyDialog(vm: AppViewModel) {
+    val q = vm.hostKey.collectAsState().value ?: return
+    AlertDialog(
+        onDismissRequest = { vm.answerHostKey(false) },
+        title = { Text("Connect to ${q.alias}?") },
+        text = {
+            Text(
+                "This computer hasn't connected to ${q.address} before. Its ${q.type} host key fingerprint is\n\n${q.fingerprint}\n\n" +
+                    "Compare it with the one the host's owner gives you. Connecting adds the key to known_hosts, so this isn't asked again.",
+            )
+        },
+        confirmButton = { TextButton(onClick = { vm.answerHostKey(true) }) { Text("Connect") } },
+        dismissButton = { TextButton(onClick = { vm.answerHostKey(false) }) { Text("Cancel") } },
+    )
+}

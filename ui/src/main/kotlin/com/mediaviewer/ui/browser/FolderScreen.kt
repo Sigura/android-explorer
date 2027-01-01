@@ -455,7 +455,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         val folders = list.count { it.isFolder }
         val files = list.size - folders
         val what = listOfNotNull(
-            if (folders == 1) "1 folder" else "$folders folders",
+            when (folders) { 0 -> null; 1 -> "1 folder"; else -> "$folders folders" },
             when (files) { 0 -> null; 1 -> "1 file"; else -> "$files files" },
         ).joinToString(" and ")
         // Counted by the disk usage view: how much goes, once every folder is counted to the end.
@@ -467,10 +467,16 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         } else {
             ""
         }
+        val host = browser.host
         AlertDialog(
             onDismissRequest = { browser.confirmDelete = null },
             title = { Text(if (list.size == 1) "Delete ${list[0].name}?" else "Delete $what?") },
-            text = { Text("Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash.$sizeNote Undo stays for 5 seconds.") },
+            text = {
+                Text(
+                    if (host != null) "Deleted for good on $host: there is no trash and no Undo." + (if (folders > 0) " Everything in ${if (folders == 1) "the folder" else "the folders"} goes too." else "")
+                    else "Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash.$sizeNote Undo stays for 5 seconds.",
+                )
+            },
             confirmButton = { TextButton(onClick = { browser.delete(list, confirmed = true) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { browser.confirmDelete = null }) { Text("Cancel") } },
         )

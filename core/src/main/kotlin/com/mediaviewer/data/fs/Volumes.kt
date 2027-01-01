@@ -14,6 +14,8 @@ data class Volume(
     val mounted: Boolean = true,
     /** A USB drive or card reader: after unmounting it can be powered off, so it is safe to pull out. */
     val ejectable: Boolean = false,
+    /** An SSH host mounted with sshfs (Linux, spec §5.2 item 8): [label] is its alias, [path] its remote home folder. */
+    val remoteHost: Boolean = false,
 )
 
 /** The storage roots the root screen shows (README §4 "Root"). Blocking: call off the main thread. */
