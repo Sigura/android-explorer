@@ -201,6 +201,10 @@ class AwsTest {
         )
         assertEquals(listOf("dev"), AwsRules.withInstances(a).map { it.name })
         assertEquals(listOf("sso"), AwsRules.toSignIn(a))
+        assertFalse(AwsRules.checkingFirst(a))
+        // The first check: listed, nothing known yet; a profile from the last run's cache shows its instances meanwhile.
+        assertTrue(AwsRules.checkingFirst(AwsAccounts(installed = true, profiles = listOf(AwsProfile("new", checking = true)))))
+        assertFalse(AwsRules.checkingFirst(AwsAccounts(installed = true, profiles = listOf(a.profiles[0].copy(checking = true)))))
         assertEquals("account 111111111111; 1 running instance", AwsRules.text(a.profiles[0]))
         assertEquals("account 222222222222; 0 running instances", AwsRules.text(a.profiles[1]))
         assertEquals("needs an MFA code", AwsRules.text(a.profiles[3]))

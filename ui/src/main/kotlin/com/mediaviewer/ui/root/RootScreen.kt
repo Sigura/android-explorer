@@ -190,6 +190,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     // Profiles with valid credentials and running instances, and SSO profiles to sign in to (spec §5.2 item 10); the rest is in Settings.
     val awsShown = AwsRules.withInstances(aws)
     val awsSignIns = AwsRules.toSignIn(aws)
+    val awsChecking = AwsRules.checkingFirst(aws)
     // A section with nothing in it is left out everywhere: the list, Arrange sections, Move up / down and Show …
     fun hasContent(id: String): Boolean = when (id) {
         HomeOrder.DEVICES -> devices.isNotEmpty()
@@ -200,7 +201,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         HomeOrder.STORAGE -> volumes.any { !it.remoteHost }
         HomeOrder.SSH -> shownHosts.isNotEmpty()
         HomeOrder.DOCKER -> shownDocker.isNotEmpty()
-        HomeOrder.INSTANCES -> awsShown.isNotEmpty() || awsSignIns.isNotEmpty()
+        HomeOrder.INSTANCES -> awsShown.isNotEmpty() || awsSignIns.isNotEmpty() || awsChecking
         else -> true
     }
     val withContent = sectionOrder.filter(::hasContent)
@@ -521,8 +522,9 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                 }
             }
             // Sign-in rows for expired SSO sessions, then one group per profile (when there are several), one row per running instance.
-            HomeOrder.INSTANCES -> if (awsShown.isNotEmpty() || awsSignIns.isNotEmpty()) {
+            HomeOrder.INSTANCES -> if (awsShown.isNotEmpty() || awsSignIns.isNotEmpty() || awsChecking) {
                 item(key = "t:$section") { Title(section) }
+                if (awsChecking) item(key = "aws-checking") { AwsCheckingHint() }
                 items(awsSignIns, key = { "as:$it" }) { profile -> AwsSignInRow(vm, profile, aws.signIns[profile]) }
                 for (p in awsShown) {
                     // The profile's name when there are several; "not updated: no network" when its list is an earlier check's.
