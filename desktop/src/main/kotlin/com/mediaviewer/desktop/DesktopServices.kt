@@ -90,6 +90,9 @@ class DesktopServices : AppServices {
     val ssh = SshHosts()
     override val remoteHosts: SshHosts get() = ssh
 
+    /** Docker containers of this computer and the SSH hosts (spec §5.2 item 9). */
+    override val docker = DockerHosts()
+
     /** Drives, and the mounted SSH hosts, so the location bar names the host and Up stops at its home folder. */
     override val volumes: VolumeSource = object : VolumeSource {
         override fun list(): List<Volume> = LinuxVolumes.list() + ssh.volumes()

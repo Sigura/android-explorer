@@ -72,6 +72,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Folder
@@ -85,6 +86,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -110,6 +112,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.docker.DockerHost
+import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.ssh.HostRow
 import com.mediaviewer.data.ssh.HostRows
 import com.mediaviewer.data.ssh.RemoteHost
@@ -152,6 +156,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val devices by vm.devices.collectAsState()
     val hosts by (vm.remoteHosts?.hosts ?: remember { MutableStateFlow(emptyList<RemoteHost>()) }).collectAsState()
     val hostHues by vm.hostHues.collectAsState()
+    val dockerHosts by (vm.docker?.hosts ?: remember { MutableStateFlow(emptyList<DockerHost>()) }).collectAsState()
     val homeOrders by vm.settingsStore.homeOrders.collectAsState()
     // What is being put in order (spec §5.2): FAVOURITES, STORAGE or the sections themselves, or none.
     var arranging by remember { mutableStateOf<String?>(null) }
@@ -173,6 +178,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val sectionOrder = HomeOrder.apply(homeOrders[HomeOrder.SECTIONS_KEY], vm.homeSections)
     // Hosts as the SSH section lists them; unreachable ones are hidden unless asked for.
     val shownHosts = hosts.map { it to HostRows.of(it, settings.showUnavailableHosts) }.filter { it.second != HostRow.HIDDEN }
+    // Docker hosts with running containers (spec §5.2 item 9); why the others aren't here is in Settings.
+    val shownDocker = DockerRules.shown(dockerHosts, hosts.map { it.alias })
     // A section with nothing in it is left out everywhere: the list, Arrange sections, Move up / down and Show …
     fun hasContent(id: String): Boolean = when (id) {
         HomeOrder.DEVICES -> devices.isNotEmpty()
@@ -182,6 +189,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         HomeOrder.FAVOURITES -> settings.favourites.isNotEmpty()
         HomeOrder.STORAGE -> volumes.any { !it.remoteHost }
         HomeOrder.SSH -> shownHosts.isNotEmpty()
+        HomeOrder.DOCKER -> shownDocker.isNotEmpty()
         else -> true
     }
     val withContent = sectionOrder.filter(::hasContent)
@@ -214,6 +222,12 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         vm.refreshVolumes()
         vm.mtp.refresh()
         vm.refreshHosts()
+        vm.refreshDocker()
+    }
+    // docker events keep the containers current while the home screen shows, here or as the panel beside a folder.
+    DisposableEffect(Unit) {
+        val watch = vm.docker?.watch()
+        onDispose { watch?.close() }
     }
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     // Recent folders and favourites on a camera or phone (todo §11.4): dimmed while it is unplugged.
@@ -465,6 +479,29 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     )
                 }
             }
+            // One group per Docker host, this computer first, one row per running container. Tapping one does nothing yet.
+            HomeOrder.DOCKER -> if (shownDocker.isNotEmpty()) {
+                item(key = "t:$section") { Title(section) }
+                for (d in shownDocker) {
+                    val hostKey = d.alias ?: ""
+                    item(key = "dh:$hostKey") {
+                        Text(
+                            d.alias ?: "This computer",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = d.alias?.let { hostColor(hostHues[it]) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 24.dp, top = 4.dp),
+                        )
+                    }
+                    items(d.containers, key = { "dc:$hostKey:" + it.id }) { c ->
+                        // This computer stays neutral; an SSH host's containers take its colour.
+                        val tint = d.alias?.let { hostColor(hostHues[it]) }
+                        RootRow(
+                            Icons.Rounded.Inventory2, c.name, c.image, onClick = {},
+                            leading = if (tint != null) ({ Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint) }) else null,
+                        )
+                    }
+                }
+            }
         }
         if (vm.services.trashPlace != null && arranging == null) {
             item(key = "trash") {
@@ -494,6 +531,7 @@ fun homeSectionName(id: String): String = when (id) {
     HomeOrder.FAVOURITES -> "Favourites"
     HomeOrder.STORAGE -> "Storage"
     HomeOrder.SSH -> "SSH"
+    HomeOrder.DOCKER -> "Docker"
     else -> id
 }
 
@@ -504,6 +542,7 @@ private fun homeSectionIcon(id: String): ImageVector = when (id) {
     HomeOrder.RECENT -> Icons.Rounded.History
     HomeOrder.FAVOURITES -> Icons.Rounded.Star
     HomeOrder.SSH -> Icons.Rounded.Dns
+    HomeOrder.DOCKER -> Icons.Rounded.Inventory2
     else -> Icons.Rounded.Storage
 }
 

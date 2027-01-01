@@ -3,6 +3,7 @@ package com.mediaviewer.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontFamily
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.data.thumbs.ThumbnailSource
@@ -24,6 +25,9 @@ interface SettingsHost {
 
     /** The SSH hosts of the home screen (Linux), for their colours in Settings; none elsewhere. */
     fun sshHostAliases(): List<String> = emptyList()
+
+    /** The Docker hosts checked in this run (Linux), for the reasons in Settings; null elsewhere. */
+    val dockerHosts: StateFlow<List<DockerHost>>? get() = null
 }
 
 /** The editor's font for code: JetBrains Mono when `bundled`, else the system monospace. */

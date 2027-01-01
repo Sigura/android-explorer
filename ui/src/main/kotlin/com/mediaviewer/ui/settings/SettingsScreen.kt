@@ -2,7 +2,10 @@ package com.mediaviewer.ui.settings
 
 import com.mediaviewer.ui.common.dialogKeys
 import com.mediaviewer.ui.common.initialFocus
+import com.mediaviewer.data.docker.DockerHost
+import com.mediaviewer.data.docker.DockerState
 import com.mediaviewer.data.ssh.HostColors
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.mediaviewer.ui.theme.hostColor
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -94,6 +97,7 @@ import java.util.Date
 @Composable
 fun SettingsScreen(vm: SettingsHost) {
     val s by vm.settings.collectAsState()
+    val dockerHosts by (vm.dockerHosts ?: remember { MutableStateFlow(emptyList<DockerHost>()) }).collectAsState()
     val platform = LocalUiPlatform.current
     fun up(t: (AppSettings) -> AppSettings) = vm.settingsStore.update(t)
     val pad = WindowInsets.safeDrawing.asPaddingValues()
@@ -270,6 +274,15 @@ fun SettingsScreen(vm: SettingsHost) {
                 }
             }
         }
+        // The only place that says why a Docker host isn't on the home screen (spec §5.2 item 9).
+        if (HomeOrder.DOCKER in vm.homeSections) {
+            item { Header("Docker") }
+            val checked = dockerHosts.mapNotNullTo(HashSet()) { it.alias }
+            val rows = dockerHosts.map { (it.alias ?: "This computer") to dockerStateText(it) } +
+                (s.dockerHosts - checked).sorted().map { it to "not checked: the availability probe didn't reach it" }
+            if (rows.isEmpty()) item { InfoRow("No host checked yet", "This computer is checked when the home screen opens, an SSH host the first time it is connected") }
+            items(rows) { (name, text) -> InfoRow(name, text) }
+        }
         if (HomeOrder.RECENT_FILES in vm.homeSections) item {
             SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
         }
@@ -406,6 +419,17 @@ private fun ActionRow(title: String, subtitle: String, onClick: () -> Unit) {
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+@Composable
+private fun InfoRow(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(title)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun dockerStateText(h: DockerHost): String =
+    if (h.state == DockerState.RUNNING) h.containers.size.let { if (it == 1) "1 running container" else "$it running containers" } else h.state.text
 
 /** README §2.1: path, reason and time of the last 200 ignored errors. */
 @Composable

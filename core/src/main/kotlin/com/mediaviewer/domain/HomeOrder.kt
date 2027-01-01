@@ -15,8 +15,11 @@ object HomeOrder {
     /** SSH hosts (Linux, spec §5.2 item 8). */
     const val SSH = "ssh"
 
+    /** Docker containers of this computer and the SSH hosts (Linux, spec §5.2 item 9). */
+    const val DOCKER = "docker"
+
     /** The home screen's sections in their default order. */
-    val SECTIONS = listOf(DEVICES, LISTENING, RECENT_FILES, RECENT, FAVOURITES, STORAGE, SSH)
+    val SECTIONS = listOf(DEVICES, LISTENING, RECENT_FILES, RECENT, FAVOURITES, STORAGE, SSH, DOCKER)
 
     /** [items] with those in [saved] first, in that order; new ones follow in their own order, gone ones are dropped. */
     fun apply(saved: List<String>?, items: List<String>): List<String> {

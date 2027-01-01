@@ -1,0 +1,162 @@
+package com.mediaviewer.desktop
+
+import com.mediaviewer.data.docker.DockerState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+
+class DockerHostsTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val web = """{"ID":"a1b2c3d4e5f6","Image":"nginx:alpine","Names":"web","State":"running"}"""
+    private val db = """{"ID":"3f2a1b9c8d7e","Image":"postgres:16","Names":"db","State":"running"}"""
+
+    /** docker and ssh as answers, by host: "" for this computer, else the alias ssh was called with. */
+    private inner class FakeRunner(val installed: Set<String> = setOf("docker", "ssh")) : DockerRunner {
+        val calls: MutableList<List<String>> = Collections.synchronizedList(ArrayList())
+        val answers = ConcurrentHashMap<String, MutableMap<String, SshRunner.Result>>()
+        val watches = ConcurrentHashMap<String, Watch>()
+
+        inner class Watch(val onLine: (String) -> Unit, val onEnd: () -> Unit) : AutoCloseable {
+            @Volatile var closed = false
+            override fun close() {
+                closed = true
+            }
+        }
+
+        fun host(cmd: List<String>) = if (cmd[0] == "ssh") cmd[cmd.size - 2] else ""
+        fun verb(cmd: List<String>) = if (cmd[0] == "ssh") cmd.last().split(' ')[1] else cmd[1]
+
+        fun answer(host: String, verb: String, r: SshRunner.Result) {
+            answers.getOrPut(host) { ConcurrentHashMap() }[verb] = r
+        }
+
+        fun running(host: String, vararg containers: String) {
+            answer(host, "version", SshRunner.Result(0, "28.1.1\n", ""))
+            answer(host, "ps", SshRunner.Result(0, containers.joinToString("\n", postfix = "\n"), ""))
+        }
+
+        override fun run(cmd: List<String>, timeoutMs: Long): SshRunner.Result? {
+            calls.add(cmd)
+            return answers[host(cmd)]?.get(verb(cmd))
+        }
+
+        override fun has(program: String) = program in installed
+
+        override fun watch(cmd: List<String>, onLine: (String) -> Unit, onEnd: () -> Unit): AutoCloseable =
+            Watch(onLine, onEnd).also { watches[host(cmd)] = it; calls.add(cmd) }
+    }
+
+    private fun hosts(runner: FakeRunner) =
+        DockerHosts(runner, tmp.root, DockerHosts.Timeouts(settle = 50, restart = 10))
+
+    private fun waitFor(what: String, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!cond()) {
+            if (System.currentTimeMillis() > end) throw AssertionError("timed out waiting for $what")
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun thisComputerWithContainers() {
+        val r = FakeRunner().apply { running("", web, db) }
+        val h = hosts(r).check(null)
+        assertEquals(DockerState.RUNNING, h.state)
+        assertEquals(listOf("db", "web"), h.containers.map { it.name })
+        assertEquals(listOf("docker", "version", "--format", "{{.Server.Version}}"), r.calls[0])
+        assertEquals(listOf("docker", "ps", "--format", "{{json .}}"), r.calls[1])
+    }
+
+    @Test
+    fun reasons() {
+        val r = FakeRunner().apply {
+            answer("", "version", SshRunner.Result(1, "", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n"))
+            answer("nas", "version", SshRunner.Result(255, "", "me@nas: Permission denied (publickey,password).\n"))
+            running("pi")
+        }
+        val d = hosts(r)
+        assertEquals(DockerState.DAEMON_DOWN, d.check(null).state)
+        assertEquals(DockerState.NEEDS_PASSWORD, d.check("nas").state)
+        assertEquals(DockerState.NO_CONTAINERS, d.check("pi").state)
+        // Not ps after a failed version.
+        assertTrue(r.calls.none { r.host(it) == "nas" && r.verb(it) == "ps" })
+        assertEquals(listOf(null, "nas", "pi"), d.hosts.value.map { it.alias })
+        assertEquals(DockerState.NOT_INSTALLED, hosts(FakeRunner(installed = setOf("ssh"))).check(null).state)
+        // A call that timed out.
+        assertEquals(DockerState.UNREACHABLE, hosts(FakeRunner()).check("gone").state)
+    }
+
+    @Test
+    fun sshCallsNeverPromptAndShareOneConnection() {
+        val r = FakeRunner().apply { running("nas", web) }
+        hosts(r).check("nas")
+        val cmd = r.calls[0]
+        assertEquals("ssh", cmd[0])
+        assertTrue("BatchMode=yes" in cmd)
+        assertTrue("ControlPath=${tmp.root.path}/cm-%C" in cmd)
+        assertEquals("docker version --format '{{.Server.Version}}'", cmd.last())
+    }
+
+    @Test
+    fun eventsListTheContainersAgainWhileWatched() {
+        val r = FakeRunner().apply { running("", web) }
+        val d = hosts(r)
+        d.check(null)
+        assertTrue(r.watches.isEmpty())
+        val watch = d.watch()
+        val stream = r.watches.getValue("")
+        assertEquals(listOf("docker", "events", "--filter", "type=container", "--format", "{{.Action}}"), r.calls.last())
+
+        // A listing's exec makes events too; they don't count.
+        val before = r.calls.size
+        stream.onLine("exec_start: sh -c ls")
+        Thread.sleep(100)
+        assertEquals(before, r.calls.size)
+
+        r.running("", web, db)
+        stream.onLine("start")
+        stream.onLine("start")
+        waitFor("the new container") { d.hosts.value.single().containers.size == 2 }
+        // The burst is listed once.
+        assertEquals(1, r.calls.drop(before).count { r.verb(it) == "ps" })
+
+        watch.close()
+        assertTrue(stream.closed)
+    }
+
+    @Test
+    fun aStreamThatEndsChecksItsHostAgain() {
+        val r = FakeRunner().apply { running("nas", web) }
+        val d = hosts(r)
+        d.check("nas")
+        d.watch()
+        val first = r.watches.getValue("nas")
+        r.answer("nas", "version", SshRunner.Result(255, "", "ssh: connect to host nas port 22: Connection refused\n"))
+        first.onEnd()
+        waitFor("the check") { d.hosts.value.single().state == DockerState.UNREACHABLE }
+        // It doesn't answer, so no new stream.
+        assertTrue(r.watches.getValue("nas") === first)
+
+        r.running("nas", web)
+        d.check("nas")
+        assertTrue(r.watches.getValue("nas") !== first)
+    }
+
+    @Test
+    fun onlyHostsWhoseDaemonAnsweredAreWatched() {
+        val r = FakeRunner().apply {
+            running("")
+            answer("nas", "version", SshRunner.Result(127, "", "bash: line 1: docker: command not found\n"))
+        }
+        val d = hosts(r)
+        d.watch()
+        d.check(null)
+        d.check("nas")
+        assertEquals(setOf(""), r.watches.keys)
+    }
+}

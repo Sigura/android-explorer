@@ -52,6 +52,8 @@ data class AppSettings(
     val hostKeys: Map<String, String> = emptyMap(),
     /** Colours chosen in Settings for SSH hosts, by alias: a hue index (`HostColors.HUES`). */
     val hostHues: Map<String, Int> = emptyMap(),
+    /** SSH hosts where Docker was found (spec §5.2 item 9): checked when the home screen opens, if the probe reaches them. */
+    val dockerHosts: Set<String> = emptySet(),
     /** The information panel at the right of the folder in wide windows (F11). */
     val infoPanel: Boolean = false,
     /** Its width in dp, dragged by its edge: from `SettingsStorage.INFO_PANEL_MIN_DP` to half the window. */
