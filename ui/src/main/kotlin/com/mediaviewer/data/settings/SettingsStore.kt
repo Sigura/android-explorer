@@ -327,10 +327,10 @@ class SettingsStore(
             heavyModes = p[K.heavyModes]?.let(HeavyWork::parse) ?: d.heavyModes,
             showUnavailableHosts = p[K.showUnavailableHosts] ?: d.showUnavailableHosts,
             hostKeys = p[K.hostKeys]?.let(::pairs) ?: d.hostKeys,
-            hostHues = p[K.hostHues]?.let(::pairs)?.mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }?.toMap() ?: d.hostHues,
-            hostAssignedHues = p[K.hostAssignedHues]?.let(::pairs)?.mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }?.toMap() ?: d.hostAssignedHues,
-            awsHues = p[K.awsHues]?.let(::pairs)?.mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }?.toMap() ?: d.awsHues,
-            awsAssignedHues = p[K.awsAssignedHues]?.let(::pairs)?.mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }?.toMap() ?: d.awsAssignedHues,
+            hostHues = p[K.hostHues]?.let(::intPairs) ?: d.hostHues,
+            hostAssignedHues = p[K.hostAssignedHues]?.let(::intPairs) ?: d.hostAssignedHues,
+            awsHues = p[K.awsHues]?.let(::intPairs) ?: d.awsHues,
+            awsAssignedHues = p[K.awsAssignedHues]?.let(::intPairs) ?: d.awsAssignedHues,
             dockerHosts = p[K.dockerHosts] ?: d.dockerHosts,
             homePanel = p[K.homePanel] ?: d.homePanel,
             homePanelDp = (p[K.homePanelDp] ?: d.homePanelDp).coerceIn(HOME_PANEL_MIN_DP, HOME_PANEL_MAX_DP),
@@ -394,11 +394,11 @@ class SettingsStore(
         p[K.upPastRoots] = s.upPastRoots
         p[K.heavyModes] = HeavyWork.save(s.heavyModes)
         p[K.showUnavailableHosts] = s.showUnavailableHosts
-        p[K.hostKeys] = s.hostKeys.map { (k, v) -> "$k\t$v" }.toSet()
-        p[K.hostHues] = s.hostHues.map { (k, v) -> "$k\t$v" }.toSet()
-        p[K.hostAssignedHues] = s.hostAssignedHues.map { (k, v) -> "$k\t$v" }.toSet()
-        p[K.awsHues] = s.awsHues.map { (k, v) -> "$k\t$v" }.toSet()
-        p[K.awsAssignedHues] = s.awsAssignedHues.map { (k, v) -> "$k\t$v" }.toSet()
+        p[K.hostKeys] = saved(s.hostKeys)
+        p[K.hostHues] = saved(s.hostHues)
+        p[K.hostAssignedHues] = saved(s.hostAssignedHues)
+        p[K.awsHues] = saved(s.awsHues)
+        p[K.awsAssignedHues] = saved(s.awsAssignedHues)
         p[K.dockerHosts] = s.dockerHosts
         p[K.homePanel] = s.homePanel
         p[K.homePanelDp] = s.homePanelDp
@@ -520,3 +520,9 @@ class SettingsStore(
 /** `key<TAB>value` entries of a string set, as saved for per-host settings; an SSH alias has no tab. */
 private fun pairs(saved: Set<String>): Map<String, String> =
     saved.filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+
+private fun intPairs(saved: Set<String>): Map<String, Int> =
+    pairs(saved).mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap()
+
+/** The "key\tvalue" strings [pairs] reads back. */
+private fun saved(map: Map<String, Any>): Set<String> = map.map { (k, v) -> "$k\t$v" }.toSet()
