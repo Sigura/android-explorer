@@ -102,6 +102,7 @@ class SettingsStore(
         val showUnavailableHosts = booleanPreferencesKey("show_unavailable_hosts")
         val hostKeys = stringSetPreferencesKey("host_keys")
         val hostHues = stringSetPreferencesKey("host_hues")
+        val hostAssignedHues = stringSetPreferencesKey("host_assigned_hues")
         val dockerHosts = stringSetPreferencesKey("docker_hosts")
         val infoPanel = booleanPreferencesKey("info_panel")
         val infoPanelDp = intPreferencesKey("info_panel_dp")
@@ -324,6 +325,7 @@ class SettingsStore(
             showUnavailableHosts = p[K.showUnavailableHosts] ?: d.showUnavailableHosts,
             hostKeys = p[K.hostKeys]?.let(::pairs) ?: d.hostKeys,
             hostHues = p[K.hostHues]?.let(::pairs)?.mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }?.toMap() ?: d.hostHues,
+            hostAssignedHues = p[K.hostAssignedHues]?.let(::pairs)?.mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }?.toMap() ?: d.hostAssignedHues,
             dockerHosts = p[K.dockerHosts] ?: d.dockerHosts,
             homePanel = p[K.homePanel] ?: d.homePanel,
             homePanelDp = (p[K.homePanelDp] ?: d.homePanelDp).coerceIn(HOME_PANEL_MIN_DP, HOME_PANEL_MAX_DP),
@@ -388,6 +390,7 @@ class SettingsStore(
         p[K.showUnavailableHosts] = s.showUnavailableHosts
         p[K.hostKeys] = s.hostKeys.map { (k, v) -> "$k\t$v" }.toSet()
         p[K.hostHues] = s.hostHues.map { (k, v) -> "$k\t$v" }.toSet()
+        p[K.hostAssignedHues] = s.hostAssignedHues.map { (k, v) -> "$k\t$v" }.toSet()
         p[K.dockerHosts] = s.dockerHosts
         p[K.homePanel] = s.homePanel
         p[K.homePanelDp] = s.homePanelDp

@@ -115,6 +115,37 @@ class SshMountsTest {
         assertEquals(HostColors.HUES, HostColors.assign(many, emptyMap()).values.toSet().size)
     }
 
+    /** As AppViewModel.updateHostKeys does it: assign with the saved hues, then save what was given. */
+    private fun round(fps: Map<String, String?>, overrides: Map<String, Int>, saved: Map<String, Int>, oldKeys: Map<String, String> = emptyMap()): Pair<Map<String, Int?>, Map<String, Int>> {
+        val keys = fps.mapNotNull { (a, fp) -> fp?.let { a to it } }.toMap()
+        val kept = HostColors.stillValid(saved, oldKeys, keys)
+        val hues = HostColors.assign(fps, overrides, kept)
+        return hues to HostColors.remember(hues, overrides, kept)
+    }
+
+    @Test
+    fun aHostKeepsItsHueWhenAClashingOneIsAddedAboveIt() {
+        val fp = "SHA256:abc"
+        val want = HostColors.hueOf(fp)
+        val (first, saved) = round(linkedMapOf("a" to fp, "b" to "SHA256:x"), emptyMap(), emptyMap())
+        assertEquals(want, first["a"])
+        assertEquals(setOf("a", "b"), saved.keys)
+        // "new" asks for the same hue and comes first in the configuration now.
+        val (second, savedAgain) = round(linkedMapOf("new" to fp, "a" to fp, "b" to "SHA256:x"), emptyMap(), saved)
+        assertEquals(want, second["a"])
+        assertEquals(first["b"], second["b"])
+        assertTrue(second["new"] != want)
+        assertEquals(second["new"], savedAgain["new"])
+        // A colour chosen in Settings still wins, and isn't saved as given.
+        val (chosen, savedChosen) = round(linkedMapOf("new" to fp, "a" to fp), mapOf("a" to 7), savedAgain)
+        assertEquals(7, chosen["a"])
+        assertEquals(want, savedChosen["a"])
+        // A replaced key gives the hue up: the host is given one again.
+        val replaced = HostColors.stillValid(mapOf("a" to 4), mapOf("a" to fp), mapOf("a" to "SHA256:new"))
+        assertEquals(emptyMap<String, Int>(), replaced)
+        assertEquals(mapOf("a" to 4), HostColors.stillValid(mapOf("a" to 4), mapOf("a" to fp), emptyMap()))
+    }
+
     @Test
     fun unreachableHostsHiddenUnlessAsked() {
         val h = RemoteHost("nas", "nas", mounted = false, responding = true, proxied = false, reachable = false)
