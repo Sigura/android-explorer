@@ -87,8 +87,10 @@ fun LocationBar(
                 return@collect
             }
             val (dir, prefix) = PathEntry.split(PathEntry.resolve(local, current, home))
+            // A listing that failed (a host not answering) isn't kept: the next pause tries again.
             val names = listed?.takeIf { it.first == dir }?.second
-                ?: withContext(Dispatchers.IO) { File(dir).listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty() }.also { listed = dir to it }
+                ?: withContext(Dispatchers.IO) { File(dir).listFiles()?.filter { it.isDirectory }?.map { it.name } }?.also { listed = dir to it }
+                ?: emptyList()
             suggestions = PathEntry.suggestions(dir, prefix, names)
             pick = 0
         }
