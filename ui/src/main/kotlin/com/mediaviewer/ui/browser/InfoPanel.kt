@@ -327,6 +327,9 @@ private fun ResizablePreview(width: Dp, savedDp: Int, onSaved: (Int) -> Unit, co
 
 private const val PREVIEW_MIN_DP = 120
 
+/** A text or PDF preview opens its file once the selection has rested this long: arrowing past files on sshfs reads none of them. */
+internal const val PREVIEW_SETTLE_MS = 150L
+
 /**
  * A text file read a page of lines at a time (owner, 2027-01-01): the first page when it is shown, the next
  * ones as the preview scrolls near the end of what is read, so a large log never loads whole; at most [MAX_LINES].
@@ -464,6 +467,7 @@ private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
     val list = rememberLazyListState()
     var sizeSp by remember { mutableFloatStateOf(TEXT_SP) }
     LaunchedEffect(pages) {
+        delay(PREVIEW_SETTLE_MS)
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             while (!pages.done && pages.lines.size < last + TextPages.PAGE_LINES) pages.more()
         }

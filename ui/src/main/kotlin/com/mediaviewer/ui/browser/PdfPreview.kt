@@ -58,6 +58,7 @@ import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.ui.pdf.LocalPdfPlatform
 import com.mediaviewer.ui.pdf.PdfSession
 import com.mediaviewer.ui.pdf.Rendered
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import java.io.File
@@ -77,6 +78,7 @@ internal fun PdfPreview(entry: FileEntry, width: Dp, height: Dp) {
     var extended by remember(session) { mutableStateOf(false) }
     var error by remember(session) { mutableStateOf<PdfError.Kind?>(null) }
     LaunchedEffect(session) {
+        delay(PREVIEW_SETTLE_MS)
         try {
             val pdf = session.open()
             extended = pdf.extended
