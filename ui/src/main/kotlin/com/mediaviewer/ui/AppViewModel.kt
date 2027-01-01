@@ -16,6 +16,7 @@ import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
 import com.mediaviewer.data.docker.DockerHost
+import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
@@ -1555,7 +1556,12 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** The hue of the SSH host [path] is on; null for local paths and hosts without a known key. */
-    fun hostHueOf(hues: Map<String, Int?>, path: String?): Int? = hostOf(path)?.let { hues[it] }
+    fun hostHueOf(hues: Map<String, Int?>, path: String?): Int? {
+        val name = hostOf(path) ?: return null
+        // A container takes its SSH host's colour; this computer's stay neutral.
+        val container = DockerMounts.parse(name) ?: return hues[name]
+        return container.host?.let { hues[it] }
+    }
 
     /** Reads known_hosts for every host and keeps the fingerprint its colour comes from ([SshMounts.chooseKey]). Blocking. */
     private fun updateHostKeys() {
@@ -1574,18 +1580,29 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      * then [path] opened, else the host's home folder. Passwords and passphrases go to the desktop's askpass program.
      */
     fun openHost(alias: String, path: String? = null, focus: String? = null) {
-        val hosts = remoteHosts ?: return
+        val container = DockerMounts.parse(alias)
+        val hosts = remoteHosts
+        if (hosts == null) {
+            if (container != null) errors.notify("Browsing a container needs sshfs (the sshfs package)", log = false)
+            return
+        }
         // A second tap while it connects: the first one carries on, with its own Stop.
         if (!connecting.add(alias)) return
+        val label = DockerMounts.label(alias)
         var job: Job? = null
-        setBusy("Connecting to $alias…", onStop = { job?.cancel() }) {
+        setBusy("Connecting to $label…", onStop = { job?.cancel() }) {
             job = viewModelScope.launch {
                 try {
-                    val home = hosts.mount(alias, ::askHostKey)
-                    // A key accepted just now gives the host its colour.
-                    withContext(Dispatchers.IO) { updateHostKeys() }
-                    if (docker != null && alias !in settings.value.dockerHosts && dockerChecked.add(alias)) {
-                        viewModelScope.launch(Dispatchers.IO) { checkDocker(alias) }
+                    val home = if (container != null) {
+                        (docker ?: throw java.io.IOException("Docker isn't available")).mount(container.host, container.container)
+                    } else {
+                        hosts.mount(alias, ::askHostKey).also {
+                            // A key accepted just now gives the host its colour.
+                            withContext(Dispatchers.IO) { updateHostKeys() }
+                            if (docker != null && alias !in settings.value.dockerHosts && dockerChecked.add(alias)) {
+                                viewModelScope.launch(Dispatchers.IO) { checkDocker(alias) }
+                            }
+                        }
                     }
                     refreshVolumes()
                     openFolder(path ?: home, focus)
@@ -1594,7 +1611,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 } catch (e: AlreadyConnecting) {
                     // Another window is connecting to it; that one opens its folder.
                 } catch (e: java.io.IOException) {
-                    errors.notify("Couldn't connect to $alias: ${e.message}", log = false)
+                    errors.notify("Couldn't connect to $label: ${e.message}", log = false)
                 } finally {
                     connecting.remove(alias)
                 }
@@ -1623,11 +1640,14 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         hostKeyAnswer?.complete(accept)
     }
 
-    /** *Disconnect* on an SSH host: unmounted like a drive, leaving its folders first. */
+    /** *Disconnect* on an SSH host or a Docker container: unmounted like a drive, leaving its folders first. */
     fun disconnectHost(alias: String) {
         val hosts = remoteHosts ?: return
-        unmount(Volume(hosts.folderOf(alias), alias, removable = false, freeBytes = 0, totalBytes = 0, remoteHost = true))
+        unmount(Volume(hosts.folderOf(alias), DockerMounts.label(alias), removable = false, freeBytes = 0, totalBytes = 0, remoteHost = true))
     }
+
+    /** A tap on a container of the home screen's *Docker* section: mounted with sshfs beside the SSH hosts, then its `/` opened. */
+    fun openContainer(host: String?, container: String) = openHost(DockerMounts.name(host, container))
 
     /** ⏏ on a drive: unmounted (and powered off when it can be), leaving its folders first. */
     fun unmount(v: Volume) {

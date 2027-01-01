@@ -98,6 +98,29 @@ class SshHostsTest {
     private val never: suspend (HostKeyQuestion) -> Boolean = { fail("asked about a known host"); false }
 
     @Test
+    fun containerMountsThroughItsTransport() = runBlocking {
+        val r = FakeRunner()
+        val h = hosts(r)
+        val transport = File(tmp.root, "docker/docker+web+nas.sh")
+        val dir = h.mountVia("docker+web+nas", transport)
+        assertEquals(File(root, "docker+web+nas").path, dir)
+        val sshfs = r.calls.single { it[0] == "sshfs" }
+        // The container's /, through the script instead of ssh; no host key, no askpass.
+        assertEquals(listOf("sshfs", "docker+web+nas:/", dir, "-o"), sshfs.take(4))
+        assertTrue("ssh_command=${transport.path}" in sshfs[4].split(','))
+        assertTrue("reconnect" in sshfs[4].split(','))
+        assertTrue(r.envs[r.calls.indexOf(sshfs)].isEmpty())
+        assertTrue(r.calls.none { it[0] == "ssh-keygen" || it[0] == "ssh-keyscan" })
+        assertEquals("docker+web+nas", h.hostOf("$dir/etc"))
+        assertEquals(listOf("nas · web"), h.volumes().map { it.label })
+        assertEquals(setOf("docker+web+nas"), h.connected.value)
+        assertTrue(h.hosts.value.none { it.alias.startsWith("docker+") })
+        h.unmount("docker+web+nas")
+        assertFalse(h.isMounted("docker+web+nas"))
+        assertEquals(emptySet<String>(), h.connected.value)
+    }
+
+    @Test
     fun notAvailableWithoutSshfs() {
         val h = hosts(FakeRunner(installed = setOf("ssh")))
         assertFalse(h.available)

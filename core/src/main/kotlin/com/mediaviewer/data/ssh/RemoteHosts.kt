@@ -14,6 +14,9 @@ interface RemoteHosts {
 
     val hosts: StateFlow<List<RemoteHost>>
 
+    /** The mount folder names (aliases, and Docker containers' `DockerMounts` names) mounted and answering now. */
+    val connected: StateFlow<Set<String>>
+
     /** Reads the SSH configuration again. Blocking. */
     fun reload()
 
