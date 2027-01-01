@@ -224,6 +224,19 @@ class AwsProfilesTest {
     }
 
     @Test
+    fun aCheckShowsFromItsStartToItsEnd() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "", "")
+        val aws = profiles(r)
+        // Already while the profiles are listed: Settings greys Refresh out.
+        val seen = Collections.synchronizedList(ArrayList<Boolean>())
+        r.before = { seen.add(aws.accounts.value.checking) }
+        aws.refresh(false)
+        assertEquals(listOf(true), seen)
+        assertEquals(false, aws.accounts.value.checking)
+    }
+
+    @Test
     fun theLastResultShowsAtOnceInTheNextRun() {
         val r = FakeRunner()
         r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "dev\n", "")

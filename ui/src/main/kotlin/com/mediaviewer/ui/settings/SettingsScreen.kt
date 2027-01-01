@@ -291,7 +291,9 @@ fun SettingsScreen(vm: SettingsHost) {
                 InfoRow(p.name, if (!p.checking) AwsRules.text(p) else if (p.account == null && p.error == null) "checking…" else "checking… (last: ${AwsRules.text(p)})")
             }
             item {
-                TextButton(onClick = { vm.refreshAws(true) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Refresh") }
+                TextButton(onClick = { vm.refreshAws(true) }, enabled = !aws.checking, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text(if (aws.checking) "Checking…" else "Refresh")
+                }
             }
             // Each account's colour, as for SSH hosts: Auto comes from the account id.
             items(aws.profiles.mapNotNull { it.account }.distinct()) { account ->

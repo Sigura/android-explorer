@@ -34,6 +34,8 @@ data class AwsAccounts(
     val listError: String? = null,
     val profiles: List<AwsProfile> = emptyList(),
     val signIns: Map<String, AwsSignIn> = emptyMap(),
+    /** A check is running: Refresh would start nothing. */
+    val checking: Boolean = false,
 )
 
 /**
