@@ -93,6 +93,22 @@ class SshConfigTest {
     }
 
     @Test
+    fun commandCarriesUserPortAndProxy() {
+        val h = SshHost("nas", "192.168.1.10", null, 22, null, proxied = false)
+        assertEquals("ssh 192.168.1.10", SshConfig.command(h))
+        assertEquals("ssh -p 2222 sigura@192.168.1.10", SshConfig.command(h.copy(user = "sigura", port = 2222)))
+        assertEquals(
+            "ssh -J bastion -o HostKeyAlias=nas-key 10.0.0.5",
+            SshConfig.command(SshConfig.resolved("in", "hostname 10.0.0.5\nproxyjump bastion\nhostkeyalias nas-key\n")),
+        )
+        assertEquals(
+            "ssh -o 'ProxyCommand=nc %h %p' 10.0.0.5",
+            SshConfig.command(SshConfig.resolved("in", "hostname 10.0.0.5\nproxycommand nc %h %p\n")),
+        )
+        assertEquals("'it'\\''s'", SshConfig.shellWord("it's"))
+    }
+
+    @Test
     fun knownHostsName() {
         val h = SshHost("nas", "192.168.1.10", null, 22, null, proxied = false)
         assertEquals("192.168.1.10", SshConfig.knownHostsName(h))

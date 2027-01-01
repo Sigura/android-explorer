@@ -34,6 +34,9 @@ interface RemoteHosts {
 
     fun isMounted(alias: String): Boolean
 
+    /** *Copy SSH command*: [SshConfig.command] of the host as `ssh -G` resolved it; `ssh <alias>` until it did. */
+    fun sshCommand(alias: String): String
+
     /** False once a call into the mount timed out, until one answers again. */
     fun isResponding(alias: String): Boolean
 
@@ -79,13 +82,6 @@ object HostRows {
         showUnavailable -> HostRow.DIMMED
         else -> HostRow.HIDDEN
     }
-
-    /**
-     * What *Copy SSH command* puts on the clipboard: `ssh <alias>`, so the terminal gets the config's
-     * ProxyJump, key, user and port too. An alias with characters a shell reads is quoted.
-     */
-    fun sshCommand(alias: String): String =
-        if (alias.all { it.isLetterOrDigit() || it in "._-@%+=:," }) "ssh $alias" else "ssh '" + alias.replace("'", "'\\''") + "'"
 }
 
 const val PROBE_MS = 2_000

@@ -411,7 +411,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     val tint = hostColor(hostHues[h.alias])
                     // Also for a host that doesn't answer: a terminal is where to find out why.
                     val copyCommand = {
-                        val cmd = HostRows.sshCommand(h.alias)
+                        val cmd = vm.remoteHosts!!.sshCommand(h.alias)
                         platform.copyPath(cmd)
                         vm.errors.message(UiMessage("Copied: $cmd"))
                     }
