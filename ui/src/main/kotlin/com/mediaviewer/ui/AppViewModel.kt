@@ -1498,6 +1498,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             while (p != null && abandonable(500) { p!!.isDirectory } != true) p = p.parentFile
             val vols = withContext(Dispatchers.IO) { mv.volumes.list() }
             if (p == null || Volumes.rootOf(p.path, vols) == null) openFirstStorage(except = path) else openFolder(p.path, showBusy = false)
+            // Back would only find it gone again.
+            history.remove(path)
+            _canGoBack.value = history.isNotEmpty()
         }
     }
 
