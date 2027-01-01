@@ -68,7 +68,9 @@ internal fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
         s == null -> "SSO session expired: opens the AWS sign-in page in the browser"
         s.error != null -> "Sign-in failed: ${s.error}"
         s.url == null -> "Starting the sign-in…"
-        else -> "Confirm in the browser: ${s.url}" + (s.code?.let { " · code $it" } ?: "")
+        // The code first: the page's address is long and may be cut.
+        s.code != null -> "Code ${s.code} · confirm in the browser: ${s.url}"
+        else -> "Confirm in the browser: ${s.url}"
     }
     val running = s != null && s.error == null
     val copyLink = s?.url?.let { u -> { platform.copyPath(u) } }
@@ -82,6 +84,7 @@ internal fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
             s?.code?.let { c -> "Copy code" to { platform.copyPath(c) } },
             if (running) "Cancel" to cancel else null,
         ),
+        subtitleLines = 3,
         action = if (running) ({
             Row {
                 copyLink?.let { TipIconButton("Copy link", onClick = it) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) } }
