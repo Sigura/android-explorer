@@ -22,9 +22,17 @@ interface RemoteFiles {
         val isDirectory: Boolean get() = (mode and 0xF000) == 0x4000
     }
 
+    /** [attrs] as [lstat] gives them: a symbolic link is listed as the link. */
     data class Entry(val name: String, val attrs: Attrs)
 
+    /** Follows a symbolic link. */
     fun stat(path: String): Attrs
+
+    /** A symbolic link itself, not what it points to. */
+    fun lstat(path: String): Attrs
+
+    /** Where the symbolic link at [path] points, as it was written. */
+    fun readlink(path: String): String
 
     fun list(dir: String): List<Entry>
 
@@ -118,7 +126,9 @@ class SftpServer(private val files: RemoteFiles, private val tmpDir: File, priva
                 CLOSE -> close(id, r.handleId())
                 READ -> read(id, r.handleId(), r.u64(), r.u32())
                 WRITE -> write(id, r.handleId(), r.u64(), r.bytes())
-                LSTAT, STAT -> attrs(id, files.stat(r.string()))
+                STAT -> attrs(id, files.stat(r.string()))
+                LSTAT -> attrs(id, files.lstat(r.string()))
+                READLINK -> readlink(id, r.string())
                 FSTAT -> fstat(id, r.handleId())
                 SETSTAT -> setstat(id, r.string(), r.attrs())
                 FSETSTAT -> fsetstat(id, r.handleId(), r.attrs())
@@ -272,6 +282,16 @@ class SftpServer(private val files: RemoteFiles, private val tmpDir: File, priva
             u32(1)
             string(p)
             string(p)
+            u32(0)
+        }
+    }
+
+    private fun readlink(id: Int, path: String): ByteArray {
+        val target = files.readlink(path)
+        return reply(NAME, id) {
+            u32(1)
+            string(target)
+            string(target)
             u32(0)
         }
     }

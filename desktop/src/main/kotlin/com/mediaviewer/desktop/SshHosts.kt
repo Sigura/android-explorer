@@ -342,7 +342,8 @@ class SshHosts(
         runInterruptible(Dispatchers.IO) {
             if (isMounted(name)) fusermount(dir, lazy = true)
             if (!dir.isDirectory && !dir.mkdirs()) throw IOException("can't create ${dir.path}")
-            val options = "passive,uid=${uid()},gid=${gid()}"
+            // transform_symlinks: an absolute link points inside the container's mount, not at this computer's files.
+            val options = "passive,transform_symlinks,uid=${uid()},gid=${gid()}"
             val p = runner.start(listOf("sshfs", "$name:/", dir.path, "-f", "-o", options))
             if (p == null) {
                 onEnd()

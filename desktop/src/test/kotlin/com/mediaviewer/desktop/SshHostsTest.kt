@@ -123,6 +123,8 @@ class SshHostsTest {
         assertEquals(listOf("sshfs", "docker+web+nas:/", dir, "-f", "-o"), sshfs.take(5))
         val options = sshfs[5].split(',')
         assertTrue("passive" in options)
+        // An absolute link in the container points inside the mount, not at this computer's files.
+        assertTrue("transform_symlinks" in options)
         assertTrue(options.any { it.startsWith("uid=") } && options.any { it.startsWith("gid=") })
         assertTrue(served.await(5, TimeUnit.SECONDS))
         assertEquals("docker+web+nas", h.hostOf("$dir/etc"))

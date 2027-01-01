@@ -5,6 +5,7 @@ import com.mediaviewer.data.sftp.SftpException
 import com.mediaviewer.data.sftp.SftpServer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -27,7 +28,7 @@ class ContainerFilesTest {
 
     @Test
     fun listingFromStat() {
-        // `stat -L -c '%f %s %Y %u %g %n'` prints the same in GNU coreutils 9.4 (checked) and BusyBox.
+        // `stat -c '%f %s %Y %u %g %n'` prints the same in GNU coreutils 9.4 (checked) and BusyBox.
         val out = "81a4 0 1798823897 1000 1000 .hidden\n81a4 0 1798823897 1000 1000 -dash\n81a4 11 1798823897 1000 1000 a b.txt\n41ed 4096 1798823897 0 0 sub\n"
         val sh = FakeShell(0 to out)
         val entries = ContainerFiles(sh).list("/my dir")
@@ -36,7 +37,54 @@ class ContainerFilesTest {
         assertTrue(entries[3].attrs.isDirectory)
         val script = sh.scripts.single()
         assertTrue(script, script.startsWith("[ -d '/my dir' ] || exit 2; cd -- '/my dir' 2>/dev/null || exit 3; "))
-        assertTrue(script, "stat -L -c '%f %s %Y %u %g %n' -- .[!.]* ..?* * 2>/dev/null" in script)
+        assertTrue(script, "stat -c '%f %s %Y %u %g %n' -- " in script)
+    }
+
+    @Test
+    fun linksAreListedAsLinks() {
+        // GNU coreutils 9.4 (run): a link to a folder, a link to a file and a dangling link, each as the link itself.
+        val out = "a1ff 8 1798828560 1000 1000 dangling\n41ed 4096 1798828560 1000 1000 sub\na1ff 4 1798828560 1000 1000 to-file\na1ff 4 1798828560 1000 1000 to-folder\n"
+        val sh = FakeShell(0 to out)
+        val entries = ContainerFiles(sh).list("/d")
+        assertEquals(listOf("dangling", "sub", "to-file", "to-folder"), entries.map { it.name })
+        assertEquals(listOf(0xA000, 0x4000, 0xA000, 0xA000), entries.map { it.attrs.mode and 0xF000 })
+        assertFalse(entries[3].attrs.isDirectory)
+        assertFalse(sh.scripts.single(), "stat -L" in sh.scripts.single())
+    }
+
+    @Test
+    fun lstatShowsTheLinkAndStatFollowsIt() {
+        val sh = FakeShell(0 to "a1ff 4 100 0 0\n", 0 to "41ed 4096 100 0 0\n", 0 to "a1ff 8 100 0 0\n", 2 to "")
+        val files = ContainerFiles(sh)
+        assertEquals(0xA1FF, files.lstat("/d/to-folder").mode)
+        assertTrue(files.stat("/d/to-folder").isDirectory)
+        // A dangling link is there for lstat, so it can be listed and removed; stat of it finds nothing.
+        assertEquals(0xA1FF, files.lstat("/d/dangling").mode)
+        try {
+            files.stat("/d/dangling")
+            fail("no error")
+        } catch (e: SftpException) {
+            assertEquals(SftpServer.NO_SUCH_FILE, e.status)
+        }
+        assertTrue(sh.scripts[0], sh.scripts[0].startsWith("{ [ -e /d/to-folder ] || [ -L /d/to-folder ]; } || exit 2; stat -c "))
+        assertTrue(sh.scripts[1], "stat -L -c " in sh.scripts[1])
+    }
+
+    @Test
+    fun readlinkGivesTheTargetAsWritten() {
+        val sh = FakeShell(0 to "/etc\n", 0 to "../f\n", 4 to "", 2 to "")
+        val files = ContainerFiles(sh)
+        assertEquals("/etc", files.readlink("/d/to-folder"))
+        assertEquals("../f", files.readlink("/d/to-file"))
+        assertTrue(sh.scripts[0], "readlink -- /d/to-folder" in sh.scripts[0])
+        for (want in listOf(SftpServer.FAILURE, SftpServer.NO_SUCH_FILE)) {
+            try {
+                files.readlink("/f")
+                fail("no error")
+            } catch (e: SftpException) {
+                assertEquals(want, e.status)
+            }
+        }
     }
 
     @Test
@@ -93,6 +141,8 @@ class ContainerFilesTest {
         f.chmod("/a", 0x81ED)
         assertTrue(sh.scripts[0], "cat > '/d/it'\\''s.txt'" in sh.scripts[0])
         assertTrue(sh.scripts[1], "rm -f -- '/d/a b'" in sh.scripts[1])
+        // A link to a folder is removed as a file; a folder is not.
+        assertTrue(sh.scripts[1], "[ -d '/d/a b' ] && [ ! -L '/d/a b' ] && exit 4" in sh.scripts[1])
         assertTrue(sh.scripts[2], "mkdir -- /d/n" in sh.scripts[2])
         assertTrue(sh.scripts[3], "rmdir -- /d/n" in sh.scripts[3])
         // A plain rename never replaces; posix-rename replaces a file but not a folder.

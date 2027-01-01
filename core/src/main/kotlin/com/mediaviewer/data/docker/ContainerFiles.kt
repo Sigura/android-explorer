@@ -20,8 +20,9 @@ interface ContainerShell {
 
 /**
  * A container's files as [RemoteFiles], for the [SftpServer] sshfs talks to (spec §5.2 item 9): each call is a short
- * script for `sh`, using only what GNU coreutils and BusyBox both have (`stat -L -c`, `dd`, `cat`, `mv`, `rm`,
- * `mkdir`, `rmdir`, `truncate`, `chmod`, `dirname`). Scripts end with exit 2 for a missing file, 3 for no
+ * script for `sh`, using only what GNU coreutils and BusyBox both have (`stat -c`, `readlink`, `dd`, `cat`, `mv`,
+ * `rm`, `mkdir`, `rmdir`, `truncate`, `chmod`, `dirname`). Listings and [lstat] show a symbolic link as the link, so
+ * walks that don't follow links stop there (`/proc/self/root` points back at `/`). Scripts end with exit 2 for a missing file, 3 for no
  * permission and 4 for another failure.
  */
 class ContainerFiles(private val shell: ContainerShell) : RemoteFiles {
@@ -31,10 +32,22 @@ class ContainerFiles(private val shell: ContainerShell) : RemoteFiles {
         return parseStat(String(r.out, Charsets.UTF_8).trim()) ?: throw IOException("stat of $path not understood")
     }
 
+    override fun lstat(path: String): RemoteFiles.Attrs {
+        val p = q(path)
+        val r = check(shell.run("{ [ -e $p ] || [ -L $p ]; } || exit 2; stat -c '$FORMAT' -- $p"), path)
+        return parseStat(String(r.out, Charsets.UTF_8).trim()) ?: throw IOException("stat of $path not understood")
+    }
+
+    override fun readlink(path: String): String {
+        val p = q(path)
+        val r = check(shell.run("[ -L $p ] || { [ -e $p ] && exit 4; exit 2; }; readlink -- $p || exit 3"), path)
+        return String(r.out, Charsets.UTF_8).removeSuffix("\n")
+    }
+
     override fun list(dir: String): List<RemoteFiles.Entry> {
         val d = q(dir)
         // The three patterns cover hidden names but not . and ..; one that matches nothing stays as it is and stat skips it.
-        val r = check(shell.run("[ -d $d ] || exit 2; cd -- $d 2>/dev/null || exit 3; stat -L -c '$FORMAT %n' -- .[!.]* ..?* * 2>/dev/null; exit 0"), dir)
+        val r = check(shell.run("[ -d $d ] || exit 2; cd -- $d 2>/dev/null || exit 3; stat -c '$FORMAT %n' -- .[!.]* ..?* * 2>/dev/null; exit 0"), dir)
         return parseList(String(r.out, Charsets.UTF_8))
     }
 
@@ -56,7 +69,7 @@ class ContainerFiles(private val shell: ContainerShell) : RemoteFiles {
 
     override fun remove(path: String) {
         val p = q(path)
-        run("{ [ -e $p ] || [ -L $p ]; } || exit 2; [ -d $p ] && exit 4; rm -f -- $p 2>/dev/null || exit 3", path)
+        run("{ [ -e $p ] || [ -L $p ]; } || exit 2; [ -d $p ] && [ ! -L $p ] && exit 4; rm -f -- $p 2>/dev/null || exit 3", path)
     }
 
     override fun mkdir(path: String) {
@@ -110,7 +123,7 @@ class ContainerFiles(private val shell: ContainerShell) : RemoteFiles {
 
         private fun q(path: String) = SshConfig.shellWord(path)
 
-        /** One `stat -c '%f %s %Y %u %g'` line. */
+        /** One `stat -c '%f %s %Y %u %g'` line; a symbolic link has the type 0xA000 in its mode. */
         fun parseStat(line: String): RemoteFiles.Attrs? {
             val f = line.split(' ')
             if (f.size < 5) return null
