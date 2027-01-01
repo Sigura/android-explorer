@@ -773,6 +773,21 @@ private fun BoxScope.FolderContent(entry: FileEntry, input: TileInput, gate: Scr
                 )
             }
             Collage(stills)
+            // Over the previews too, how many items are inside (owner, 2027-01-01): counted by the collage scan already.
+            if (stills.isNotEmpty() && folder != null && folder.itemCount > 0) {
+                Text(
+                    folder.itemCount.toString(),
+                    maxLines = 1,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(5.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
             if (listen != null) ListenOverlay(listen)
             // Books listened to, and folders with audio files directly inside (counted by the collage scan).
             if (onPlay != null && (listen != null || (folder?.audioCount ?: 0) > 0)) {
