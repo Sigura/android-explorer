@@ -134,6 +134,8 @@ fun InfoPanel(
     /** The text or PDF preview's height, 0 = 4:3 upright, and where a drag of its bottom edge saves it. */
     previewDp: Int = 0,
     onPreviewDp: (Int) -> Unit = {},
+    /** A path as the user reads it: `anton:~/photos` on an SSH host or in a container (`HostPaths`), not its mount folder. */
+    displayPath: (String) -> String = { it },
 ) {
     Column(
         modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -147,7 +149,7 @@ fun InfoPanel(
                     "Folders" to entries.count { it.isFolder }.toString(),
                     "Files" to files.size.toString(),
                     "Size of files" to TextFormat.size(files.sumOf { it.size }),
-                    "Path" to folderPath,
+                    "Path" to displayPath(folderPath),
                 ),
             )
             Text("Focus or select an item to see it here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -190,7 +192,7 @@ fun InfoPanel(
                 dims?.let { "Dimensions" to "${it.first} × ${it.second}" },
                 length?.let { "Length" to TextFormat.duration(it) },
                 entry.mtime.takeIf { it > 0 }?.let { "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) },
-                "Folder" to (File(entry.path).parent ?: ""),
+                "Folder" to displayPath(File(entry.path).parent ?: ""),
             ),
         )
     }
