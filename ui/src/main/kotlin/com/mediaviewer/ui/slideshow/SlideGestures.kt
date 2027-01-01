@@ -51,7 +51,8 @@ enum class TapZone { LEFT, CENTER, RIGHT }
  * - tap / click in the left ⅓ = previous, right ⅓ = next, at once (no double-tap wait);
  * - tap, double tap or long press in the center ⅓ opens the menu; the second tap of a double
  *   tap is swallowed so it doesn't close the menu it just opened; with the menu open, any tap
- *   outside it (the center of the image too, also a slow one) closes it;
+ *   outside it (the center of the image too, also a slow one) closes it; in a long video a center
+ *   tap pauses it instead ([onHold] still opens the menu), and touches on its controls are theirs;
  * - a two-finger horizontal slide changes the item (one finger would collide with the system
  *   Back edge gesture); pinch zooms; when zoomed, drags pan;
  * - the mouse wheel steps through the items, at most one step per [WHEEL_STEP_MS] so a trackpad
@@ -65,6 +66,10 @@ fun Modifier.slideGestures(
     onCloseMenu: () -> Unit,
     onSwipe: (dx: Float) -> Unit,
     onWheel: (forward: Boolean) -> Unit = {},
+    /** Touches there belong to a long video's controls. */
+    isInControls: (Offset) -> Boolean = { false },
+    /** A long press in the center; the same as a tap unless a long video's center tap pauses it. */
+    onHold: () -> Unit = { onZone(TapZone.CENTER) },
 ): Modifier = pointerInput(Unit) {
     var menuOpenedAt = 0L
     val swipeMin = 64.dp.toPx()
@@ -72,6 +77,7 @@ fun Modifier.slideGestures(
         val down = awaitFirstDown()
         // Touches on the menu itself belong to the menu.
         if (isMenuOpen() && isInMenu(down.position)) return@awaitEachGesture
+        if (!isMenuOpen() && isInControls(down.position)) return@awaitEachGesture
         val x = down.position.x
         val zone = when {
             x < size.width / 3f -> TapZone.LEFT
@@ -98,7 +104,7 @@ fun Modifier.slideGestures(
         if (result == null) {
             // Long press: opens the menu in the center zone only; does nothing at the sides.
             if (zone == TapZone.CENTER && !isMenuOpen()) {
-                onZone(TapZone.CENTER)
+                onHold()
                 menuOpenedAt = SystemClock.uptimeMillis()
                 do {
                     val ev = awaitPointerEvent()
