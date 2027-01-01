@@ -53,6 +53,7 @@ import com.mediaviewer.data.mtp.MtpDeviceAccess
 import com.mediaviewer.data.mtp.MtpDevices
 import com.mediaviewer.data.settings.SettingsStorage
 import com.mediaviewer.data.settings.SettingsStore
+import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.data.thumbs.ThumbnailSource
 import com.mediaviewer.data.thumbs.Thumbnails
@@ -79,7 +80,7 @@ class MediaViewerApp : Application(), SingletonImageLoader.Factory, AppServices 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override val errors by lazy { ErrorReporter(filesDir, appScope) }
-    override val settings: SettingsStorage by lazy { SettingsStore(dataStore, appScope) }
+    override val settings: SettingsStorage by lazy { SettingsStore(dataStore, appScope, AppSettings(slideshowStartPaused = true)) }
     val meta: MetaStorage by lazy { MetaStore(this) }
     private val thumbnailsLazy = lazy<ThumbnailSource<ImageBitmap, Typeface>> {
         Thumbnails(meta, errors).also {

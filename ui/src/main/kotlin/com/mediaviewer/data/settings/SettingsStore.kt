@@ -30,11 +30,18 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Settings in a preferences DataStore: the app's `settings` store on Android, a file under `~/.config` on Linux. */
-class SettingsStore(private val store: DataStore<Preferences>, private val scope: CoroutineScope) : SettingsStorage {
+/**
+ * Settings in a preferences DataStore: the app's `settings` store on Android, a file under `~/.config` on Linux.
+ * [defaults] holds what a platform starts with where it differs from [AppSettings]'s own defaults.
+ */
+class SettingsStore(
+    private val store: DataStore<Preferences>,
+    private val scope: CoroutineScope,
+    private val defaults: AppSettings = AppSettings(),
+) : SettingsStorage {
     private val mutex = Mutex()
 
-    private val _settings = MutableStateFlow(AppSettings())
+    private val _settings = MutableStateFlow(defaults)
     override val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private val _recent = MutableStateFlow<List<RecentFolder>>(emptyList())
@@ -283,7 +290,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
     }
 
     private fun read(p: Preferences): AppSettings {
-        val d = AppSettings()
+        val d = defaults
         return AppSettings(
             intervalSec = (p[K.interval] ?: d.intervalSec).coerceIn(1, 40),
             transition = enumOr(p[K.transition], d.transition),
