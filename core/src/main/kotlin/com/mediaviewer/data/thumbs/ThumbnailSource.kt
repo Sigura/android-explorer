@@ -27,6 +27,12 @@ interface ThumbnailSource<I, F> {
     /** A file whose content isn't what its extension says, with the type its first bytes give (todo §14.13). */
     var onRetype: ((FileEntry) -> Unit)?
 
+    /** Settings → Performance ([HeavyWork]); a missing entry is [HeavyMode.AUTO]. */
+    var heavyModes: Map<Heavy, HeavyMode>
+
+    /** Whether [heavy] runs for the file of [size] bytes at [path]: its mode, then the read speed of its drive or host. */
+    fun allows(heavy: Heavy, path: String, size: Long = 0): Boolean
+
     /** Any cached thumbnail, also one decoded for a smaller tile; it is shown while a sharper one loads. */
     fun cached(path: String): Thumb<I>?
     fun failure(path: String): Boolean?

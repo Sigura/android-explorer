@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.settings
 
+import com.mediaviewer.data.thumbs.Heavy
+import com.mediaviewer.data.thumbs.HeavyMode
 import com.mediaviewer.ui.root.homeSectionName
 import com.mediaviewer.domain.HomeOrder
 import androidx.compose.foundation.background
@@ -249,9 +251,6 @@ fun SettingsScreen(vm: SettingsHost) {
         item {
             SliderRow("Recent folders", s.recentCount, 1..SettingsStorage.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
         }
-        if (HomeOrder.SSH in vm.homeSections) item {
-            SwitchRow("SSH hosts: video thumbnails and folder collages", "Off: they read whole files over the network", s.sshPreviews) { v -> up { it.copy(sshPreviews = v) } }
-        }
         if (HomeOrder.RECENT_FILES in vm.homeSections) item {
             SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
         }
@@ -266,6 +265,22 @@ fun SettingsScreen(vm: SettingsHost) {
                 ActionRow("Recent files: sources", if (s.recentRules.isEmpty()) "Default table: which app or folder counts as yours" else "Your own table") { sourcesDialog = true }
             }
         }
+        }
+
+        if (tab == 6) {
+            // Heavy work (HeavyWork): Auto follows each drive's or SSH host's read speed and the file's size.
+            item {
+                Text(
+                    "Auto: on while a drive or SSH host reads at 2 MB/s or more; big pictures get a preview when it reads in about 2 s. Measured from the thumbnails themselves.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            items(Heavy.entries) { h ->
+                Choice(h.title, HeavyMode.entries, s.heavyModes[h] ?: HeavyMode.AUTO, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { v ->
+                    up { it.copy(heavyModes = it.heavyModes + (h to v)) }
+                }
+            }
         }
 
         if (tab == 5) {
@@ -304,7 +319,7 @@ fun SettingsScreen(vm: SettingsHost) {
     }
 }
 
-private val SETTINGS_TABS = listOf("Slideshow", "Folder view", "Editor", "Listening", "Home screen", "General")
+private val SETTINGS_TABS = listOf("Slideshow", "Folder view", "Editor", "Listening", "Home screen", "General", "Performance")
 
 @Composable
 private fun Header(text: String) {

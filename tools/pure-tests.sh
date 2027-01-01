@@ -32,8 +32,8 @@ rm -rf "$OUT"
   "$CM/data/thumbs/DocCovers.kt" "$CM/data/thumbs/WebpAnim.kt" "$CM/data/thumbs/ApngAnim.kt" \
   "$CM/data/fs/FolderScanner.kt" "$CM/data/fs/FileOps.kt" "$CM/data/fs/Archive.kt" "$CM/data/fs/FileFinder.kt" "$CM/data/fs/TextFile.kt" "$CM/data/thumbs/TextDecode.kt" \
   "$CM/data/mtp/MtpPaths.kt" "$CM/data/mtp/MtpDriver.kt" "$CM/data/mtp/MtpConnection.kt" "$CM/data/mtp/MtpMirror.kt" "$CM/data/mtp/MtpTransfer.kt" "$CM/data/mtp/MtpStream.kt" \
-  "$CM/data/ssh/SshConfig.kt" "$CM/data/ssh/SshMounts.kt" "$CM/data/fs/FolderPoll.kt" "$CM/data/fs/FolderWatcher.kt" \
+  "$CM/data/ssh/SshConfig.kt" "$CM/data/ssh/SshMounts.kt" "$CM/data/fs/FolderPoll.kt" "$CM/data/fs/FolderWatcher.kt" "$CM/data/thumbs/HeavyWork.kt" "$CM/data/thumbs/PriorityGate.kt" \
   "$CT"/domain/*.kt "$CT/data/MediaTagsTest.kt" "$CT/data/MediaDurationTest.kt" "$CT/data/BlockSourceTest.kt" "$CT/data/PreviewTest.kt" "$CT/data/ApngAnimTest.kt" "$CT/data/WebpAnimTest.kt" "$CT/data/FileTypesTest.kt" "$CT/data/FileFinderTest.kt" "$CT/data/FileOpsTest.kt" "$CT/data/ArchiveTest.kt" \
-  "$CT/data/MtpPathsTest.kt" "$CT"/data/mtp/*.kt "$CT"/data/ssh/*.kt
+  "$CT/data/MtpPathsTest.kt" "$CT"/data/mtp/*.kt "$CT"/data/ssh/*.kt "$CT/data/thumbs/HeavyWorkTest.kt"
 CLASSES=$(cd "$OUT" && find . -name '*Test.class' ! -name '*$*' | sed 's|^\./||; s|\.class$||; s|/|.|g')
 java -cp "$OUT:$W/junit-4.13.2.jar:$W/hamcrest-core-1.3.jar:$CO:$KOTLINC/lib/kotlin-stdlib.jar" org.junit.runner.JUnitCore $CLASSES

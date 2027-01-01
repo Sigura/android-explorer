@@ -104,7 +104,6 @@ class DesktopServices : AppServices {
     override val driveReaders: DriveReaders = SysfsReaders()
 
     init {
-        thumbnails.iconsOnly = { ssh.hostOf(it) != null && !settings.settings.value.sshPreviews }
         if (ssh.available) {
             thread(isDaemon = true, name = "ssh-stale") { ssh.cleanStale() }
             // Also on a kill: the mounts would outlive the app otherwise.

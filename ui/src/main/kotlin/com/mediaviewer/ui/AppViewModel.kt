@@ -311,6 +311,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             }
         }
         viewModelScope.launch {
+            settings.map { it.heavyModes }.distinctUntilChanged().collect { thumbnails.heavyModes = it }
+        }
+        viewModelScope.launch {
             settings.map { it.largeGifMb }.distinctUntilChanged().collect {
                 thumbnails.largeGifBytes = it * 1024L * 1024L
             }

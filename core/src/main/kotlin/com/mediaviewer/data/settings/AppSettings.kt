@@ -1,5 +1,7 @@
 package com.mediaviewer.data.settings
 
+import com.mediaviewer.data.thumbs.Heavy
+import com.mediaviewer.data.thumbs.HeavyMode
 import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.SortSpec
 
@@ -42,8 +44,8 @@ data class AppSettings(
     val homePanelDp: Int = 320,
     /** Home screen sections hidden from their title's menu (`HomeOrder.SECTIONS`); Settings brings them back. */
     val homeHidden: Set<String> = emptySet(),
-    /** Video thumbnails and folder collages in folders on an SSH host (spec §5.2 item 8): off, as they read whole files over the network. */
-    val sshPreviews: Boolean = false,
+    /** Settings → Performance: heavy work left to the read speed ([HeavyMode.AUTO], the default), or turned on or off. */
+    val heavyModes: Map<Heavy, HeavyMode> = emptyMap(),
     /** The information panel at the right of the folder in wide windows (F11). */
     val infoPanel: Boolean = false,
     /** Its width in dp, dragged by its edge: from `SettingsStorage.INFO_PANEL_MIN_DP` to half the window. */
