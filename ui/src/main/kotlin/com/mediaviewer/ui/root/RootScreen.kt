@@ -72,6 +72,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -408,8 +409,22 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                         else -> "${h.address} · connected"
                     }
                     val tint = hostColor(hostHues[h.alias])
+                    // Also for a host that doesn't answer: a terminal is where to find out why.
+                    val copyCommand = {
+                        val cmd = HostRows.sshCommand(h.alias)
+                        platform.copyPath(cmd)
+                        vm.errors.message(UiMessage("Copied: $cmd"))
+                    }
+                    val copyButton: @Composable () -> Unit = {
+                        TipIconButton("Copy SSH command", onClick = copyCommand) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
+                    }
                     if (row == HostRow.DIMMED) {
-                        RootRow(Icons.Rounded.Dns, h.alias, state, onClick = {}, dimmed = true, leading = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = tint) })
+                        RootRow(
+                            Icons.Rounded.Dns, h.alias, state, onClick = {}, dimmed = true,
+                            leading = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = tint) },
+                            menu = listOf("Copy SSH command" to copyCommand),
+                            action = copyButton,
+                        )
                         return@items
                     }
                     RootRow(
@@ -418,13 +433,19 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                         onDrop = if (h.mounted && h.responding) dropInto(vm, vm.remoteHosts!!.folderOf(h.alias)) else null,
                         menu = listOfNotNull(
                             "Open" to { vm.openHost(h.alias) },
+                            "Copy SSH command" to copyCommand,
                             if (h.mounted) "Disconnect" to { vm.disconnectHost(h.alias) } else null,
                         ),
-                        action = if (h.mounted) ({
-                            TipIconButton("Disconnect ${h.alias}", onClick = { vm.disconnectHost(h.alias) }) {
-                                Icon(Icons.Rounded.Eject, contentDescription = null)
+                        action = {
+                            Row {
+                                copyButton()
+                                if (h.mounted) {
+                                    TipIconButton("Disconnect ${h.alias}", onClick = { vm.disconnectHost(h.alias) }) {
+                                        Icon(Icons.Rounded.Eject, contentDescription = null)
+                                    }
+                                }
                             }
-                        }) else null,
+                        },
                     )
                 }
             }

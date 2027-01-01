@@ -119,6 +119,14 @@ class SshMountsTest {
     }
 
     @Test
+    fun sshCommandQuotesOnlyWhenNeeded() {
+        assertEquals("ssh nas", HostRows.sshCommand("nas"))
+        assertEquals("ssh pi-4.home", HostRows.sshCommand("pi-4.home"))
+        assertEquals("ssh 'my box'", HostRows.sshCommand("my box"))
+        assertEquals("ssh 'it'\\''s'", HostRows.sshCommand("it's"))
+    }
+
+    @Test
     fun pollDiff() {
         val before = mapOf("a.jpg" to Stamp(10, 1, false), "b.mp4" to Stamp(20, 1, false), "dir" to Stamp(0, 1, true))
         val after = mapOf("a.jpg" to Stamp(10, 1, false), "b.mp4" to Stamp(25, 2, false), "c.png" to Stamp(5, 3, false))
