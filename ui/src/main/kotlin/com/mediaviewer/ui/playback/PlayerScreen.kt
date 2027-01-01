@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.playback
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -365,7 +367,8 @@ private fun FileInfoDialog(path: String, onDismiss: () -> Unit) {
     val lines by produceState<List<Pair<String, String>>?>(null, path) { value = platform.fileInfo(path) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        modifier = Modifier.dialogKeys(onDismiss),
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.initialFocus()) { Text("Close") } },
         title = { Text("File info") },
         text = {
             val l = lines
@@ -1028,7 +1031,8 @@ private fun LyricsList(lyrics: Lyrics, now: NowPlaying, player: BookPlayback<Ima
 private fun SpeedDialog(speed: Float, onSpeed: (Float) -> Unit, skipSilence: Boolean, onSkipSilence: (Boolean) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        modifier = Modifier.dialogKeys(onDismiss),
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.initialFocus()) { Text("Done") } },
         title = { Text("Speed") },
         text = {
             Column {
@@ -1071,6 +1075,7 @@ private fun SleepDialog(now: NowPlaying, hasChapters: Boolean, player: BookPlayb
     val minutes = custom.toIntOrNull()?.takeIf { it in 1..SleepTimer.MAX_MINUTES }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.dialogKeys(onDismiss),
         confirmButton = {
             TextButton(enabled = minutes != null, onClick = { minutes?.let(player::sleepIn); onDismiss() }) { Text("Set") }
         },
@@ -1088,7 +1093,10 @@ private fun SleepDialog(now: NowPlaying, hasChapters: Boolean, player: BookPlayb
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SleepTimer.PRESET_MINUTES.forEach { m ->
-                        FilterChip(selected = false, onClick = { player.sleepIn(m); onDismiss() }, label = { Text("$m min") })
+                        FilterChip(
+                            selected = false, onClick = { player.sleepIn(m); onDismiss() }, label = { Text("$m min") },
+                            modifier = if (m == SleepTimer.PRESET_MINUTES.first()) Modifier.initialFocus() else Modifier,
+                        )
                     }
                     FilterChip(selected = now.sleepMode == SleepMode.END_OF_FILE, onClick = { player.sleepAtEndOfFile(); onDismiss() }, label = { Text("End of file") })
                     if (hasChapters) {

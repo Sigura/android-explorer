@@ -1,5 +1,8 @@
 package com.mediaviewer.desktop
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,10 +28,12 @@ fun AppChooser(choice: AppChoice) {
     var showAll by remember(choice) { mutableStateOf(choice.apps.matching.isEmpty()) }
     AlertDialog(
         onDismissRequest = { choice.pick(null) },
+        modifier = Modifier.dialogKeys { choice.pick(null) },
         title = { Text("Open ${choice.what} with") },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(choice.apps.matching, key = { "m" + it.id }) { AppRow(it) { choice.pick(it) } }
+                // The first app has the focus, so Enter opens with it.
+                itemsIndexed(choice.apps.matching, key = { _, a -> "m" + a.id }) { i, a -> AppRow(a, first = i == 0) { choice.pick(a) } }
                 if (showAll) {
                     if (choice.apps.matching.isNotEmpty()) item { HorizontalDivider(Modifier.padding(vertical = 4.dp)) }
                     items(choice.apps.others, key = { "o" + it.id }) { AppRow(it) { choice.pick(it) } }
@@ -38,15 +43,15 @@ fun AppChooser(choice: AppChoice) {
         confirmButton = {
             if (!showAll && choice.apps.others.isNotEmpty()) TextButton(onClick = { showAll = true }) { Text("Other apps") }
         },
-        dismissButton = { TextButton(onClick = { choice.pick(null) }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { choice.pick(null) }, modifier = if (choice.apps.matching.isEmpty()) Modifier.initialFocus() else Modifier) { Text("Cancel") } },
     )
 }
 
 @Composable
-private fun AppRow(app: DesktopApp, onClick: () -> Unit) {
+private fun AppRow(app: DesktopApp, first: Boolean = false, onClick: () -> Unit) {
     Text(
         app.name,
         style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().then(if (first) Modifier.initialFocus() else Modifier).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
     )
 }

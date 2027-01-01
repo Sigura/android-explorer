@@ -1,14 +1,16 @@
 package com.mediaviewer.ui.common
 
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -263,9 +265,32 @@ fun canPrint(e: FileEntry): Boolean = !MtpPaths.isMtp(e.path) && !e.isFolder && 
 val LocalOtherApps = staticCompositionLocalOf<OtherApps> { error("no OtherApps") }
 
 /**
- * A yes/no dialog that works from the keyboard: the [confirm] button has the focus when it opens ([focusConfirm]
- * false: Cancel has it), ← and → move between the buttons, Enter presses the focused one, Esc cancels.
+ * The keys of every dialog: the arrows move the focus between its buttons, chips and rows, Esc closes it ([onDismiss]).
+ * Bubbling, not preview: a text field keeps its arrows, and a button or chip presses itself on Enter.
  */
+fun Modifier.dialogKeys(onDismiss: () -> Unit): Modifier = composed {
+    val focus = LocalFocusManager.current
+    onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        when (e.key) {
+            Key.DirectionLeft -> focus.moveFocus(FocusDirection.Left)
+            Key.DirectionRight -> focus.moveFocus(FocusDirection.Right)
+            Key.DirectionUp -> focus.moveFocus(FocusDirection.Up)
+            Key.DirectionDown -> focus.moveFocus(FocusDirection.Down)
+            Key.Escape -> onDismiss().let { true }
+            else -> false
+        }
+    }
+}
+
+/** Takes the focus when it first shows: the button Enter presses in a dialog without a text field. */
+fun Modifier.initialFocus(): Modifier = composed {
+    val r = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { r.requestFocus() } }
+    focusRequester(r)
+}
+
+/** A yes/no dialog with the [dialogKeys]; [confirm] has the focus when it opens ([focusConfirm] false: Cancel has it). */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -275,32 +300,12 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     focusConfirm: Boolean = true,
 ) {
-    val yes = remember { FocusRequester() }
-    val no = remember { FocusRequester() }
-    var onYes by remember { mutableStateOf(focusConfirm) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.onPreviewKeyEvent { e ->
-            val enter = e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.DirectionCenter
-            when {
-                // Pressed on key down; the key up is eaten too, so the button's own Enter handling doesn't press it twice.
-                enter && e.type == KeyEventType.KeyDown -> (if (onYes) onConfirm() else onDismiss()).let { true }
-                enter -> true
-                e.type != KeyEventType.KeyDown -> false
-                e.key == Key.DirectionLeft -> runCatching { no.requestFocus() }.let { true }
-                e.key == Key.DirectionRight -> runCatching { yes.requestFocus() }.let { true }
-                e.key == Key.Escape -> onDismiss().let { true }
-                else -> false
-            }
-        },
+        modifier = Modifier.dialogKeys(onDismiss),
         title = { Text(title) },
         text = { Text(text) },
-        confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.focusRequester(yes).onFocusChanged { if (it.isFocused) onYes = true }) { Text(confirm) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(no).onFocusChanged { if (it.isFocused) onYes = false }) { Text("Cancel") }
-        },
+        confirmButton = { TextButton(onClick = onConfirm, modifier = if (focusConfirm) Modifier.initialFocus() else Modifier) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = if (focusConfirm) Modifier else Modifier.initialFocus()) { Text("Cancel") } },
     )
-    LaunchedEffect(Unit) { runCatching { (if (focusConfirm) yes else no).requestFocus() } }
 }

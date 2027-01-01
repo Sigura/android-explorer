@@ -1,5 +1,7 @@
 package com.mediaviewer.desktop
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -340,9 +342,10 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
         vm.startOver.collectAsState().value?.let { so ->
             AlertDialog(
                 onDismissRequest = { vm.answerStartOver(false) },
+                modifier = Modifier.dialogKeys { vm.answerStartOver(false) },
                 title = { Text("Start over?") },
                 text = { Text("You heard ${File(so.folder).name} to the end.") },
-                confirmButton = { TextButton(onClick = { vm.answerStartOver(true) }) { Text("Start over") } },
+                confirmButton = { TextButton(onClick = { vm.answerStartOver(true) }, modifier = Modifier.initialFocus()) { Text("Start over") } },
                 dismissButton = { TextButton(onClick = { vm.answerStartOver(false) }) { Text("Cancel") } },
             )
         }

@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.editor
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -96,6 +98,7 @@ fun EditorThemeDialog(selected: String, code: FontFamily, onSelect: (String) -> 
     val sample = remember { Highlight.spans(SAMPLE, Language.KOTLIN) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.dialogKeys(onDismiss),
         title = { Text("Editor theme") },
         text = {
             LazyColumn(Modifier.heightIn(max = 480.dp)) {
@@ -134,6 +137,6 @@ fun EditorThemeDialog(selected: String, code: FontFamily, onSelect: (String) -> 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.initialFocus()) { Text("Close") } },
     )
 }

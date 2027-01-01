@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.background
@@ -111,9 +113,10 @@ fun ArrangeFavourites(favourites: List<FileEntry>, columns: Int, bottomPadding: 
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
+            modifier = Modifier.dialogKeys { confirmDiscard = false },
             title = { Text("Discard the new order?") },
             confirmButton = { TextButton(onClick = { confirmDiscard = false; onCancel() }) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep arranging") } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }, modifier = Modifier.initialFocus()) { Text("Keep arranging") } },
         )
     }
     val grid = rememberLazyGridState()

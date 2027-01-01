@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.settings
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import com.mediaviewer.data.ssh.HostColors
 import com.mediaviewer.ui.theme.hostColor
 import androidx.compose.foundation.border
@@ -448,6 +450,7 @@ private fun RecentSourcesDialog(current: String, onSave: (String) -> Unit, onDis
     val errors = remember(text) { RecentSources.parse(text).errors }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.dialogKeys(onDismiss),
         title = { Text("Recent files: sources") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -473,7 +476,7 @@ private fun RecentSourcesDialog(current: String, onSave: (String) -> Unit, onDis
         dismissButton = {
             Row {
                 TextButton(onClick = { text = RecentSources.DEFAULT_TABLE }) { Text("Reset") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss, modifier = Modifier.initialFocus()) { Text("Cancel") }
             }
         },
     )
