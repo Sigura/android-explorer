@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -249,6 +250,14 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
             delay(500)
             WindowPlace.write(windowState)
         }
+    }
+    // SSH folder polls stop while every window is minimised.
+    val ssh = (vm.services as? DesktopServices)?.ssh
+    DisposableEffect(windowState) {
+        onDispose { ssh?.windowShown(w, null) }
+    }
+    LaunchedEffect(windowState) {
+        snapshotFlow { !windowState.isMinimized }.collect { ssh?.windowShown(w, it) }
     }
     val slideshow = remember(windowState) { DesktopSlideshowPlatform(windowState) }
     Window(

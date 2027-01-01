@@ -628,6 +628,15 @@ class SshHosts(
     /** The window got the focus: every open folder on a host is listed again now. */
     fun pollNow() = polls.forEach { it.wake() }
 
+    /** Whether each app window is on screen (not minimised), by window; a closed one is forgotten ([windowShown] with null). */
+    private val windowsShown = ConcurrentHashMap<Any, Boolean>()
+
+    fun windowShown(window: Any, shown: Boolean?) {
+        if (shown == null) windowsShown.remove(window) else windowsShown[window] = shown
+    }
+
+    private fun allWindowsHidden() = windowsShown.isNotEmpty() && windowsShown.values.none { it }
+
     /**
      * An open folder on a host, listed each [Timeouts.poll] once the folder's own [scan] has finished. A listing that
      * runs past [Timeouts.probe] (tens of thousands of files on a slow link) is left running and its answer taken at a
@@ -650,6 +659,8 @@ class SshHosts(
                 if (stopped) break
                 if (alias in notResponding || scanning.containsKey(path) || escaped.contains(path)) continue
                 touch(path)
+                // Every window minimised: no one sees the folder; the focus coming back polls at once (pollNow).
+                if (allWindowsHidden()) continue
                 val dir = File(path)
                 if (within { dir.isDirectory } == false) {
                     onEvent(FolderWatcher.Event.Gone)
