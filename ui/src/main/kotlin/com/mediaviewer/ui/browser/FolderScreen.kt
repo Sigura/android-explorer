@@ -236,11 +236,11 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     var filterRegex by remember { mutableStateOf(false) }
     LaunchedEffect(listing.path) { if (pin != null) filterRegex = pin.regex }
     var filterBar by remember(listing.path) { mutableStateOf(pin != null) }
-    val pinnedHere = settings.pinnedFilter?.folder == listing.path
+    val pinnedHere = settings.pinnedFilter?.appliesTo(listing.path, System.currentTimeMillis()) == true
     // A pinned filter follows its edits; the pin keeps its end.
     LaunchedEffect(filter, filterRegex) {
         val p = vm.settings.value.pinnedFilter ?: return@LaunchedEffect
-        if (p.folder != listing.path || filter.isEmpty() || (p.text == filter && p.regex == filterRegex)) return@LaunchedEffect
+        if (!p.appliesTo(listing.path, System.currentTimeMillis()) || filter.isEmpty() || (p.text == filter && p.regex == filterRegex)) return@LaunchedEffect
         vm.settingsStore.update { it.copy(pinnedFilter = p.copy(text = filter, regex = filterRegex)) }
     }
     var filterFocus by remember { mutableIntStateOf(0) }
@@ -1440,6 +1440,7 @@ private fun TopBar(
                         if ((!recent || realFolder != null) && !readOnly) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                         if (realFolder != null) Item("Open folder", Icons.Rounded.FolderOpen) { vm.openFolder(realFolder) }
                         if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(favPath) }
+                        if (trash) Item("Empty trash", Icons.Rounded.DeleteForever, onEmptyTrash)
                         Item("Settings", Icons.Rounded.Settings) { vm.showOverlay(Overlay.SETTINGS) }
                         if (lecture != null) {
                             HorizontalDivider()
