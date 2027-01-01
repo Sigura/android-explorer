@@ -116,19 +116,38 @@ object ProcessSshRunner : SshRunner {
     override fun has(program: String): Boolean =
         System.getenv("PATH").orEmpty().split(':').any { it.isNotEmpty() && File(it, program).canExecute() }
 
-    override fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable? {
+    override fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable? = stream(cmd, onLine)
+
+    /**
+     * Starts [cmd] with [env] added: [onLine] gets each line of its standard output, and of its standard error with
+     * [mergeErrors] (else that is discarded); [onEnd] its exit code once it ends, closed or not. [closeInput] closes its
+     * standard input at once. Closing the handle kills it. Null when it can't be started.
+     */
+    fun stream(
+        cmd: List<String>,
+        onLine: (String) -> Unit,
+        onEnd: (Int) -> Unit = {},
+        mergeErrors: Boolean = true,
+        env: Map<String, String> = emptyMap(),
+        closeInput: Boolean = false,
+    ): AutoCloseable? {
         val p = try {
-            ProcessBuilder(cmd).redirectErrorStream(true).start()
+            ProcessBuilder(cmd).apply {
+                environment().putAll(env)
+                if (mergeErrors) redirectErrorStream(true) else redirectError(ProcessBuilder.Redirect.DISCARD)
+            }.start()
         } catch (e: IOException) {
             Log.w(TAG, "Can't run ${cmd.first()}", e)
             return null
         }
+        if (closeInput) p.outputStream.close()
         thread(isDaemon = true, name = "watch ${cmd.first()}") {
             try {
                 p.inputStream.bufferedReader().forEachLine(onLine)
             } catch (e: IOException) {
                 // Closed.
             }
+            onEnd(p.waitFor())
         }
         return AutoCloseable { p.destroy() }
     }
