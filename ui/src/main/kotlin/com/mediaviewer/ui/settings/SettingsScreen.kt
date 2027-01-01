@@ -128,6 +128,7 @@ fun SettingsScreen(vm: SettingsHost) {
         item { SwitchRow("Random order", null, s.random) { v -> up { it.copy(random = v) } } }
         item { SwitchRow("Video muted by default", null, s.muted) { v -> up { it.copy(muted = v) } } }
         item { SwitchRow("Full-screen slideshow", "Off: it plays inside its window", s.fullScreenSlideshow) { v -> up { it.copy(fullScreenSlideshow = v) } } }
+        item { SwitchRow("Start paused", "The slideshow waits on the first picture until Play", s.slideshowStartPaused) { v -> up { it.copy(slideshowStartPaused = v) } } }
         item {
             Choice("Restore last session on launch", RestoreMode.entries, s.restore, {
                 when (it) {

@@ -77,6 +77,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         val textCharset = stringPreferencesKey("text_charset")
         val muted = booleanPreferencesKey("muted")
         val fullScreenSlideshow = booleanPreferencesKey("slideshow_full_screen")
+        val slideshowStartPaused = booleanPreferencesKey("slideshow_start_paused")
         val tileDp = intPreferencesKey("tile_dp")
         val tileAuto = booleanPreferencesKey("tile_auto")
         val cropMode = stringPreferencesKey("crop_mode")
@@ -294,6 +295,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
             textCharset = p[K.textCharset] ?: d.textCharset,
             muted = p[K.muted] ?: d.muted,
             fullScreenSlideshow = p[K.fullScreenSlideshow] ?: d.fullScreenSlideshow,
+            slideshowStartPaused = p[K.slideshowStartPaused] ?: d.slideshowStartPaused,
             tileDp = p[K.tileDp] ?: d.tileDp,
             tileAuto = p[K.tileAuto] ?: d.tileAuto,
             cropMode = enumOr(p[K.cropMode], d.cropMode),
@@ -354,6 +356,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         p[K.textCharset] = s.textCharset
         p[K.muted] = s.muted
         p[K.fullScreenSlideshow] = s.fullScreenSlideshow
+        p[K.slideshowStartPaused] = s.slideshowStartPaused
         p[K.tileDp] = s.tileDp
         p[K.tileAuto] = s.tileAuto
         p[K.cropMode] = s.cropMode.name
