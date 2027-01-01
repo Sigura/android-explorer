@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.mediaviewer.data.aws.AwsBucket
 import com.mediaviewer.data.aws.AwsInstance
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.aws.AwsRules
 import com.mediaviewer.data.aws.AwsSignIn
 import com.mediaviewer.data.aws.AwsSsh
@@ -93,6 +96,34 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, host
             mounted -> ({ TipIconButton("Disconnect $entry", onClick = { disconnect() }) { Icon(Icons.Rounded.Eject, contentDescription = null) } })
             else -> null
         },
+    )
+}
+
+/**
+ * A bucket (spec §5.2 item 10): a tap mounts it read-only beside the SSH hosts and opens its top; once mounted it says
+ * so and has Disconnect, as a container does ([connected]: mount names). Dimmed while its profile is [checking].
+ */
+@Composable
+internal fun AwsBucketRow(vm: AppViewModel, profile: String, b: AwsBucket, tint: Color?, connected: Set<String>, checking: Boolean, copy: (String) -> Unit) {
+    val mount = AwsMounts.name(profile, b.name)
+    val mounted = mount in connected
+    val open = { vm.openHost(mount) }
+    val disconnect = { vm.disconnectHost(mount) }
+    RootRow(
+        Icons.Rounded.Storage, b.name,
+        listOfNotNull(b.region, "read-only", if (mounted) "connected" else null).joinToString(" · "),
+        onClick = open,
+        dimmed = checking,
+        leading = { Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
+        menu = listOfNotNull(
+            "Open" to open,
+            "Copy S3 URI" to { copy(AwsMounts.label(b.name)) },
+            if (mounted) "Disconnect" to disconnect else null,
+            "Refresh" to { vm.refreshAws(true) },
+        ),
+        action = if (mounted) ({
+            TipIconButton("Disconnect ${AwsMounts.label(b.name)}", onClick = disconnect) { Icon(Icons.Rounded.Eject, contentDescription = null) }
+        }) else null,
     )
 }
 

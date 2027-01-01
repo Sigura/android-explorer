@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.platform.OtherApps
@@ -346,7 +347,10 @@ class BrowserState(
     var archiveWritable by mutableStateOf(false)
 
     /** Delete in the menus and the Delete key: not in an archive that can't be changed (RAR). */
-    val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash
+    val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash && !inBucket
+
+    /** A folder in an AWS bucket (spec §5.2 item 10): read-only, so nothing is moved or deleted there. */
+    val inBucket: Boolean get() = host?.let(AwsMounts::parse) != null
 
     /**
      * A Delete on an SSH host, waiting for the user's yes: nothing can be undone there. Everywhere else files and
