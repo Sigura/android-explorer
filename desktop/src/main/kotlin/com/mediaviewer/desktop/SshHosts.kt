@@ -4,6 +4,7 @@ import com.mediaviewer.data.fs.FolderPoll
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
 import com.mediaviewer.data.ssh.HostKeyQuestion
@@ -140,6 +141,9 @@ object ProcessSshRunner : SshRunner {
  * Every call into a mount has a watchdog ([Timeouts.probe]): a host whose folder stops answering is
  * *not responding*, its listings fail at once, and the window never waits on it. sshfs itself
  * reconnects, and ServerAliveInterval × ServerAliveCountMax notices a dead connection.
+ *
+ * Docker containers are mounted here too ([mountVia], spec §5.2 item 9), under the names [DockerMounts] gives, so
+ * they share the watchdog, the polls, the idle unmount and the clean-up; they aren't in [hosts].
  */
 class SshHosts(
     private val runner: SshRunner = ProcessSshRunner,
@@ -183,6 +187,9 @@ class SshHosts(
     private val _hosts = MutableStateFlow<List<RemoteHost>>(emptyList())
     override val hosts: StateFlow<List<RemoteHost>> = _hosts.asStateFlow()
 
+    private val _connected = MutableStateFlow<Set<String>>(emptySet())
+    override val connected: StateFlow<Set<String>> = _connected.asStateFlow()
+
     private val calls = Executors.newCachedThreadPool(com.mediaviewer.data.blockingThreads("ssh-call"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var ticker: Thread? = null
@@ -201,6 +208,7 @@ class SshHosts(
 
     private fun publish() {
         val mounted = mountedNow()
+        _connected.value = mounted.filterTo(HashSet()) { it !in notResponding }
         _hosts.value = aliases.map { a ->
             val h = resolved[a]
             RemoteHost(a, h?.address ?: a, mounted = a in mounted, responding = a !in notResponding, proxied = h?.proxied == true, reachable = reach[a])
@@ -275,50 +283,76 @@ class SshHosts(
         if (lastUse.containsKey(alias)) lastUse[alias] = clock()
     }
 
-    /** The mounted hosts, as volumes: the location bar shows the alias, and Up stops at the home folder. */
-    fun volumes(): List<Volume> = lastUse.keys.filter { isMounted(it) }.sorted().map { a ->
-        Volume(folderOf(a), a, removable = false, freeBytes = 0, totalBytes = 0, remoteHost = true)
+    /** The mounted hosts and containers, as volumes: the location bar shows the alias (`nas · web` for a container), and Up stops at the mount. */
+    fun volumes(): List<Volume> = ownMounts().sorted().map { a ->
+        Volume(folderOf(a), DockerMounts.label(a), removable = false, freeBytes = 0, totalBytes = 0, remoteHost = true)
     }
 
-    override suspend fun mount(alias: String, askHostKey: suspend (HostKeyQuestion) -> Boolean): String {
-        val dir = File(root, alias)
-        if (isMounted(alias) && alias !in notResponding) {
-            lastUse[alias] = clock()
+    /** What this process mounted and is still mounted. */
+    fun ownMounts(): List<String> {
+        val mounted = mountedNow()
+        return lastUse.keys.filter { it in mounted }
+    }
+
+    override suspend fun mount(alias: String, askHostKey: suspend (HostKeyQuestion) -> Boolean): String = mountAt(alias) { dir ->
+        val host = resolved[alias] ?: runInterruptible(Dispatchers.IO) { resolve(alias) }
+        var strict = "yes"
+        var expected: String? = null
+        if (!runInterruptible(Dispatchers.IO) { isKnown(host) }) {
+            if (host.proxied) {
+                // No key scan through a proxy: ssh shows the fingerprint itself, through askpass.
+                strict = "ask"
+            } else {
+                val key = runInterruptible(Dispatchers.IO) { scanKey(host) }
+                if (!askHostKey(HostKeyQuestion(alias, host.address, key.type, key.fingerprint))) throw HostKeyDeclined(alias)
+                strict = "accept-new"
+                expected = key.fingerprint
+            }
+        }
+        runInterruptible(Dispatchers.IO) {
+            if (isMounted(alias)) fusermount(dir, lazy = true)
+            val options = listOf(
+                "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=10",
+                "StrictHostKeyChecking=$strict", "idmap=user",
+            )
+            sshfs("$alias:", dir, options, askpassEnv())
+            if (expected != null && SshMounts.keys(keygen(host)).none { it.fingerprint == expected }) {
+                fusermount(dir, lazy = true)
+                throw IOException("its host key changed while connecting; try again and compare the fingerprint")
+            }
+        }
+    }
+
+    /**
+     * Mounts a Docker container's `/` under [name] ([DockerMounts.name]): sshfs runs [transport] in place of ssh, which
+     * starts the container's SFTP server through `docker exec -i`. Throws [IOException] with the reason.
+     */
+    suspend fun mountVia(name: String, transport: File): String = mountAt(name) { dir ->
+        runInterruptible(Dispatchers.IO) {
+            if (isMounted(name)) fusermount(dir, lazy = true)
+            sshfs("$name:/", dir, listOf("reconnect", "ssh_command=${transport.path}", "idmap=user"), emptyMap())
+        }
+    }
+
+    /** Runs [connect] to mount [name] at its folder, unless it is mounted and answers; one connection per name at a time. */
+    private suspend fun mountAt(name: String, connect: suspend (File) -> Unit): String {
+        val dir = File(root, name)
+        if (isMounted(name) && name !in notResponding) {
+            lastUse[name] = clock()
             return dir.path
         }
-        if (!mounting.add(alias)) throw AlreadyConnecting()
+        if (!mounting.add(name)) throw AlreadyConnecting()
         try {
-            val host = resolved[alias] ?: runInterruptible(Dispatchers.IO) { resolve(alias) }
-            var strict = "yes"
-            var expected: String? = null
-            if (!runInterruptible(Dispatchers.IO) { isKnown(host) }) {
-                if (host.proxied) {
-                    // No key scan through a proxy: ssh shows the fingerprint itself, through askpass.
-                    strict = "ask"
-                } else {
-                    val key = runInterruptible(Dispatchers.IO) { scanKey(host) }
-                    if (!askHostKey(HostKeyQuestion(alias, host.address, key.type, key.fingerprint))) throw HostKeyDeclined(alias)
-                    strict = "accept-new"
-                    expected = key.fingerprint
-                }
-            }
-            runInterruptible(Dispatchers.IO) {
-                if (isMounted(alias)) fusermount(dir, lazy = true)
-                sshfs(alias, dir, strict)
-                if (expected != null && SshMounts.keys(keygen(host)).none { it.fingerprint == expected }) {
-                    fusermount(dir, lazy = true)
-                    throw IOException("its host key changed while connecting; try again and compare the fingerprint")
-                }
-            }
-            notResponding.remove(alias)
-            lastUse[alias] = clock()
+            connect(dir)
+            notResponding.remove(name)
+            lastUse[name] = clock()
             startTicker()
             publish()
             return dir.path
         } finally {
-            mounting.remove(alias)
+            mounting.remove(name)
             // A failed or stopped mount leaves no empty folder that would open as the host's (rmdir fails on a mount point).
-            if (!isMounted(alias)) dir.delete()
+            if (!isMounted(name)) dir.delete()
         }
     }
 
@@ -343,19 +377,15 @@ class SshHosts(
         return SshMounts.preferred(SshMounts.keys(fp)) ?: throw IOException("the host key of ${host.hostName} couldn't be read")
     }
 
-    private fun sshfs(alias: String, dir: File, strict: String) {
+    private fun sshfs(source: String, dir: File, options: List<String>, env: Map<String, String>) {
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("can't create ${dir.path}")
-        val options = listOf(
-            "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=10",
-            "StrictHostKeyChecking=$strict", "idmap=user",
-        ).joinToString(",")
-        val r = runner.run(listOf("sshfs", "$alias:", dir.path, "-o", options), timeouts.mount, askpassEnv())
+        val r = runner.run(listOf("sshfs", source, dir.path, "-o", options.joinToString(",")), timeouts.mount, env)
         if (r == null) {
             fusermount(dir, lazy = true)
             throw IOException("not responding")
         }
         if (r.exit != 0) throw IOException(lastLine(r.err) ?: "sshfs failed")
-        if (!isMounted(alias)) throw IOException("sshfs ended without mounting it")
+        if (!isMounted(dir.name)) throw IOException("sshfs ended without mounting it")
     }
 
     /**

@@ -113,6 +113,7 @@ import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.docker.DockerHost
+import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.ssh.HostRow
 import com.mediaviewer.data.ssh.HostRows
@@ -157,6 +158,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val hosts by (vm.remoteHosts?.hosts ?: remember { MutableStateFlow(emptyList<RemoteHost>()) }).collectAsState()
     val hostHues by vm.hostHues.collectAsState()
     val dockerHosts by (vm.docker?.hosts ?: remember { MutableStateFlow(emptyList<DockerHost>()) }).collectAsState()
+    // Mounted and answering: SSH hosts by alias, containers by their DockerMounts name.
+    val connected by (vm.remoteHosts?.connected ?: remember { MutableStateFlow(emptySet<String>()) }).collectAsState()
     val homeOrders by vm.settingsStore.homeOrders.collectAsState()
     // What is being put in order (spec §5.2): FAVOURITES, STORAGE or the sections themselves, or none.
     var arranging by remember { mutableStateOf<String?>(null) }
@@ -232,9 +235,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val pad = WindowInsets.safeDrawing.asPaddingValues()
     // Recent folders and favourites on a camera or phone (todo §11.4): dimmed while it is unplugged.
     val ready = devices.filter { it.state == MtpDeviceAccess.State.READY }.mapNotNullTo(HashSet()) { it.key }
-    // And on an SSH host (spec §5.2 item 8): dimmed while it isn't mounted or doesn't answer.
-    val reachable = hosts.filter { it.mounted && it.responding }.mapTo(HashSet()) { it.alias }
-    fun absent(path: String) = MtpPaths.deviceOf(path)?.let { it !in ready } == true || vm.hostOf(path)?.let { it !in reachable } == true
+    // And on an SSH host or in a container (spec §5.2 items 8, 9): dimmed while it isn't mounted or doesn't answer.
+    fun absent(path: String) = MtpPaths.deviceOf(path)?.let { it !in ready } == true || vm.hostOf(path)?.let { it !in connected } == true
     val platform = LocalUiPlatform.current
     fun recentMenu(path: String, focus: String?) = listOf(
         "Open" to { vm.openRemembered(path, focus = focus) },
@@ -245,7 +247,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     fun where(path: String, parent: String): String {
         vm.hostOf(path)?.let { alias ->
             val inHome = parent.removePrefix(vm.remoteHosts!!.folderOf(alias)).trimStart('/')
-            return "$alias:$inHome" + if (absent(path)) " · not connected" else ""
+            return "${DockerMounts.label(alias)}:$inHome" + if (absent(path)) " · not connected" else ""
         }
         return if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
     }
@@ -479,7 +481,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     )
                 }
             }
-            // One group per Docker host, this computer first, one row per running container. Tapping one does nothing yet.
+            // One group per Docker host, this computer first, one row per container with an SFTP server; a tap mounts it and opens its /.
             HomeOrder.DOCKER -> if (shownDocker.isNotEmpty()) {
                 item(key = "t:$section") { Title(section) }
                 for (d in shownDocker) {
@@ -495,9 +497,22 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     items(d.containers, key = { "dc:$hostKey:" + it.id }) { c ->
                         // This computer stays neutral; an SSH host's containers take its colour.
                         val tint = d.alias?.let { hostColor(hostHues[it]) }
+                        val mount = DockerMounts.name(d.alias, c.name)
+                        val mounted = mount in connected
                         RootRow(
-                            Icons.Rounded.Inventory2, c.name, c.image, onClick = {},
+                            Icons.Rounded.Inventory2, c.name, if (mounted) "${c.image} · connected" else c.image,
+                            onClick = { vm.openContainer(d.alias, c.name) },
+                            onDrop = if (mounted) dropInto(vm, vm.remoteHosts!!.folderOf(mount)) else null,
                             leading = if (tint != null) ({ Icon(Icons.Rounded.Inventory2, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint) }) else null,
+                            menu = listOfNotNull(
+                                "Open" to { vm.openContainer(d.alias, c.name) },
+                                if (mounted) "Disconnect" to { vm.disconnectHost(mount) } else null,
+                            ),
+                            action = if (mounted) ({
+                                TipIconButton("Disconnect ${c.name}", onClick = { vm.disconnectHost(mount) }) {
+                                    Icon(Icons.Rounded.Eject, contentDescription = null)
+                                }
+                            }) else null,
                         )
                     }
                 }

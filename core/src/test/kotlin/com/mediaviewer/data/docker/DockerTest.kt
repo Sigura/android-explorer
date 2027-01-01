@@ -99,7 +99,7 @@ class DockerTest {
 
     @Test
     fun shownHostsHaveRunningContainersInConfigOrder() {
-        val c = listOf(DockerContainer("1", "a", "i"))
+        val c = listOf(DockerContainer("1", "a", "i", "/usr/lib/openssh/sftp-server"))
         val hosts = listOf(
             DockerHost("b", DockerState.RUNNING, c),
             DockerHost("a", DockerState.RUNNING, c),
@@ -110,6 +110,47 @@ class DockerTest {
         )
         assertEquals(listOf(null, "a", "b", "gone"), DockerRules.shown(hosts, listOf("a", "empty", "b", "down")).map { it.alias })
         assertEquals(emptyList<DockerHost>(), DockerRules.shown(listOf(DockerHost(null, DockerState.NO_CONTAINERS)), emptyList()))
+    }
+
+    @Test
+    fun onlyContainersWithAnSftpServerAreShown() {
+        val open = DockerContainer("1", "dev", "debian", "/usr/lib/openssh/sftp-server")
+        val closed = DockerContainer("2", "web", "nginx", null)
+        val shown = DockerRules.shown(listOf(DockerHost(null, DockerState.RUNNING, listOf(open, closed)), DockerHost("nas", DockerState.RUNNING, listOf(closed))), listOf("nas"))
+        assertEquals(listOf(DockerHost(null, DockerState.RUNNING, listOf(open))), shown)
+    }
+
+    @Test
+    fun mountNames() {
+        assertEquals("docker+web", DockerMounts.name(null, "web"))
+        assertEquals("docker+web+nas", DockerMounts.name("nas", "web"))
+        assertEquals(DockerMounts.Target(null, "web"), DockerMounts.parse("docker+web"))
+        assertEquals(DockerMounts.Target("my+host", "web_1.x"), DockerMounts.parse("docker+web_1.x+my+host"))
+        assertNull(DockerMounts.parse("nas"))
+        assertNull(DockerMounts.parse("docker+"))
+        assertEquals("nas · web", DockerMounts.label("docker+web+nas"))
+        assertEquals("web", DockerMounts.label("docker+web"))
+        assertEquals("nas", DockerMounts.label("nas"))
+    }
+
+    @Test
+    fun sftpServerLookup() {
+        assertEquals("/usr/lib/ssh/sftp-server", DockerMounts.sftpServer(0, "/usr/lib/ssh/sftp-server\n"))
+        assertNull(DockerMounts.sftpServer(1, ""))
+        // No shell: docker's own message, exit 126 or 127.
+        assertNull(DockerMounts.sftpServer(127, "OCI runtime exec failed: exec: \"sh\": executable file not found in \$PATH"))
+        assertNull(DockerMounts.sftpServer(0, "something else\n"))
+        assertTrue(DockerMounts.FIND_SFTP.startsWith("for p in /usr/lib/openssh/sftp-server "))
+        assertTrue("[ -x \"\$p\" ]" in DockerMounts.FIND_SFTP)
+    }
+
+    @Test
+    fun transportScriptIgnoresWhatSshfsPasses() {
+        val cmd = DockerCommands.remote("nas", "/run/user/1000/media-viewer/ssh", listOf("exec", "-i", "web", "/usr/lib/openssh/sftp-server"))
+        val script = DockerMounts.transport(cmd)
+        assertTrue(script.startsWith("#!/bin/sh\nexec ssh -o BatchMode=yes "))
+        assertTrue(script.endsWith(" -- nas 'docker exec -i web /usr/lib/openssh/sftp-server'\n"))
+        assertEquals("#!/bin/sh\nexec docker exec -i web /usr/lib/openssh/sftp-server\n", DockerMounts.transport(DockerCommands.local(listOf("exec", "-i", "web", "/usr/lib/openssh/sftp-server"))))
     }
 
     @Test

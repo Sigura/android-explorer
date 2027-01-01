@@ -1,11 +1,19 @@
 package com.mediaviewer.desktop
 
+import com.mediaviewer.data.docker.DockerCommands
+import com.mediaviewer.data.docker.DockerMounts
+import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.docker.DockerState
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -29,7 +37,11 @@ class DockerHostsTest {
         }
 
         fun host(cmd: List<String>) = if (cmd[0] == "ssh") cmd[cmd.size - 2] else ""
-        fun verb(cmd: List<String>) = if (cmd[0] == "ssh") cmd.last().split(' ')[1] else cmd[1]
+        /** `version`, `ps`, `events`, or `exec:<container>`. */
+        fun verb(cmd: List<String>): String {
+            val words = if (cmd[0] == "ssh") cmd.last().split(' ') else cmd
+            return if (words[1] == "exec") "exec:" + words[2] else words[1]
+        }
 
         fun answer(host: String, verb: String, r: SshRunner.Result) {
             answers.getOrPut(host) { ConcurrentHashMap() }[verb] = r
@@ -145,6 +157,68 @@ class DockerHostsTest {
         r.running("nas", web)
         d.check("nas")
         assertTrue(r.watches.getValue("nas") !== first)
+    }
+
+    /** sshfs and fusermount3 for the container mounts: they change [mounts]. */
+    private class FakeSsh : SshRunner {
+        val calls: MutableList<List<String>> = Collections.synchronizedList(ArrayList())
+        val mounts: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
+
+        override fun run(cmd: List<String>, timeoutMs: Long, env: Map<String, String>, input: String?): SshRunner.Result? {
+            calls.add(cmd)
+            return when (cmd[0]) {
+                "sshfs" -> SshRunner.Result(0, "", "").also { mounts.add(cmd[2]) }
+                "fusermount3" -> SshRunner.Result(0, "", "").also { mounts.remove(cmd.last()) }
+                else -> null
+            }
+        }
+
+        override fun has(program: String) = true
+
+        override fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable = AutoCloseable {}
+    }
+
+    private val sftpServer = "/usr/lib/openssh/sftp-server"
+
+    @Test
+    fun containersWithAnSftpServerAreMountedAndUnmountedWhenTheyStop() = runBlocking {
+        val r = FakeRunner().apply {
+            running("nas", web, db)
+            answer("nas", "exec:a1b2c3d4e5f6", SshRunner.Result(0, "$sftpServer\n", ""))
+            answer("nas", "exec:3f2a1b9c8d7e", SshRunner.Result(1, "", ""))
+        }
+        val fs = FakeSsh()
+        val ssh = SshHosts(fs, File(tmp.root, "ssh"), File(tmp.root, "config"), mountTable = { fs.mounts.joinToString("\n") { "x: $it fuse.sshfs rw 0 0" } })
+        val scripts = File(tmp.root, "docker")
+        val d = DockerHosts(r, File(tmp.root, "ssh"), DockerHosts.Timeouts(settle = 50, restart = 10), mounts = ssh, scripts = scripts)
+
+        val h = d.check("nas")
+        assertEquals(sftpServer, h.containers.single { it.name == "web" }.sftpServer)
+        assertNull(h.containers.single { it.name == "db" }.sftpServer)
+        assertEquals(listOf("web"), DockerRules.shown(d.hosts.value, listOf("nas")).single().containers.map { it.name })
+
+        val dir = d.mount("nas", "web")
+        assertEquals(File(tmp.root, "ssh/docker+web+nas").path, dir)
+        val script = File(scripts, "docker+web+nas.sh")
+        assertTrue(script.canExecute())
+        assertEquals(DockerMounts.transport(DockerCommands.remote("nas", File(tmp.root, "ssh").path, listOf("exec", "-i", "web", sftpServer))), script.readText())
+        assertEquals("docker+web+nas:/", fs.calls.single { it[0] == "sshfs" }[1])
+
+        try {
+            d.mount("nas", "db")
+            fail("db has no SFTP server")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("no SFTP server"))
+        }
+
+        // Looked for once per container.
+        d.check("nas")
+        assertEquals(1, r.calls.count { r.verb(it) == "exec:3f2a1b9c8d7e" })
+
+        // web stops: its folder is unmounted.
+        r.running("nas", db)
+        d.check("nas")
+        waitFor("the unmount") { fs.mounts.isEmpty() }
     }
 
     @Test

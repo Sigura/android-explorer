@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * Running Docker containers of this computer and of the SSH hosts (spec §5.2 item 9, Linux only): the home
  * screen's *Docker* section and the *Docker* block in Settings. Everything goes through the `docker` program,
- * on an SSH host as `ssh <alias> docker …`.
+ * on an SSH host as `ssh <alias> docker …`. A container is browsed as an sshfs mount whose transport is
+ * `docker exec -i <container> <sftp-server>`, beside the SSH hosts' mounts ([DockerMounts]).
  */
 interface DockerSource {
     /** Every host checked in this run, with what its check found. */
@@ -21,9 +22,16 @@ interface DockerSource {
      * containers current. Several may be open at once (one per window); the streams stop when the last one closes.
      */
     fun watch(): AutoCloseable
+
+    /**
+     * Mounts [container] of [host] (null: this computer) and returns its folder, the container's `/`. Throws
+     * [java.io.IOException] with the reason.
+     */
+    suspend fun mount(host: String?, container: String): String
 }
 
-data class DockerContainer(val id: String, val name: String, val image: String)
+/** [sftpServer]: the path of the SFTP server inside, null when it has none and can't be browsed; unknown until looked for. */
+data class DockerContainer(val id: String, val name: String, val image: String, val sftpServer: String? = null)
 
 /** What a host's check found. [text] is how Settings says it. */
 enum class DockerState(val text: String) {
@@ -115,16 +123,62 @@ object DockerReasons {
 
 object DockerRules {
     /**
-     * The hosts of the home screen's *Docker* section: those whose daemon answered and that have a running container,
+     * The hosts of the home screen's *Docker* section and their containers that can be browsed (an SFTP server inside):
+     * hosts whose daemon answered and that have such a container,
      * this computer first, then SSH hosts in the order of [aliases] (the SSH configuration's).
      */
     fun shown(hosts: List<DockerHost>, aliases: List<String>): List<DockerHost> =
-        hosts.filter { it.state == DockerState.RUNNING && it.containers.isNotEmpty() }
+        hosts.filter { it.state == DockerState.RUNNING }
+            .map { h -> h.copy(containers = h.containers.filter { it.sftpServer != null }) }
+            .filter { it.containers.isNotEmpty() }
             .sortedBy { h -> h.alias?.let { a -> aliases.indexOf(a).let { if (it < 0) Int.MAX_VALUE else it } } ?: -1 }
 
     /** The SSH hosts checked when the home screen opens: Docker was found on them before, and the probe reached them just now. */
     fun toCheck(remembered: Set<String>, hosts: List<RemoteHost>): List<String> =
         hosts.filter { it.alias in remembered && it.reachable == true }.map { it.alias }
+}
+
+/**
+ * Containers mounted with sshfs beside the SSH hosts (spec §5.2 item 9): the mount folder's name is
+ * `docker+<container>` for this computer and `docker+<container>+<alias>` for an SSH host, so remembered folders
+ * in a container stay valid while it keeps its name. Container names can't hold `+`.
+ */
+object DockerMounts {
+    private const val PREFIX = "docker+"
+
+    data class Target(val host: String?, val container: String)
+
+    fun name(host: String?, container: String): String = PREFIX + container + (host?.let { "+$it" } ?: "")
+
+    /** The container a mount folder's name stands for; null for an SSH host's. */
+    fun parse(name: String): Target? {
+        if (!name.startsWith(PREFIX)) return null
+        val rest = name.removePrefix(PREFIX)
+        val container = rest.substringBefore('+').takeIf { it.isNotEmpty() } ?: return null
+        return Target(rest.substringAfter('+', "").takeIf { it.isNotEmpty() }, container)
+    }
+
+    /** How the location bar and the home screen name a mount: `nas · web`, `web` on this computer, an SSH host by its alias. */
+    fun label(name: String): String = parse(name)?.let { t -> t.host?.let { "$it · ${t.container}" } ?: t.container } ?: name
+
+    /** Where distributions put the OpenSSH SFTP server: Debian and Ubuntu, Alpine and Arch, Fedora and RHEL, then others. */
+    val SFTP_SERVERS = listOf(
+        "/usr/lib/openssh/sftp-server", "/usr/lib/ssh/sftp-server", "/usr/libexec/openssh/sftp-server",
+        "/usr/libexec/sftp-server", "/usr/lib/sftp-server", "/usr/sbin/sftp-server",
+    )
+
+    /** `docker exec <id> sh -c <this>` prints the first [SFTP_SERVERS] path that exists, or exits 1. */
+    val FIND_SFTP = "for p in ${SFTP_SERVERS.joinToString(" ")}; do [ -x \"\$p\" ] && { echo \"\$p\"; exit 0; }; done; exit 1"
+
+    /** The SFTP server a container's lookup printed; null when it found none. */
+    fun sftpServer(exit: Int?, out: String): String? =
+        out.lineSequence().map { it.trim() }.firstOrNull { it in SFTP_SERVERS }?.takeIf { exit == 0 }
+
+    /**
+     * The script sshfs runs instead of ssh ([command]: `docker exec -i <container> <sftp-server>`, through ssh for a host).
+     * sshfs passes ssh options, a host and `-s sftp`, which it ignores.
+     */
+    fun transport(command: List<String>): String = "#!/bin/sh\nexec " + command.joinToString(" ") { SshConfig.shellWord(it) } + "\n"
 }
 
 /**
