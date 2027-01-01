@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,6 +62,7 @@ import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.browser.typedText
 import androidx.compose.runtime.SideEffect
 import com.mediaviewer.ui.browser.DETAILS_FULL_WIDTH
+import com.mediaviewer.ui.browser.LocalWindowShown
 import com.mediaviewer.ui.settings.SettingsScreen
 
 /** Windows at least this wide (Material's "expanded" width) keep the home view beside the folder. */
@@ -75,6 +77,12 @@ val HOME_PANEL_MIN_WIDTH = 840.dp
 @Composable
 fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> Unit) {
     val shown by vm.settings.collectAsState()
+    // Under search, the player, the error log or Settings the screen is out of sight: its thumbnails and videos wait.
+    val overlay by vm.overlay.collectAsState()
+    val windowShown = LocalWindowShown.current
+    val covered: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalWindowShown provides { windowShown() && overlay == null }) { content() }
+    }
     var panelFocused by remember { mutableStateOf(false) }
     ReportPresses {
     BoxWithConstraints(
@@ -100,7 +108,7 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
         val besideFolder = !(maxWidth < HOME_PANEL_MIN_WIDTH || hidden || !(screen == Screen.Root || screen is Screen.Folder))
         SideEffect { vm.homePanelShown = besideFolder }
         if (!besideFolder) {
-            content()
+            covered()
             if (settings) SettingsScreen(vm)
             return@BoxWithConstraints
         }
@@ -133,7 +141,7 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
                 VerticalDivider(thickness = Dp.Hairline, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     if (screen is Screen.Folder) {
-                        content()
+                        covered()
                     } else {
                         Text("Choose a folder", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         // No folder status line here to show them.
