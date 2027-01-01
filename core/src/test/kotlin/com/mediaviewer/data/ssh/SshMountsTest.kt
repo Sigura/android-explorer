@@ -191,6 +191,9 @@ class SshMountsTest {
         assertEquals("nas:docker:db:/var/lib", HostPaths.display("$root/docker+db+nas/var/lib", "docker+db+nas", "$root/docker+db+nas"))
         // Another host's folder whose name starts the same is not under it.
         assertEquals("$root/antonia/x", HostPaths.display("$root/antonia/x", "anton", "$root/anton"))
+        assertEquals("anton", HostPaths.label("anton"))
+        assertEquals("docker:web", HostPaths.label("docker+web"))
+        assertEquals("nas:docker:db", HostPaths.label("docker+db+nas"))
     }
 
     @Test
