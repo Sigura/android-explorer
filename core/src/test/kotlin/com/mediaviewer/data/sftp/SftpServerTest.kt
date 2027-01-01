@@ -21,25 +21,35 @@ import java.io.File
 class SftpServerTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    /** Files in memory: folders by path, files by path with their bytes; every read is logged. */
+    /** Files in memory: folders by path, files by path with their bytes, symbolic links by path with their target; every read is logged. */
     private class MemoryFiles : RemoteFiles {
         val dirs = mutableSetOf("/")
         val files = LinkedHashMap<String, ByteArray>()
+        val links = LinkedHashMap<String, String>()
         val reads = ArrayList<Pair<Long, Int>>()
 
         private fun missing(p: String): Nothing = throw SftpException(SftpServer.NO_SUCH_FILE, "$p doesn't exist")
 
         override fun stat(path: String): RemoteFiles.Attrs = when {
+            path in links -> links.getValue(path).let { t -> stat(SftpServer.normalize(if (t.startsWith("/")) t else path.substringBeforeLast('/') + "/" + t)) }
             path in dirs -> RemoteFiles.Attrs(4096, 0x41ED, 100)
             path in files -> RemoteFiles.Attrs(files.getValue(path).size.toLong(), 0x81A4, 200, 1000, 1000)
             else -> missing(path)
         }
 
+        override fun lstat(path: String): RemoteFiles.Attrs =
+            links[path]?.let { RemoteFiles.Attrs(it.length.toLong(), 0xA1FF, 300) } ?: stat(path)
+
+        override fun readlink(path: String): String = links[path] ?: run {
+            stat(path)
+            throw SftpException(SftpServer.FAILURE, "$path isn't a link")
+        }
+
         override fun list(dir: String): List<RemoteFiles.Entry> {
             if (dir !in dirs) missing(dir)
             val prefix = dir.trimEnd('/') + "/"
-            return (dirs + files.keys).filter { it != dir && it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }.sorted()
-                .map { RemoteFiles.Entry(it.removePrefix(prefix), stat(it)) }
+            return (dirs + files.keys + links.keys).filter { it != dir && it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }.sorted()
+                .map { RemoteFiles.Entry(it.removePrefix(prefix), lstat(it)) }
         }
 
         override fun read(path: String, offset: Long, length: Int): ByteArray {
@@ -54,7 +64,7 @@ class SftpServerTest {
         }
 
         override fun remove(path: String) {
-            files.remove(path) ?: missing(path)
+            links.remove(path) ?: files.remove(path) ?: missing(path)
         }
 
         override fun mkdir(path: String) {
@@ -252,8 +262,78 @@ class SftpServerTest {
         assertEquals(0, files.files.getValue("/b").size)
         assertEquals(SftpServer.OK, status(packet(SftpServer.REMOVE) { str("/b") }))
         assertEquals(SftpServer.NO_SUCH_FILE, status(packet(SftpServer.REMOVE) { str("/b") }))
-        assertEquals(SftpServer.OP_UNSUPPORTED, status(packet(SftpServer.READLINK) { str("/a") }))
         assertEquals(SftpServer.OP_UNSUPPORTED, status(packet(SftpServer.EXTENDED) { str("statvfs@openssh.com"); str("/") }))
+    }
+
+    /** The mode of an ATTRS reply. */
+    private fun modeOf(p: ByteArray): Int {
+        val (type, r) = send(p)
+        assertEquals(ATTRS, type)
+        assertEquals(0xF, r.readInt())
+        r.readLong()
+        r.readInt()
+        r.readInt()
+        return r.readInt()
+    }
+
+    private fun linksToFolderFileAndNothing() {
+        files.dirs.add("/d")
+        files.dirs.add("/etc")
+        files.files["/f"] = "x".toByteArray()
+        files.links["/d/to-folder"] = "/etc"
+        files.links["/d/to-file"] = "../f"
+        files.links["/d/dangling"] = "/missing"
+        // As /proc/self/root in a container: a link back to /, which a walk must not go into.
+        files.links["/d/root"] = "/"
+    }
+
+    @Test
+    fun lstatShowsTheLinkAndStatWhatItPointsTo() {
+        linksToFolderFileAndNothing()
+        assertEquals(0xA1FF, modeOf(packet(SftpServer.LSTAT) { str("/d/to-folder") }))
+        assertEquals(0x41ED, modeOf(packet(SftpServer.STAT) { str("/d/to-folder") }))
+        assertEquals(0xA1FF, modeOf(packet(SftpServer.LSTAT) { str("/d/root") }))
+        assertEquals(0xA1FF, modeOf(packet(SftpServer.LSTAT) { str("/d/to-file") }))
+        assertEquals(0x81A4, modeOf(packet(SftpServer.STAT) { str("/d/to-file") }))
+        assertEquals(0xA1FF, modeOf(packet(SftpServer.LSTAT) { str("/d/dangling") }))
+        assertEquals(SftpServer.NO_SUCH_FILE, status(packet(SftpServer.STAT) { str("/d/dangling") }))
+    }
+
+    @Test
+    fun aListingShowsLinksAsLinks() {
+        linksToFolderFileAndNothing()
+        val h = handleOf(packet(SftpServer.OPENDIR) { str("/d") })
+        val (type, r) = send(packet(SftpServer.READDIR) { str(h) })
+        assertEquals(NAME, type)
+        val modes = LinkedHashMap<String, Int>()
+        repeat(r.readInt()) {
+            val name = r.str()
+            r.str()
+            r.readInt()
+            r.readLong()
+            r.readInt()
+            r.readInt()
+            modes[name] = r.readInt()
+            r.readInt()
+            r.readInt()
+        }
+        assertEquals(mapOf("dangling" to 0xA1FF, "root" to 0xA1FF, "to-file" to 0xA1FF, "to-folder" to 0xA1FF), modes)
+    }
+
+    @Test
+    fun readlinkAndRemovingALink() {
+        linksToFolderFileAndNothing()
+        for ((link, target) in listOf("/d/to-folder" to "/etc", "/d/to-file" to "../f", "/d/dangling" to "/missing")) {
+            val (type, r) = send(packet(SftpServer.READLINK) { str(link) })
+            assertEquals(NAME, type)
+            assertEquals(1, r.readInt())
+            assertEquals(target, r.str())
+        }
+        assertEquals(SftpServer.FAILURE, status(packet(SftpServer.READLINK) { str("/f") }))
+        assertEquals(SftpServer.NO_SUCH_FILE, status(packet(SftpServer.READLINK) { str("/nope") }))
+        assertEquals(SftpServer.OK, status(packet(SftpServer.REMOVE) { str("/d/dangling") }))
+        assertEquals(SftpServer.OK, status(packet(SftpServer.REMOVE) { str("/d/to-folder") }))
+        assertTrue("/etc" in files.dirs)
     }
 
     @Test
