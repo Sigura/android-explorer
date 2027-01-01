@@ -78,6 +78,8 @@ fun LocationBar(
         }
     }
     LaunchedEffect(Unit) {
+        // The last folder listed: typing a name inside it filters that listing, so a folder on sshfs is listed once.
+        var listed: Pair<String, List<String>>? = null
         snapshotFlow { field.text }.debounce(120).collect { text ->
             val local = toLocal(text)
             if (local == null) {
@@ -85,7 +87,8 @@ fun LocationBar(
                 return@collect
             }
             val (dir, prefix) = PathEntry.split(PathEntry.resolve(local, current, home))
-            val names = withContext(Dispatchers.IO) { File(dir).listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty() }
+            val names = listed?.takeIf { it.first == dir }?.second
+                ?: withContext(Dispatchers.IO) { File(dir).listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty() }.also { listed = dir to it }
             suggestions = PathEntry.suggestions(dir, prefix, names)
             pick = 0
         }
