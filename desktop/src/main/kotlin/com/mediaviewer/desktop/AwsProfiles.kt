@@ -23,6 +23,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "AwsProfiles"
@@ -84,6 +85,9 @@ class AwsProfiles(
     override val accounts: StateFlow<AwsAccounts> = _accounts.asStateFlow()
 
     private val pool = Executors.newCachedThreadPool(com.mediaviewer.data.blockingThreads("aws"))
+    // Each `aws` is a Python process of ~50-100 MB: profiles × regions at once would be dozens. The wait for a turn
+    // is not part of a call's timeout.
+    private val turns = Semaphore(MAX_RUNNING)
     private val running = AtomicBoolean(false)
     @Volatile private var lastCheck: Long? = null
 
@@ -147,7 +151,12 @@ class AwsProfiles(
     private class Answer(val out: String, val error: AwsError?)
 
     private fun call(args: List<String>, timeoutMs: Long, denied: AwsState = AwsState.FAILED): Answer {
-        val r = runner.run(args, timeoutMs)
+        turns.acquire()
+        val r = try {
+            runner.run(args, timeoutMs)
+        } finally {
+            turns.release()
+        }
         return Answer(r?.out.orEmpty(), AwsReasons.of(r?.exit, r?.err.orEmpty(), denied, timeoutMs))
     }
 
@@ -159,7 +168,7 @@ class AwsProfiles(
             return AwsProfile(profile, error = e)
         }
         val account = AwsParse.account(id.out) ?: return AwsProfile(profile, error = AwsError(AwsState.FAILED, "no account in the AWS CLI's answer"))
-        val own = runner.run(AwsCommands.region(profile), timeouts.local)?.takeIf { it.exit == 0 }?.let { AwsParse.region(it.out) }
+        val own = call(AwsCommands.region(profile), timeouts.local).takeIf { it.error == null }?.let { AwsParse.region(it.out) }
         val rs = call(AwsCommands.regions(profile, own ?: AwsCommands.DEFAULT_REGION), timeouts.remote, AwsState.NO_INSTANCE_PERMISSION)
         rs.error?.let { e ->
             return AwsProfile(profile, account, instancesError = e)
@@ -221,3 +230,5 @@ class AwsProfiles(
         _accounts.update { a -> a.copy(signIns = if (s == null) a.signIns - profile else a.signIns + (profile to s)) }
     }
 }
+
+private const val MAX_RUNNING = 8

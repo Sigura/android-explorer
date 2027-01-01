@@ -161,6 +161,30 @@ class AwsProfilesTest {
     }
 
     @Test
+    fun atMostEightAwsAtOnce() {
+        val r = FakeRunner()
+        val names = (1..3).map { "p$it" }
+        val regionNames = (1..10).map { "r$it" }
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, names.joinToString("\n"), "")
+        for (n in names) {
+            r.staticProfile(n, "11111111111${n.last()}", own = "r1")
+            r.answers[r.key("ec2 describe-regions", n, "r1")] = regions(*regionNames.toTypedArray())
+            for (g in regionNames) r.answers[r.key("ec2 describe-instances", n, g)] = instances("i-$n$g" to "x")
+        }
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        r.before = {
+            most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+            Thread.sleep(20)
+            running.decrementAndGet()
+        }
+        val aws = profiles(r)
+        aws.refresh(false)
+        assertEquals(30, aws.accounts.value.profiles.sumOf { it.instances.size })
+        assertTrue("${most.get()} at once", most.get() in 2..8)
+    }
+
+    @Test
     fun atMostEveryFiveMinutesUnlessRefreshed() {
         val r = FakeRunner()
         r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "", "")
