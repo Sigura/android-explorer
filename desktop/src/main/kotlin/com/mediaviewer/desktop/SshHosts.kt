@@ -62,7 +62,7 @@ interface SshRunner {
 }
 
 object ProcessSshRunner : SshRunner {
-    override fun run(cmd: List<String>, timeoutMs: Long, env: Map<String, String>, input: String?): Result? {
+    override fun run(cmd: List<String>, timeoutMs: Long, env: Map<String, String>, input: String?): SshRunner.Result? {
         val p = try {
             ProcessBuilder(cmd).apply { environment().putAll(env) }.start()
         } catch (e: IOException) {
@@ -192,7 +192,7 @@ class SshHosts(
         watchNetwork()
         aliases = SshConfig.aliases(config)
         for (a in aliases) {
-            if (a in resolved) continue
+            if (resolved.containsKey(a)) continue
             val r = runner.run(listOf("ssh", "-G", a), timeouts.command) ?: continue
             if (r.exit == 0) resolved[a] = SshConfig.resolved(a, r.out) else Log.w(TAG, "ssh -G $a: ${r.err.trim()}")
         }
@@ -272,7 +272,7 @@ class SshHosts(
 
     override fun touch(path: String) {
         val alias = hostOf(path) ?: return
-        if (alias in lastUse) lastUse[alias] = clock()
+        if (lastUse.containsKey(alias)) lastUse[alias] = clock()
     }
 
     /** The mounted hosts, as volumes: the location bar shows the alias, and Up stops at the home folder. */
