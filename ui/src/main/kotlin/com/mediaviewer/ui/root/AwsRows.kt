@@ -71,21 +71,21 @@ internal fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
         else -> "Confirm in the browser: ${s.url}" + (s.code?.let { " · code $it" } ?: "")
     }
     val running = s != null && s.error == null
+    val copyLink = s?.url?.let { u -> { platform.copyPath(u) } }
+    val cancel = { vm.awsUi.cancelSignIn(profile) }
     RootRow(
         Icons.Rounded.Lock, "Sign in to $profile", subtitle,
         onClick = { if (running) s?.url?.let { uri.openUri(it) } else vm.awsUi.signIn(profile) },
         menu = listOfNotNull(
             if (running) null else "Sign in" to { vm.awsUi.signIn(profile) },
-            s?.url?.let { u -> "Copy link" to { platform.copyPath(u) } },
+            copyLink?.let { "Copy link" to it },
             s?.code?.let { c -> "Copy code" to { platform.copyPath(c) } },
-            if (running) "Cancel" to { vm.awsUi.cancelSignIn(profile) } else null,
+            if (running) "Cancel" to cancel else null,
         ),
         action = if (running) ({
             Row {
-                s?.url?.let { u ->
-                    TipIconButton("Copy link", onClick = { platform.copyPath(u) }) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) }
-                }
-                TipIconButton("Cancel", onClick = { vm.awsUi.cancelSignIn(profile) }) { Icon(Icons.Rounded.Close, contentDescription = null) }
+                copyLink?.let { TipIconButton("Copy link", onClick = it) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) } }
+                TipIconButton("Cancel", onClick = cancel) { Icon(Icons.Rounded.Close, contentDescription = null) }
             }
         }) else null,
     )
