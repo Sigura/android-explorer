@@ -47,12 +47,24 @@ import java.io.File
  * The editable location (`Ctrl` + L, F6, `Alt` + D, as in Dolphin): the folder's path, all selected,
  * with folders completing the typed name below. Enter opens the folder (a file opens its folder with
  * it focused), Tab or → at the end takes the highlighted completion, ↑ / ↓ move through them, Esc closes.
+ * On an SSH host or in a container, paths read and are typed as there ([toDisplay], [toLocal]: `HostPaths`), not as
+ * their mount folder; [toLocal] is null for a host path that would climb out of its mount.
  */
 @OptIn(FlowPreview::class)
 @Composable
-fun LocationBar(current: String, onOpen: (path: String, focus: String?) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun LocationBar(
+    current: String,
+    onOpen: (path: String, focus: String?) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    toDisplay: (String) -> String = { it },
+    toLocal: (String) -> String? = { it },
+) {
     val home = remember { System.getProperty("user.home").orEmpty().ifEmpty { "/" } }
-    var field by remember { mutableStateOf(TextFieldValue("$current/".replace("//", "/"), TextRange(0, current.length + 1))) }
+    var field by remember {
+        val shown = toDisplay(current).let { if (it.endsWith("/")) it else "$it/" }
+        mutableStateOf(TextFieldValue(shown, TextRange(0, shown.length)))
+    }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     var pick by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -66,7 +78,12 @@ fun LocationBar(current: String, onOpen: (path: String, focus: String?) -> Unit,
     }
     LaunchedEffect(Unit) {
         snapshotFlow { field.text }.debounce(120).collect { text ->
-            val (dir, prefix) = PathEntry.split(PathEntry.resolve(text, current, home))
+            val local = toLocal(text)
+            if (local == null) {
+                suggestions = emptyList()
+                return@collect
+            }
+            val (dir, prefix) = PathEntry.split(PathEntry.resolve(local, current, home))
             val names = withContext(Dispatchers.IO) { File(dir).listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty() }
             suggestions = PathEntry.suggestions(dir, prefix, names)
             pick = 0
@@ -74,18 +91,22 @@ fun LocationBar(current: String, onOpen: (path: String, focus: String?) -> Unit,
     }
 
     fun complete(path: String) {
-        val t = "$path/"
+        val t = toDisplay(path).let { if (it.endsWith("/")) it else "$it/" }
         field = TextFieldValue(t, TextRange(t.length))
         error = null
     }
 
     fun submit() {
-        val path = PathEntry.resolve(field.text, current, home).trimEnd('/').ifEmpty { "/" }
+        val local = toLocal(field.text) ?: run {
+            error = "Outside the host or container: ${field.text}"
+            return
+        }
+        val path = PathEntry.resolve(local, current, home).trimEnd('/').ifEmpty { "/" }
         val f = File(path)
         when {
             f.isDirectory -> onOpen(path, null)
             f.isFile -> onOpen(f.parent ?: "/", path)
-            else -> error = "No such folder: $path"
+            else -> error = "No such folder: ${toDisplay(path)}"
         }
     }
 
@@ -128,7 +149,7 @@ fun LocationBar(current: String, onOpen: (path: String, focus: String?) -> Unit,
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                    Text(s, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp))
+                    Text(toDisplay(s), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp))
                 }
             }
         }

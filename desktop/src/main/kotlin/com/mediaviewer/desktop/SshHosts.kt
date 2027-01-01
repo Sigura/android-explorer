@@ -8,6 +8,7 @@ import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
 import com.mediaviewer.data.ssh.HostKeyQuestion
+import com.mediaviewer.data.ssh.HostPaths
 import com.mediaviewer.data.ssh.PROBE_MS
 import com.mediaviewer.data.ssh.RemoteHost
 import com.mediaviewer.data.ssh.RemoteHosts
@@ -542,8 +543,15 @@ class SshHosts(
     override fun scan(dir: String, showHidden: Boolean): Flow<FolderScanner.Event> {
         val alias = hostOf(dir) ?: return FolderScanner.scan(dir, showHidden)
         return channelFlow {
-            if (alias in notResponding || guarded(alias) { File(dir).isDirectory } == null) {
+            val inside = if (alias in notResponding) null else guarded(alias) { HostPaths.staysInside(folderOf(alias), dir) }
+            if (inside == null) {
                 send(FolderScanner.Event.Failed("$alias is not responding"))
+                return@channelFlow
+            }
+            // A link on the host to an absolute path, once mounted, points at this computer's folders: never listed as the host's.
+            if (!inside) {
+                escaped.add(dir)
+                send(FolderScanner.Event.Failed("a link to this computer's own files, outside ${DockerMounts.label(alias)}: not opened"))
                 return@channelFlow
             }
             scanning.merge(dir, 1, Int::plus)
@@ -570,6 +578,16 @@ class SshHosts(
                 polls.filter { it.path == dir }.forEach { it.wake() }
             }
         }
+    }
+
+    /** Folders [scan] refused as links out of their mount: their polls list nothing. */
+    private val escaped: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    override fun insideMount(path: String): Boolean {
+        val alias = hostOf(path) ?: return false
+        if (!isMounted(alias) || alias in notResponding) return false
+        val parent = File(path).parent ?: return false
+        return guarded(alias) { HostPaths.staysInside(folderOf(alias), parent) } == true
     }
 
     /** Folders [scan] is listing, with how many listings: their polls wait, so a slow link lists each folder once at a time. */
@@ -606,7 +624,7 @@ class SshHosts(
                 }
                 wakes.clear()
                 if (stopped) break
-                if (alias in notResponding || scanning.containsKey(path)) continue
+                if (alias in notResponding || scanning.containsKey(path) || escaped.contains(path)) continue
                 touch(path)
                 val dir = File(path)
                 if (within { dir.isDirectory } == false) {

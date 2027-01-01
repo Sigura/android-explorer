@@ -21,6 +21,9 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.captionBar
@@ -128,6 +131,36 @@ fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier
                     TextButton(onClick = onStop) { Text("Stop") }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The desktop's wait indicator (owner, 2027-01-01): a thin line along the bottom of the window, as the slideshow's, with
+ * the operation and Stop above its right end; after ~300 ms, like [WaitIndicator], so quick operations show nothing.
+ */
+@Composable
+fun BusyLine(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(busy?.id) {
+        visible = false
+        if (busy == null) return@LaunchedEffect
+        delay(300)
+        visible = true
+    }
+    if (!visible || busy == null) return
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Surface(shape = MaterialTheme.shapes.small, tonalElevation = 3.dp, modifier = Modifier.padding(8.dp)) {
+            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(busy.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.widthIn(max = 360.dp))
+                TextButton(onClick = onStop) { Text("Stop") }
+            }
+        }
+        val p = busy.progress
+        if (p != null) {
+            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(2.dp))
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         }
     }
 }

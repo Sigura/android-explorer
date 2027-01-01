@@ -395,6 +395,46 @@ class SshHostsTest {
     }
 
     @Test
+    fun aLinkOutOfTheHostIsNeverListedOrChanged() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        val home = File(h.mount("nas", never))
+        // This computer's own files, and links on the host to an absolute path and up out of the mount, as sshfs shows them.
+        val mine = File(tmp.root, "mine").apply { mkdirs() }
+        val precious = File(mine, "precious.txt").apply { writeText("keep") }
+        java.nio.file.Files.createSymbolicLink(File(home, "etc").toPath(), mine.toPath())
+        java.nio.file.Files.createSymbolicLink(File(home, "up").toPath(), File("../../..").toPath())
+        val photo = File(home, "photos/a.jpg").apply { parentFile.mkdirs(); writeText("x") }
+
+        for (dir in listOf("etc", "up", "up/mine")) {
+            val events = h.scan(File(home, dir).path, showHidden = false).toList()
+            assertEquals(dir, listOf(FolderScanner.Event.Failed("a link to this computer's own files, outside nas: not opened")), events)
+        }
+        // Its poll lists nothing either.
+        val watch = h.watcher.watch(File(home, "etc").path) { fail("listed this computer's files: $it") }
+        try {
+            h.pollNow()
+            Thread.sleep(300)
+            assertTrue(listings.none { it.startsWith(File(home, "etc").path) })
+        } finally {
+            watch.close()
+        }
+
+        // A delete changes only the host's own files.
+        assertFalse(h.insideMount(File(home, "etc/precious.txt").path))
+        assertFalse(h.insideMount(File(home, "up/mine/precious.txt").path))
+        assertTrue(h.insideMount(photo.path))
+        // The link itself is the host's: removing it leaves what it points at.
+        assertTrue(h.insideMount(File(home, "etc").path))
+        assertTrue(com.mediaviewer.data.fs.FileOps.deleteTree(File(home, "etc")))
+        assertTrue(precious.isFile)
+        // Paths that aren't on a host, and a host that isn't mounted: nothing.
+        assertFalse(h.insideMount(precious.path))
+        h.unmount("nas")
+        assertFalse(h.insideMount(photo.path))
+    }
+
+    @Test
     fun aSlowFolderIsNoDeadHost() = runBlocking {
         val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
         val h = hosts(r)

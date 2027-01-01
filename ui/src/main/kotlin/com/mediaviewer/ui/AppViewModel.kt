@@ -24,6 +24,7 @@ import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
 import com.mediaviewer.data.ssh.HostColors
+import com.mediaviewer.data.ssh.HostPaths
 import com.mediaviewer.data.ssh.HostKeyQuestion
 import com.mediaviewer.data.ssh.SshMounts
 import com.mediaviewer.data.fs.FileOperations
@@ -155,6 +156,20 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** The alias of the SSH host [path] is on; null for local paths. */
     fun hostOf(path: String?): String? = remoteHosts?.hostOf(path)
+
+    /** [path] as the user reads it: `anton:~/photos`, `docker:web:/etc` on a host or in a container ([HostPaths]); else as it is. */
+    fun displayPath(path: String): String {
+        val hosts = remoteHosts ?: return path
+        val name = hosts.hostOf(path) ?: return path
+        return HostPaths.display(path, name, hosts.folderOf(name))
+    }
+
+    /** What the user typed in the location bar, as a path here; null for a host path that would leave its mount. */
+    fun localPath(text: String): String? {
+        val hosts = remoteHosts ?: return text
+        val names = hosts.hosts.value.map { it.alias } + hosts.connected.value
+        return HostPaths.local(text, names.distinct().associateWith { hosts.folderOf(it) })
+    }
 
     /** Docker containers of this computer and the SSH hosts (Linux, spec §5.2 item 9); null on Android. */
     val docker = mv.docker
@@ -711,7 +726,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             _screen.value = Screen.Root
             return
         }
-        parentOf(l.path)?.let { openFolder(it, focus = l.path) } ?: goRoot()
+        parentOf(l.path)?.let { openFolder(it, focus = l.path) } ?: run { if (!homePanelShown) goRoot() }
     }
 
     /**
@@ -1138,10 +1153,12 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      */
     private fun deleteOnHost(entries: List<FileEntry>) {
         val listing = _listing.value
+        val hosts = remoteHosts
         viewModelScope.launch {
             val failed = ArrayList<FileEntry>()
             for (e in entries) {
-                val ok = abandonable(HOST_DELETE_TIMEOUT_MS) { FileOps.deleteTree(File(e.path)) } == true
+                // Never this computer's files: the host must answer, and no link on the way may lead out of its mount.
+                val ok = abandonable(HOST_DELETE_TIMEOUT_MS) { hosts?.insideMount(e.path) == true && FileOps.deleteTree(File(e.path)) } == true
                 if (ok) listing?.remove(e.path) else failed.add(e)
             }
             val done = entries.size - failed.size
@@ -1419,8 +1436,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (screen.value is Screen.Folder) _folderFocus.tryEmit(Unit)
     }
 
-    /** The side panel is beside the open folder, so ← from the folder's first column can go to it ([focusPanel]). */
-    var homePanelShown = false
+    /**
+     * The side panel is beside the open folder, so ← from the folder's first column can go to it ([focusPanel]). The home
+     * screen is in it then: nothing in the folder leads to Home, which would leave only *Choose a folder* beside the panel.
+     */
+    var homePanelShown by mutableStateOf(false)
 
     private val _panelFocus = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 

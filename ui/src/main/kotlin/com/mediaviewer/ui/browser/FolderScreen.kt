@@ -1007,6 +1007,8 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                 },
                 onClose = ::close,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop),
+                toDisplay = vm::displayPath,
+                toLocal = vm::localPath,
             )
         }
 
@@ -1343,7 +1345,10 @@ private fun TopBar(
             TipIconButton("Back (Alt+←)", onClick = vm::goBack, enabled = canGoBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
-            TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Devices, contentDescription = "Storage") }
+            // Beside the side panel, Home is the panel itself.
+            if (!vm.homePanelShown) {
+                TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Devices, contentDescription = "Storage") }
+            }
             if (!recent && !trash) {
                 val rootLabel = volume?.label ?: "/"
                 TipIconButton(rootLabel, onClick = { if (base != path) vm.openFolder(base, focus = path) }) {

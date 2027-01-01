@@ -4,11 +4,18 @@ import com.mediaviewer.data.fs.FolderPoll
 import com.mediaviewer.data.fs.FolderPoll.Stamp
 import com.mediaviewer.data.fs.FolderWatcher.Event
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.nio.file.Files
 
 class SshMountsTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val root = "/run/user/1000/media-viewer/ssh"
 
     @Test
@@ -166,5 +173,79 @@ class SshMountsTest {
             FolderPoll.diff(before, after),
         )
         assertEquals(emptyList<Event>(), FolderPoll.diff(after, after))
+    }
+
+    private val mounts = mapOf(
+        "anton" to "$root/anton",
+        "docker+web" to "$root/docker+web",
+        "docker+db+nas" to "$root/docker+db+nas",
+        "nas" to "$root/nas",
+    )
+
+    @Test
+    fun hostPathsAsTheUserReadsThem() {
+        assertEquals("anton:~/photos/2026", HostPaths.display("$root/anton/photos/2026", "anton", "$root/anton"))
+        assertEquals("anton:~", HostPaths.display("$root/anton", "anton", "$root/anton"))
+        assertEquals("docker:web:/etc", HostPaths.display("$root/docker+web/etc", "docker+web", "$root/docker+web"))
+        assertEquals("docker:web:/", HostPaths.display("$root/docker+web", "docker+web", "$root/docker+web"))
+        assertEquals("nas:docker:db:/var/lib", HostPaths.display("$root/docker+db+nas/var/lib", "docker+db+nas", "$root/docker+db+nas"))
+        // Another host's folder whose name starts the same is not under it.
+        assertEquals("$root/antonia/x", HostPaths.display("$root/antonia/x", "anton", "$root/anton"))
+    }
+
+    @Test
+    fun typedHostPathsBecomeMountPaths() {
+        assertEquals("$root/anton/photos", HostPaths.local("anton:~/photos/", mounts))
+        assertEquals("$root/anton", HostPaths.local("anton:~", mounts))
+        assertEquals("$root/anton/b", HostPaths.local("anton:~/a/../b/./", mounts))
+        assertEquals("$root/docker+web/etc", HostPaths.local("docker:web:/etc", mounts))
+        assertEquals("$root/docker+db+nas/var", HostPaths.local("nas:docker:db:/var", mounts))
+        assertEquals("$root/nas/docs", HostPaths.local("nas:~/docs", mounts))
+        // Local paths and everything else stay as typed.
+        assertEquals("/home/me/Pictures", HostPaths.local("/home/me/Pictures", mounts))
+        assertEquals("../x", HostPaths.local("../x", mounts))
+        assertEquals("anton:~photos", HostPaths.local("anton:~photos", mounts))
+        assertEquals("unknown:~/x", HostPaths.local("unknown:~/x", mounts))
+    }
+
+    @Test
+    fun aTypedPathNeverClimbsOutOfItsMount() {
+        assertNull(HostPaths.local("anton:~/..", mounts))
+        assertNull(HostPaths.local("anton:~/photos/../../nas", mounts))
+        assertNull(HostPaths.local("docker:web:/../../../home/me", mounts))
+        // Round trip.
+        for (path in listOf("$root/anton/a b/c", "$root/docker+web/etc", "$root/docker+db+nas/")) {
+            val name = aliasOf(path)!!
+            assertEquals(path.trimEnd('/'), HostPaths.local(HostPaths.display(path, name, mounts.getValue(name)), mounts))
+        }
+    }
+
+    private fun aliasOf(path: String) = SshMounts.aliasOf(path, root)
+
+    @Test
+    fun insideIsByWholeFolderNames() {
+        assertTrue(HostPaths.inside("/m/anton", "/m/anton"))
+        assertTrue(HostPaths.inside("/m/anton/", "/m/anton/x"))
+        assertFalse(HostPaths.inside("/m/anton", "/m/antonia"))
+        assertFalse(HostPaths.inside("/m/anton", "/m"))
+    }
+
+    @Test
+    fun linksOutOfTheMountAreSeenThrough() {
+        // A mount as sshfs shows it: links on the host to an absolute path, or climbing with .., point at this computer's files.
+        val mount = File(tmp.root, "ssh/anton").apply { mkdirs() }
+        val mine = File(tmp.root, "mine").apply { mkdirs() }
+        File(mount, "photos").mkdirs()
+        Files.createSymbolicLink(File(mount, "etc").toPath(), mine.toPath())
+        Files.createSymbolicLink(File(mount, "up").toPath(), File("../..").toPath())
+        Files.createSymbolicLink(File(mount, "album").toPath(), File("photos").toPath())
+        assertTrue(HostPaths.staysInside(mount.path, File(mount, "photos").path))
+        assertTrue(HostPaths.staysInside(mount.path, mount.path))
+        // A link that stays inside is fine.
+        assertTrue(HostPaths.staysInside(mount.path, File(mount, "album/a.jpg").path))
+        assertFalse(HostPaths.staysInside(mount.path, File(mount, "etc").path))
+        assertFalse(HostPaths.staysInside(mount.path, File(mount, "etc/passwd").path))
+        assertFalse(HostPaths.staysInside(mount.path, File(mount, "up").path))
+        assertFalse(HostPaths.staysInside(mount.path, File(mount, "up/mine").path))
     }
 }
