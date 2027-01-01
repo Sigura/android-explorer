@@ -117,22 +117,19 @@ fun SettingsScreen(vm: SettingsHost) {
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // The title and the tabs (todo §14.5) stay on top; only the page under them scrolls.
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = pad.calculateTopPadding()).focusRequester(rootFocus).focusable()) {
+        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.showOverlay(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+            Text("Settings", style = MaterialTheme.typography.titleLarge)
+        }
+        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.background) {
+            SETTINGS_TABS.forEachIndexed { i, name -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name) }) }
+        }
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).focusRequester(rootFocus).focusable(),
-        contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
+        Modifier.fillMaxWidth().weight(1f),
+        contentPadding = PaddingValues(bottom = pad.calculateBottomPadding() + 24.dp),
     ) {
-        item {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.showOverlay(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                Text("Settings", style = MaterialTheme.typography.titleLarge)
-            }
-        }
-        // Tabs (todo §14.5); the row stays on top while the page scrolls.
-        stickyHeader {
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.background) {
-                SETTINGS_TABS.forEachIndexed { i, name -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name) }) }
-            }
-        }
         if (tab == 0) {
             item {
                 SliderRow("Interval", s.intervalSec, 1..40, "${s.intervalSec} s") { v -> up { it.copy(intervalSec = v) } }
@@ -348,6 +345,7 @@ fun SettingsScreen(vm: SettingsHost) {
             }
         }
         }
+    }
     }
 }
 
