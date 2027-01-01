@@ -534,11 +534,11 @@ private fun RecentSourcesDialog(current: String, onSave: (String) -> Unit, onDis
     )
 }
 
-/** An SSH host's colour: Auto (from its host key) or one of the palette's hues. */
+/** The colour of an SSH host or an AWS account ([name]): Auto (from its host key or account id) or one of the palette's hues. */
 @Composable
-private fun HostColorRow(alias: String, chosen: Int?, onSelect: (Int?) -> Unit) {
+private fun HostColorRow(name: String, chosen: Int?, onSelect: (Int?) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text("Colour of $alias")
+        Text("Colour of $name")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = chosen == null, onClick = { onSelect(null) }, label = { Text("Auto") })
             for (hue in 0 until HostColors.HUES) {
