@@ -109,6 +109,9 @@ import com.mediaviewer.data.mtp.MtpPaths
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.platform.Log
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.lazy.LazyListState
 import java.io.BufferedReader
 import java.io.FileInputStream
 import java.io.FilterInputStream
@@ -457,16 +460,7 @@ private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
             while (!pages.done && pages.lines.size < last + TextPages.PAGE_LINES) pages.more()
         }
     }
-    var bars by remember { mutableStateOf(false) }
-    val scrolling = list.isScrollInProgress
-    LaunchedEffect(scrolling) {
-        if (scrolling) {
-            bars = true
-        } else {
-            delay(BARS_LINGER_MS)
-            bars = false
-        }
-    }
+    val bars = rememberScrolling(list)
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.35f).sp)
     val numberColour = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
@@ -501,19 +495,87 @@ private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
             }
         }
         }
-        if (bars) {
-            val info = list.layoutInfo
-            val loaded = pages.lines.size.coerceAtLeast(1)
-            val share = if (pages.done) 1f else (pages.readBytes.toFloat() / pages.totalBytes).coerceIn(0.01f, 1f)
-            val totalLines = loaded / share
-            val thumb = (info.visibleItemsInfo.size / totalLines).coerceIn(0.05f, 1f)
-            val at = (list.firstVisibleItemIndex / totalLines).coerceIn(0f, 1f - thumb)
-            val colour = MaterialTheme.colorScheme.primary
-            // Right of the box, in the panel's padding.
-            Canvas(Modifier.align(Alignment.TopEnd).offset(x = 10.dp).width(4.dp).fillMaxHeight()) {
-                drawRoundRect(colour.copy(alpha = 0.2f), cornerRadius = CornerRadius(2.dp.toPx()))
-                drawRoundRect(colour, topLeft = Offset(0f, at * size.height), size = Size(size.width, thumb * size.height), cornerRadius = CornerRadius(2.dp.toPx()))
-            }
+        val loaded = pages.lines.size.coerceAtLeast(1)
+        val share = if (pages.done) 1f else (pages.readBytes.toFloat() / pages.totalBytes).coerceIn(0.01f, 1f)
+        // The bar itself sits right of the box, in the panel's padding; its grip reaches over the list's own padding.
+        PreviewScrollBar(list, loaded / share, bars, Modifier.align(Alignment.TopEnd).offset(x = 10.dp))
+    }
+}
+
+/** True while [list] scrolls and for [BARS_LINGER_MS] after. */
+@Composable
+internal fun rememberScrolling(list: LazyListState): Boolean {
+    var bars by remember { mutableStateOf(false) }
+    val scrolling = list.isScrollInProgress
+    LaunchedEffect(scrolling) {
+        if (scrolling) {
+            bars = true
+        } else {
+            delay(BARS_LINGER_MS)
+            bars = false
+        }
+    }
+    return bars
+}
+
+/**
+ * A preview's scroll bar (owner, 2027-01-01): shown while [list] scrolls or the pointer is over it; a press
+ * moves the view there and a drag follows the pointer. [total] is the item count, estimated while the list
+ * still loads: a jump past the loaded items goes to the last one and on again as more arrive. The bar is
+ * drawn at the right end of [grip], the width that takes presses.
+ */
+@Composable
+internal fun PreviewScrollBar(list: LazyListState, total: Float, show: Boolean, modifier: Modifier = Modifier, grip: Dp = BAR_GRIP_DP.dp) {
+    var hovered by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    var target by remember(list) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(list) {
+        snapshotFlow { target to list.layoutInfo.totalItemsCount }.collectLatest { (t, n) ->
+            if (t == null || n == 0) return@collectLatest
+            list.scrollToItem(t.coerceAtMost(n - 1))
+            if (t < n) target = null
+        }
+    }
+    val info = list.layoutInfo
+    val count = total.coerceAtLeast(1f)
+    val first = info.visibleItemsInfo.firstOrNull()
+    val partial = if (first == null || first.size == 0) 0f else list.firstVisibleItemScrollOffset.toFloat() / first.size
+    val thumb = (info.visibleItemsInfo.size / count).coerceIn(0.05f, 1f)
+    val at = ((list.firstVisibleItemIndex + partial) / count).coerceIn(0f, 1f - thumb)
+    val current by rememberUpdatedState(thumb to count)
+    val colour = MaterialTheme.colorScheme.primary
+    Canvas(
+        modifier
+            .width(grip)
+            .fillMaxHeight()
+            .pointerInput(list) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        when (ev.type) {
+                            PointerEventType.Enter -> hovered = true
+                            PointerEventType.Exit -> hovered = false
+                            PointerEventType.Press -> dragging = true
+                            PointerEventType.Release -> dragging = false
+                        }
+                        val c = ev.changes.firstOrNull() ?: continue
+                        if (dragging && c.pressed && size.height > 0) {
+                            val (t, n) = current
+                            val y = (c.position.y / size.height).coerceIn(0f, 1f)
+                            // The pointer holds the thumb by its middle.
+                            target = ((y - t / 2).coerceIn(0f, 1f - t) * n).toInt()
+                            c.consume()
+                        }
+                    }
+                }
+            },
+    ) {
+        if (show || hovered || dragging) {
+            val w = BAR_DP.dp.toPx()
+            val left = size.width - w
+            val r = CornerRadius(w / 2)
+            drawRoundRect(colour.copy(alpha = if (hovered || dragging) 0.35f else 0.2f), topLeft = Offset(left, 0f), size = Size(w, size.height), cornerRadius = r)
+            drawRoundRect(colour, topLeft = Offset(left, at * size.height), size = Size(w, thumb * size.height), cornerRadius = r)
         }
     }
 }
@@ -634,6 +696,8 @@ private const val NUMBER_MAX_SP = 10f
 /** The line numbers' column, inside the panel's 16 dp padding. */
 private const val GUTTER_DP = 14f
 private const val BARS_LINGER_MS = 1200L
+private const val BAR_DP = 4f
+private const val BAR_GRIP_DP = 18f
 
 @Composable
 private fun Rows(rows: List<Pair<String, String>>) {
