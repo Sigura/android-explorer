@@ -115,6 +115,7 @@ class DesktopServices : AppServices {
             // Also on a kill: the mounts would outlive the app otherwise.
             Runtime.getRuntime().addShutdownHook(Thread(ssh::unmountAll, "ssh-unmount"))
         }
+        Runtime.getRuntime().addShutdownHook(Thread(aws::close, "aws-sign-in"))
     }
 
     override fun hasStoragePermission(): Boolean = true
