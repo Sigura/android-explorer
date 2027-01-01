@@ -143,8 +143,9 @@ class AwsProfiles(
         writeCache(_accounts.value.profiles)
     }
 
+    /** [p] in place of the profile's last result, which stays when [p] failed offline ([AwsRules.merge]). */
     private fun put(p: AwsProfile) {
-        _accounts.update { a -> a.copy(profiles = a.profiles.map { if (it.name == p.name) p else it }) }
+        _accounts.update { a -> a.copy(profiles = a.profiles.map { if (it.name == p.name) AwsRules.merge(it, p) else it }) }
     }
 
     /** An `aws` call's standard output, and why it failed; [denied] is the state for an access denied. */

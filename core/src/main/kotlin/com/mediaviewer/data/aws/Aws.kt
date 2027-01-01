@@ -48,6 +48,8 @@ data class AwsProfile(
     val instancesError: AwsError? = null,
     /** Still being checked: [instances] are the last check's. */
     val checking: Boolean = false,
+    /** Why the last check didn't get through (no network, no answer): [account] and [instances] are an earlier check's. */
+    val notUpdated: AwsError? = null,
 )
 
 data class AwsInstance(
@@ -81,12 +83,14 @@ enum class AwsState(val text: String) {
     NEEDS_MFA("needs an MFA code"),
     NO_INSTANCE_PERMISSION("no permission to list instances"),
     NO_NETWORK("no network"),
+    /** The call didn't end in time: [AwsError.line] says how long it was given. */
+    NO_ANSWER(""),
     /** Anything else: the CLI's last error line says it. */
     FAILED(""),
 }
 
 data class AwsError(val state: AwsState, val line: String = "") {
-    val text: String get() = if (state == AwsState.FAILED) line else state.text
+    val text: String get() = state.text.ifEmpty { line }
 }
 
 /**
@@ -204,7 +208,7 @@ object AwsReasons {
      */
     fun of(exit: Int?, err: String, denied: AwsState = AwsState.FAILED, timeoutMs: Long = 0): AwsError? {
         if (exit == 0) return null
-        if (exit == null) return AwsError(AwsState.FAILED, "no answer within ${timeoutMs / 1000} s")
+        if (exit == null) return AwsError(AwsState.NO_ANSWER, "no answer within ${timeoutMs / 1000} s")
         val e = err.lowercase()
         val state = when {
             // getpass's prompt, then EOF on the closed standard input.
@@ -241,6 +245,17 @@ object AwsRules {
     /** Profiles that get a *Sign in to <profile>* row. */
     fun toSignIn(a: AwsAccounts): List<String> = a.profiles.filter { it.error?.state == AwsState.SSO_EXPIRED }.map { it.name }
 
+    /**
+     * A profile's new check [new] in place of [old]: when it failed for want of a network or an answer, [old]'s account
+     * and instances stay, marked as not updated, so a laptop offline keeps its list; else [new].
+     */
+    fun merge(old: AwsProfile?, new: AwsProfile): AwsProfile {
+        val e = new.error ?: new.instancesError ?: return new
+        if (e.state != AwsState.NO_NETWORK && e.state != AwsState.NO_ANSWER) return new
+        if (old?.account == null || old.error != null) return new
+        return old.copy(checking = false, notUpdated = e)
+    }
+
     fun sortInstances(list: List<AwsInstance>): List<AwsInstance> = list.sortedWith(compareBy({ it.name.lowercase() }, { it.region }, { it.id }))
 
     /** Settings' line for a profile, in plain words. */
@@ -249,8 +264,11 @@ object AwsRules {
         if (p.account == null) return "not checked yet"
         val n = p.instances.size
         val instances = p.instancesError?.text ?: if (n == 1) "1 running instance" else "$n running instances"
-        return "account ${p.account}; $instances"
+        return "account ${p.account}; $instances" + (p.notUpdated?.let { "; ${notUpdated(it)}" } ?: "")
     }
+
+    /** `not updated: no network`. */
+    fun notUpdated(e: AwsError): String = "not updated: ${e.text}"
 
     /** Settings' line when there is nothing per profile to say; null when there is. */
     fun overall(a: AwsAccounts): String? = when {

@@ -525,7 +525,9 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                 item(key = "t:$section") { Title(section) }
                 items(awsSignIns, key = { "as:$it" }) { profile -> AwsSignInRow(vm, profile, aws.signIns[profile]) }
                 for (p in awsShown) {
-                    if (awsShown.size > 1) item(key = "ap:${p.name}") { AwsProfileTitle(p.name, accountTint(p.account, awsHues)) }
+                    // The profile's name when there are several; "not updated: no network" when its list is an earlier check's.
+                    val heading = listOfNotNull(p.name.takeIf { awsShown.size > 1 }, p.notUpdated?.let { AwsRules.notUpdated(it) }).joinToString(" · ")
+                    if (heading.isNotEmpty()) item(key = "ap:${p.name}") { AwsProfileTitle(heading, accountTint(p.account, awsHues)) }
                     items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i -> AwsInstanceRow(vm, i, accountTint(p.account, awsHues)) { copyAndSay(it) } }
                 }
             }
