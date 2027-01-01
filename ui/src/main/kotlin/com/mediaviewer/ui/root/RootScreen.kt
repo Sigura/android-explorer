@@ -260,10 +260,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         "Remove from recent" to { vm.removeRecent(path) },
     )
     fun where(path: String, parent: String): String {
-        vm.hostOf(path)?.let { alias ->
-            val inHome = parent.removePrefix(vm.remoteHosts!!.folderOf(alias)).trimStart('/')
-            return "${DockerMounts.label(alias)}:$inHome" + if (absent(path)) " · not connected" else ""
-        }
+        if (vm.hostOf(path) != null) return vm.displayPath(parent) + if (absent(path)) " · not connected" else ""
         return if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
     }
 
