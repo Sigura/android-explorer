@@ -13,6 +13,8 @@ data class SshHost(
     val hostKeyAlias: String?,
     /** Reached through ProxyJump or ProxyCommand: no direct TCP connection or key scan is possible. */
     val proxied: Boolean,
+    val proxyJump: String? = null,
+    val proxyCommand: String? = null,
 ) {
     /** `user@host:port`, with the port only when it isn't 22, for the home screen. */
     val address: String get() = (user?.let { "$it@" } ?: "") + hostName + (if (port != 22) ":$port" else "")
@@ -104,8 +106,30 @@ object SshConfig {
             port = value("port")?.toIntOrNull() ?: 22,
             hostKeyAlias = value("hostkeyalias"),
             proxied = value("proxyjump") != null || value("proxycommand") != null,
+            proxyJump = value("proxyjump"),
+            proxyCommand = value("proxycommand"),
         )
     }
+
+    /**
+     * An ssh command for [host] that works without this computer's SSH configuration, for *Copy SSH command*:
+     * `ssh -p 2222 -J bastion sigura@192.168.1.10`, with the port off 22, the jump host or proxy command and
+     * HostKeyAlias when set. Identity files are left out: `ssh -G` lists the default ones too, and they are
+     * paths on this computer.
+     */
+    fun command(host: SshHost): String {
+        val args = mutableListOf("ssh")
+        if (host.port != 22) args += listOf("-p", host.port.toString())
+        host.proxyJump?.let { args += listOf("-J", it) }
+        host.proxyCommand?.let { args += listOf("-o", "ProxyCommand=$it") }
+        host.hostKeyAlias?.let { args += listOf("-o", "HostKeyAlias=$it") }
+        args += (host.user?.let { "$it@" } ?: "") + host.hostName
+        return args.joinToString(" ", transform = ::shellWord)
+    }
+
+    /** [s] as one shell word: as it is when the shell reads nothing in it, else in single quotes. */
+    fun shellWord(s: String): String =
+        if (s.isNotEmpty() && s.all { it.isLetterOrDigit() || it in "._-@%+=:,/" }) s else "'" + s.replace("'", "'\\''") + "'"
 
     /** The name [host]'s key is filed under in known_hosts: HostKeyAlias as it is, else the host name, as `[name]:port` off port 22. */
     fun knownHostsName(host: SshHost): String = host.hostKeyAlias ?: if (host.port == 22) host.hostName else "[${host.hostName}]:${host.port}"
