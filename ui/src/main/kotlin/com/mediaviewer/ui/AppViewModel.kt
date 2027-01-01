@@ -16,6 +16,7 @@ import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
 import com.mediaviewer.data.aws.AwsAccounts
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.docker.DockerRules
@@ -144,7 +145,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             HomeOrder.RECENT_FILES -> mv.hasRecentFiles
             HomeOrder.SSH -> mv.remoteHosts?.available == true
             HomeOrder.DOCKER -> mv.docker != null
-            HomeOrder.INSTANCES -> mv.aws != null
+            HomeOrder.INSTANCES, HomeOrder.BUCKETS -> mv.aws != null
             else -> true
         }
     }
@@ -1603,6 +1604,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** The hue of the SSH host [path] is on; null for local paths and hosts without a known key. */
     fun hostHueOf(hues: Map<String, Int?>, path: String?): Int? {
         val name = hostOf(path) ?: return null
+        // A bucket takes its account's colour, as on the home screen.
+        AwsMounts.parse(name)?.let { b ->
+            val account = awsUi.accounts.value.profiles.firstOrNull { it.name == b.profile }?.account ?: return null
+            return awsUi.hues.value[account]
+        }
         // A container takes its SSH host's colour; this computer's stay neutral.
         val container = DockerMounts.parse(name) ?: return hues[name]
         return container.host?.let { hues[it] }
@@ -1634,9 +1640,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      */
     fun openHost(alias: String, path: String? = null, focus: String? = null) {
         val container = DockerMounts.parse(alias)
+        val bucket = AwsMounts.parse(alias)
         val hosts = remoteHosts
         if (hosts == null) {
             if (container != null) errors.notify("Browsing a container needs sshfs (the sshfs package)", log = false)
+            if (bucket != null) errors.notify("Browsing a bucket needs sshfs (the sshfs package)", log = false)
             return
         }
         // A second tap while it connects: the first one carries on, with its own Stop.
@@ -1648,6 +1656,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 try {
                     val home = if (container != null) {
                         (docker ?: throw java.io.IOException("Docker isn't available")).mount(container.host, container.container)
+                    } else if (bucket != null) {
+                        (aws ?: throw java.io.IOException("the AWS CLI isn't available")).mount(bucket.profile, bucket.bucket)
                     } else {
                         hosts.mount(alias, ::askHostKey).also {
                             // A key accepted just now gives the host its colour.

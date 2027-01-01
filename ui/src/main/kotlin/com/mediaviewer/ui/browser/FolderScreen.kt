@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.ui.common.ConfirmDialog
 import com.mediaviewer.ui.theme.HostTint
 import com.mediaviewer.data.thumbs.Heavy
@@ -282,10 +283,12 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // The system trash (owner, 2027-01-01): read-only as a device folder is; items go back or go for good.
     val inTrash = TrashPaths.isTrash(listing.path)
     val remote = MtpPaths.isMtp(listing.path) || inArchive || inTrash
+    // An AWS bucket (spec §5.2 item 10): read-only in this stage, so nothing is made, dropped, renamed, moved or deleted there.
+    val inBucket = remember(listing.path) { vm.hostOf(listing.path)?.let(AwsMounts::parse) != null }
     // Archives other than RAR take new, pasted, dropped, renamed and deleted entries (todo §14.12).
     val archiveWritable by produceState(false, listing.path) { if (inArchive) value = withContext(Dispatchers.IO) { Archives.isWritable(listing.path) } }
     // Where files can be made and dropped: any local folder, or an archive that can be written.
-    val writable = !remote || archiveWritable
+    val writable = (!remote || archiveWritable) && !inBucket
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
     // Settings → Performance: Off everywhere, or Auto on a drive or SSH host that reads slowly (HeavyWork).
@@ -294,7 +297,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
     val makeIn = when {
-        inTrash -> null
+        inTrash, inBucket -> null
         inArchive -> listing.path.takeIf { archiveWritable }
         inRecent -> realFolder
         else -> listing.path
@@ -718,7 +721,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         platform.copyFiles(browser.keyTargets())
                         true
                     }
-                    ctrl && ev.key == Key.X && (!remote || archiveWritable) && !inRecent -> vm.cut(browser.keyTargets()).let { true }
+                    ctrl && ev.key == Key.X && (!remote || archiveWritable) && !inBucket && !inRecent -> vm.cut(browser.keyTargets()).let { true }
                     ctrl && ev.key == Key.V && writable && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     ev.key == Key.Delete && inTrash -> { browser.confirmPurge = browser.keyTargets().ifEmpty { null }; true }
@@ -964,6 +967,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                     else Volumes.rootOf(listing.path, volumes),
                     settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent, realFolder = realFolder,
                     trash = inTrash,
+                    bucket = inBucket,
                     onEmptyTrash = { browser.confirmPurge = listed.ifEmpty { null } },
                     writableArchive = archiveWritable,
                     play = if (canPlay) ({ listen(false) }) else null,
@@ -1309,13 +1313,15 @@ private fun TopBar(
     panelButton: Boolean = false,
     /** The system trash: its own crumb, and *Empty trash* ([onEmptyTrash]) instead of New. */
     trash: Boolean = false,
+    /** An AWS bucket, read-only: nothing new can be made in it. */
+    bucket: Boolean = false,
     onEmptyTrash: () -> Unit = {},
     /** The disk usage view's button, on or off; null where nothing can be counted (devices, archives, recent files). */
     diskUsage: Boolean? = null,
 ) {
     val statusTop = topInset()
     // Inside an archive (todo §14.1) that can't be changed: RAR (todo §14.12).
-    val readOnly = remember(path) { Archives.isKnown(path) } && !writableArchive || trash
+    val readOnly = remember(path) { Archives.isKnown(path) } && !writableArchive || trash || bucket
     // Breadcrumbs below the volume root (or the file-system root); the root itself is an icon, since
     // a volume name like "Internal storage" can take half a phone's width in some languages.
     val base = volume?.path ?: "/"
@@ -1456,7 +1462,7 @@ private fun TopBar(
                         Item("Filter names", Icons.Rounded.FilterList, onFilter)
                         Item("Search files", Icons.Rounded.Search) { vm.showOverlay(Overlay.SEARCH) }
                         Item("Sort…", Icons.AutoMirrored.Rounded.Sort) { sort.onOpen(true) }
-                        if ((!remote || writableArchive) && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
+                        if ((!remote || writableArchive) && !bucket && (!recent || realFolder != null)) Item("New text file", Icons.AutoMirrored.Rounded.NoteAdd) { onNew(NewItem.FILE) }
                         if ((!recent || realFolder != null) && !readOnly) Item("New folder", Icons.Rounded.CreateNewFolder) { onNew(NewItem.FOLDER) }
                         if (realFolder != null) Item("Open folder", Icons.Rounded.FolderOpen) { vm.openFolder(realFolder) }
                         if (canFav) Item(favLabel, favIcon) { vm.toggleFavourite(favPath) }

@@ -191,6 +191,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val awsShown = AwsRules.withInstances(aws)
     val awsSignIns = AwsRules.toSignIn(aws)
     val awsChecking = AwsRules.checkingFirst(aws)
+    val awsBuckets = AwsRules.withBuckets(aws)
     // A section with nothing in it is left out everywhere: the list, Arrange sections, Move up / down and Show …
     fun hasContent(id: String): Boolean = when (id) {
         HomeOrder.DEVICES -> devices.isNotEmpty()
@@ -202,6 +203,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         HomeOrder.SSH -> shownHosts.isNotEmpty()
         HomeOrder.DOCKER -> shownDocker.isNotEmpty()
         HomeOrder.INSTANCES -> awsShown.isNotEmpty() || awsSignIns.isNotEmpty() || awsChecking
+        HomeOrder.BUCKETS -> awsBuckets.isNotEmpty()
         else -> true
     }
     val withContent = sectionOrder.filter(::hasContent)
@@ -533,6 +535,17 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i -> AwsInstanceRow(vm, i, accountTint(p.account, awsHues), hosts, checking = p.checking) { copyAndSay(it) } }
                 }
             }
+            // One group per profile (when there are several), one row per bucket; a tap mounts it read-only.
+            HomeOrder.BUCKETS -> if (awsBuckets.isNotEmpty()) {
+                item(key = "t:$section") { Title(section) }
+                for (p in awsBuckets) {
+                    val heading = listOfNotNull(p.name.takeIf { awsBuckets.size > 1 }, p.notUpdated?.let { AwsRules.notUpdated(it) }).joinToString(" · ")
+                    if (heading.isNotEmpty()) item(key = "bp:${p.name}") { AwsProfileTitle(heading, accountTint(p.account, awsHues)) }
+                    items(p.buckets, key = { "ab:${p.name}:${it.name}" }) { b ->
+                        AwsBucketRow(vm, p.name, b, accountTint(p.account, awsHues), connected, checking = p.checking) { copyAndSay(it) }
+                    }
+                }
+            }
         }
         if (vm.services.trashPlace != null && arranging == null) {
             item(key = "trash") {
@@ -564,6 +577,7 @@ fun homeSectionName(id: String): String = when (id) {
     HomeOrder.SSH -> "SSH"
     HomeOrder.DOCKER -> "Docker"
     HomeOrder.INSTANCES -> "Instances"
+    HomeOrder.BUCKETS -> "Buckets"
     else -> id
 }
 
@@ -576,6 +590,7 @@ private fun homeSectionIcon(id: String): ImageVector = when (id) {
     HomeOrder.SSH -> Icons.Rounded.Dns
     HomeOrder.DOCKER -> Icons.Rounded.Inventory2
     HomeOrder.INSTANCES -> Icons.Rounded.Cloud
+    HomeOrder.BUCKETS -> Icons.Rounded.Storage
     else -> Icons.Rounded.Storage
 }
 
