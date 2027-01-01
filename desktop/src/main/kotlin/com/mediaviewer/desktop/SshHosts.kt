@@ -60,6 +60,9 @@ interface SshRunner {
 
     /** Starts [cmd] and calls [onLine] for each line it prints, until closed; null when it can't be started. */
     fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable?
+
+    /** Starts [cmd] with its pipes for the caller; null when it can't be started. */
+    fun start(cmd: List<String>): Process? = null
 }
 
 object ProcessSshRunner : SshRunner {
@@ -128,6 +131,13 @@ object ProcessSshRunner : SshRunner {
         }
         return AutoCloseable { p.destroy() }
     }
+
+    override fun start(cmd: List<String>): Process? = try {
+        ProcessBuilder(cmd).start()
+    } catch (e: IOException) {
+        Log.w(TAG, "Can't run ${cmd.first()}", e)
+        null
+    }
 }
 
 /**
@@ -142,7 +152,7 @@ object ProcessSshRunner : SshRunner {
  * *not responding*, its listings fail at once, and the window never waits on it. sshfs itself
  * reconnects, and ServerAliveInterval × ServerAliveCountMax notices a dead connection.
  *
- * Docker containers are mounted here too ([mountVia], spec §5.2 item 9), under the names [DockerMounts] gives, so
+ * Docker containers are mounted here too ([mountServed], spec §5.2 item 9), under the names [DockerMounts] gives, so
  * they share the watchdog, the polls, the idle unmount and the clean-up; they aren't in [hosts].
  */
 class SshHosts(
@@ -324,13 +334,48 @@ class SshHosts(
     }
 
     /**
-     * Mounts a Docker container's `/` under [name] ([DockerMounts.name]): sshfs runs [transport] in place of ssh, which
-     * starts the container's SFTP server through `docker exec -i`. Throws [IOException] with the reason.
+     * Mounts a Docker container's `/` under [name] ([DockerMounts.name]) with `sshfs -o passive`, which speaks SFTP over
+     * its own input and output: [serve] answers it on a thread of its own until sshfs ends (at the unmount), then
+     * [onEnd] runs. Files show as the user's own (`uid`, `gid`). Throws [IOException] with the reason.
      */
-    suspend fun mountVia(name: String, transport: File): String = mountAt(name) { dir ->
+    suspend fun mountServed(name: String, serve: (InputStream, java.io.OutputStream) -> Unit, onEnd: () -> Unit): String = mountAt(name) { dir ->
         runInterruptible(Dispatchers.IO) {
             if (isMounted(name)) fusermount(dir, lazy = true)
-            sshfs("$name:/", dir, listOf("reconnect", "ssh_command=${transport.path}", "idmap=user"), emptyMap())
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("can't create ${dir.path}")
+            val options = "passive,uid=${uid()},gid=${gid()}"
+            val p = runner.start(listOf("sshfs", "$name:/", dir.path, "-f", "-o", options))
+            if (p == null) {
+                onEnd()
+                throw IOException("can't run sshfs")
+            }
+            val err = StringBuffer()
+            thread(isDaemon = true, name = "sshfs-errors $name") {
+                try {
+                    p.errorStream.bufferedReader().forEachLine { err.append(it).append('\n') }
+                } catch (e: IOException) {
+                    // Ended.
+                }
+            }
+            thread(isDaemon = true, name = "sftp $name") {
+                try {
+                    serve(p.inputStream, p.outputStream)
+                } catch (e: IOException) {
+                    Log.d(TAG, "$name: ${e.message}")
+                } finally {
+                    p.destroy()
+                    onEnd()
+                }
+            }
+            // sshfs mounts once the first requests are answered; it stays running until the unmount.
+            val end = System.currentTimeMillis() + timeouts.command
+            while (!isMounted(name)) {
+                if (!p.isAlive) throw IOException(lastLine(err.toString()) ?: "sshfs ended without mounting it")
+                if (System.currentTimeMillis() > end) {
+                    p.destroy()
+                    throw IOException("not responding")
+                }
+                Thread.sleep(50)
+            }
         }
     }
 
@@ -634,8 +679,12 @@ class SshHosts(
             false
         }
 
-        private fun uid(): String = try {
-            File("/proc/self/status").readLines().first { it.startsWith("Uid:") }.split(Regex("\\s+"))[1]
+        private fun uid(): String = idOf("Uid:")
+
+        private fun gid(): String = idOf("Gid:")
+
+        private fun idOf(field: String): String = try {
+            File("/proc/self/status").readLines().first { it.startsWith(field) }.split(Regex("\\s+"))[1]
         } catch (e: IOException) {
             "0"
         }

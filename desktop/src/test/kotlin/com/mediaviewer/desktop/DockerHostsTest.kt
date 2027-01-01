@@ -1,12 +1,12 @@
 package com.mediaviewer.desktop
 
-import com.mediaviewer.data.docker.DockerCommands
-import com.mediaviewer.data.docker.DockerMounts
+import com.mediaviewer.data.docker.ContainerFiles
 import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.docker.DockerState
+import com.mediaviewer.data.ssh.SshConfig
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -159,56 +159,58 @@ class DockerHostsTest {
         assertTrue(r.watches.getValue("nas") !== first)
     }
 
-    /** sshfs and fusermount3 for the container mounts: they change [mounts]. */
+    /** sshfs (passive) and fusermount3 for the container mounts: they change [mounts]. */
     private class FakeSsh : SshRunner {
         val calls: MutableList<List<String>> = Collections.synchronizedList(ArrayList())
         val mounts: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
+        private val served = ConcurrentHashMap<String, FakeSshfs>()
 
         override fun run(cmd: List<String>, timeoutMs: Long, env: Map<String, String>, input: String?): SshRunner.Result? {
             calls.add(cmd)
-            return when (cmd[0]) {
-                "sshfs" -> SshRunner.Result(0, "", "").also { mounts.add(cmd[2]) }
-                "fusermount3" -> SshRunner.Result(0, "", "").also { mounts.remove(cmd.last()) }
-                else -> null
-            }
+            if (cmd[0] != "fusermount3") return null
+            mounts.remove(cmd.last())
+            served.remove(cmd.last())?.destroy()
+            return SshRunner.Result(0, "", "")
         }
 
         override fun has(program: String) = true
 
         override fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable = AutoCloseable {}
+
+        override fun start(cmd: List<String>): Process {
+            calls.add(cmd)
+            mounts.add(cmd[2])
+            return FakeSshfs { mounts.remove(cmd[2]) }.also { served[cmd[2]] = it }
+        }
     }
 
-    private val sftpServer = "/usr/lib/openssh/sftp-server"
-
     @Test
-    fun containersWithAnSftpServerAreMountedAndUnmountedWhenTheyStop() = runBlocking {
+    fun containersWithFileToolsAreMountedAndUnmountedWhenTheyStop() = runBlocking {
         val r = FakeRunner().apply {
             running("nas", web, db)
-            answer("nas", "exec:a1b2c3d4e5f6", SshRunner.Result(0, "$sftpServer\n", ""))
-            answer("nas", "exec:3f2a1b9c8d7e", SshRunner.Result(1, "", ""))
+            answer("nas", "exec:a1b2c3d4e5f6", SshRunner.Result(0, "", ""))
+            // Distroless: no sh to run.
+            answer("nas", "exec:3f2a1b9c8d7e", SshRunner.Result(126, "", "OCI runtime exec failed: exec failed: unable to start container process: exec: \"sh\": executable file not found in \$PATH"))
         }
         val fs = FakeSsh()
         val ssh = SshHosts(fs, File(tmp.root, "ssh"), File(tmp.root, "config"), mountTable = { fs.mounts.joinToString("\n") { "x: $it fuse.sshfs rw 0 0" } })
-        val scripts = File(tmp.root, "docker")
-        val d = DockerHosts(r, File(tmp.root, "ssh"), DockerHosts.Timeouts(settle = 50, restart = 10), mounts = ssh, scripts = scripts)
+        val d = DockerHosts(r, File(tmp.root, "ssh"), DockerHosts.Timeouts(settle = 50, restart = 10), mounts = ssh, uploads = File(tmp.root, "uploads"))
 
         val h = d.check("nas")
-        assertEquals(sftpServer, h.containers.single { it.name == "web" }.sftpServer)
-        assertNull(h.containers.single { it.name == "db" }.sftpServer)
+        assertTrue(h.containers.single { it.name == "web" }.browsable)
+        assertFalse(h.containers.single { it.name == "db" }.browsable)
         assertEquals(listOf("web"), DockerRules.shown(d.hosts.value, listOf("nas")).single().containers.map { it.name })
+        assertEquals("docker exec a1b2c3d4e5f6 sh -c " + SshConfig.shellWord(ContainerFiles.FIND_TOOLS), r.calls.first { r.verb(it) == "exec:a1b2c3d4e5f6" }.last())
 
         val dir = d.mount("nas", "web")
         assertEquals(File(tmp.root, "ssh/docker+web+nas").path, dir)
-        val script = File(scripts, "docker+web+nas.sh")
-        assertTrue(script.canExecute())
-        assertEquals(DockerMounts.transport(DockerCommands.remote("nas", File(tmp.root, "ssh").path, listOf("exec", "-i", "web", sftpServer))), script.readText())
         assertEquals("docker+web+nas:/", fs.calls.single { it[0] == "sshfs" }[1])
 
         try {
             d.mount("nas", "db")
-            fail("db has no SFTP server")
+            fail("db has no file tools")
         } catch (e: IOException) {
-            assertTrue(e.message!!.contains("no SFTP server"))
+            assertTrue(e.message!!.contains("no file tools"))
         }
 
         // Looked for once per container.

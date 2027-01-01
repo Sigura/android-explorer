@@ -1,5 +1,6 @@
 package com.mediaviewer.desktop
 
+import com.mediaviewer.data.docker.ContainerFiles
 import com.mediaviewer.data.docker.DockerCommands
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerMounts
@@ -7,6 +8,7 @@ import com.mediaviewer.data.docker.DockerParse
 import com.mediaviewer.data.docker.DockerReasons
 import com.mediaviewer.data.docker.DockerSource
 import com.mediaviewer.data.docker.DockerState
+import com.mediaviewer.data.sftp.SftpServer
 import com.mediaviewer.platform.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,9 @@ interface DockerRunner {
      * Null when it can't be started.
      */
     fun watch(cmd: List<String>, onLine: (String) -> Unit, onEnd: () -> Unit): AutoCloseable?
+
+    /** Starts [cmd] with its pipes for the caller; null when it can't be started. */
+    fun spawn(cmd: List<String>): Process? = null
 }
 
 object ProcessDockerRunner : DockerRunner {
@@ -60,14 +65,16 @@ object ProcessDockerRunner : DockerRunner {
         }
         return AutoCloseable { p.destroy() }
     }
+
+    override fun spawn(cmd: List<String>): Process? = ProcessSshRunner.start(cmd)
 }
 
 /**
  * Docker hosts (spec §5.2 item 9): this computer through `docker`, an SSH host through `ssh <alias> docker`
  * ([DockerCommands.remote]). Every call has a timeout. While [watch] is open, each host whose daemon answered
  * has a `docker events` stream; an event that changes what runs lists its containers again, and a stream that
- * ends checks its host again. Containers are mounted by [mounts], the SSH hosts' sshfs mounts, with a transport
- * script that runs the container's SFTP server through `docker exec -i`; a container that stops is unmounted.
+ * ends checks its host again. Containers are mounted by [mounts], the SSH hosts' sshfs mounts, in passive mode: an
+ * [SftpServer] here answers sshfs from a [ShellSession] in the container. A container that stops is unmounted.
  */
 class DockerHosts(
     private val runner: DockerRunner = ProcessDockerRunner,
@@ -76,8 +83,8 @@ class DockerHosts(
     private val timeouts: Timeouts = Timeouts(),
     /** Null where sshfs isn't installed: containers are listed but can't be opened. */
     private val mounts: SshHosts? = null,
-    /** The transport scripts sshfs runs, one per container mount. */
-    private val scripts: File = File(SshHosts.defaultRoot().parentFile, "docker"),
+    /** Files being written into a container wait here until they are closed. */
+    private val uploads: File = File(DesktopPaths.cache, "docker"),
 ) : DockerSource {
     /** In ms; tests shorten them. */
     data class Timeouts(
@@ -126,19 +133,19 @@ class DockerHosts(
     private fun list(alias: String?): DockerHost {
         val ps = call(alias, DockerCommands.PS)
         DockerReasons.of(ps?.exit, ps?.err.orEmpty(), alias != null)?.let { return DockerHost(alias, it) }
-        val containers = DockerParse.ps(ps!!.out).map { it.copy(sftpServer = sftpOf(alias, it)) }
+        val containers = DockerParse.ps(ps!!.out).map { it.copy(browsable = hasTools(alias, it.id)) }
         return DockerHost(alias, if (containers.isEmpty()) DockerState.NO_CONTAINERS else DockerState.RUNNING, containers)
     }
 
-    /** The SFTP server found in each container, by host key and container id; "" for none. */
-    private val sftp = ConcurrentHashMap<String, String>()
+    /** Whether each container has the file tools, by host key and container id or name. */
+    private val tools = ConcurrentHashMap<String, Boolean>()
 
-    /** One `docker exec` per container, the first time it is listed; a lookup that timed out is tried again next time. */
-    private fun sftpOf(alias: String?, c: com.mediaviewer.data.docker.DockerContainer): String? {
-        val k = key(alias) + "/" + c.id
-        sftp[k]?.let { return it.ifEmpty { null } }
-        val r = call(alias, listOf("exec", c.id, "sh", "-c", DockerMounts.FIND_SFTP)) ?: return null
-        return DockerMounts.sftpServer(r.exit, r.out).also { sftp[k] = it.orEmpty() }
+    /** One `docker exec` per container, the first time it is listed; a check that timed out is tried again next time. */
+    private fun hasTools(alias: String?, container: String): Boolean {
+        val k = key(alias) + "/" + container
+        tools[k]?.let { return it }
+        val r = call(alias, listOf("exec", container, "sh", "-c", ContainerFiles.FIND_TOOLS)) ?: return false
+        return (r.exit == 0).also { tools[k] = it }
     }
 
     private fun put(host: DockerHost) {
@@ -172,22 +179,23 @@ class DockerHosts(
 
     override suspend fun mount(host: String?, container: String): String {
         val m = mounts ?: throw IOException("browsing a container needs sshfs (the sshfs package)")
-        val server = checked[key(host)]?.containers?.firstOrNull { it.name == container }?.sftpServer
-            // A remembered folder opened before its host was checked in this run.
-            ?: runInterruptible(Dispatchers.IO) {
-                call(host, listOf("exec", container, "sh", "-c", DockerMounts.FIND_SFTP))?.let { DockerMounts.sftpServer(it.exit, it.out) }
-            }
-            ?: throw IOException("$container isn't running or has no SFTP server inside")
-        val name = DockerMounts.name(host, container)
-        val script = runInterruptible(Dispatchers.IO) {
-            if (host != null && !controlDir.isDirectory) controlDir.mkdirs()
-            if (!scripts.isDirectory && !scripts.mkdirs()) throw IOException("can't create ${scripts.path}")
-            File(scripts, "$name.sh").apply {
-                writeText(DockerMounts.transport(command(host, listOf("exec", "-i", container, server))))
-                setExecutable(true, true)
-            }
+        val listed = checked[key(host)]?.containers?.firstOrNull { it.name == container }?.browsable == true
+        // A remembered folder opened before its host was checked in this run.
+        if (!listed && !runInterruptible(Dispatchers.IO) { hasTools(host, container) }) {
+            throw IOException("$container isn't running or has no file tools inside")
         }
-        return m.mountVia(name, script)
+        if (host != null && !controlDir.isDirectory) controlDir.mkdirs()
+        if (!uploads.isDirectory && !uploads.mkdirs()) throw IOException("can't create ${uploads.path}")
+        val shell = ShellSession(
+            open = { runner.spawn(command(host, listOf("exec", "-i", container, "sh"))) },
+            once = { script -> runner.spawn(command(host, listOf("exec", "-i", container, "sh", "-c", script))) },
+            timeoutMs = if (host == null) timeouts.local else timeouts.remote,
+        )
+        return m.mountServed(
+            DockerMounts.name(host, container),
+            serve = { input, output -> SftpServer(ContainerFiles(shell), uploads).serve(input, output) },
+            onEnd = shell::close,
+        )
     }
 
     private var watchers = 0

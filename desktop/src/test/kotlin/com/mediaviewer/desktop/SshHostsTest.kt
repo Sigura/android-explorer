@@ -16,6 +16,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class SshHostsTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -58,6 +60,7 @@ class SshHostsTest {
                 }
                 "fusermount3" -> {
                     mounts.remove(cmd.last())
+                    served.remove(cmd.last())?.destroy()
                     ok()
                 }
                 else -> null
@@ -65,6 +68,16 @@ class SshHostsTest {
         }
 
         override fun has(program: String) = program in installed
+
+        /** `sshfs -f -o passive`, running until unmounted, by mount folder. */
+        val served = java.util.concurrent.ConcurrentHashMap<String, FakeSshfs>()
+
+        override fun start(cmd: List<String>): Process? {
+            calls.add(cmd)
+            if (cmd[0] != "sshfs") return null
+            mounts.add(cmd[2])
+            return FakeSshfs { mounts.remove(cmd[2]) }.also { served[cmd[2]] = it }
+        }
 
         /** The `ip monitor` handler, to send it a network change. */
         var network: ((String) -> Unit)? = null
@@ -98,24 +111,27 @@ class SshHostsTest {
     private val never: suspend (HostKeyQuestion) -> Boolean = { fail("asked about a known host"); false }
 
     @Test
-    fun containerMountsThroughItsTransport() = runBlocking {
+    fun containerMountsWithPassiveSshfs() = runBlocking {
         val r = FakeRunner()
         val h = hosts(r)
-        val transport = File(tmp.root, "docker/docker+web+nas.sh")
-        val dir = h.mountVia("docker+web+nas", transport)
+        val served = CountDownLatch(1)
+        val ended = CountDownLatch(1)
+        val dir = h.mountServed("docker+web+nas", serve = { input, _ -> served.countDown(); input.read() }, onEnd = { ended.countDown() })
         assertEquals(File(root, "docker+web+nas").path, dir)
         val sshfs = r.calls.single { it[0] == "sshfs" }
-        // The container's /, through the script instead of ssh; no host key, no askpass.
-        assertEquals(listOf("sshfs", "docker+web+nas:/", dir, "-o"), sshfs.take(4))
-        assertTrue("ssh_command=${transport.path}" in sshfs[4].split(','))
-        assertTrue("reconnect" in sshfs[4].split(','))
-        assertTrue(r.envs[r.calls.indexOf(sshfs)].isEmpty())
-        assertTrue(r.calls.none { it[0] == "ssh-keygen" || it[0] == "ssh-keyscan" })
+        // The container's /, spoken to over sshfs's own pipes; files show as the user's.
+        assertEquals(listOf("sshfs", "docker+web+nas:/", dir, "-f", "-o"), sshfs.take(5))
+        val options = sshfs[5].split(',')
+        assertTrue("passive" in options)
+        assertTrue(options.any { it.startsWith("uid=") } && options.any { it.startsWith("gid=") })
+        assertTrue(served.await(5, TimeUnit.SECONDS))
         assertEquals("docker+web+nas", h.hostOf("$dir/etc"))
         assertEquals(listOf("nas · web"), h.volumes().map { it.label })
         assertEquals(setOf("docker+web+nas"), h.connected.value)
         assertTrue(h.hosts.value.none { it.alias.startsWith("docker+") })
+        // The unmount ends sshfs, and with it the server.
         h.unmount("docker+web+nas")
+        assertTrue(ended.await(5, TimeUnit.SECONDS))
         assertFalse(h.isMounted("docker+web+nas"))
         assertEquals(emptySet<String>(), h.connected.value)
     }
@@ -314,4 +330,31 @@ class SshHostsTest {
         assertEquals(listOf(com.mediaviewer.data.ssh.SshMounts.Key("ED25519", "SHA256:ed")), h.hostKeys("nas"))
         assertEquals(emptyList<Any>(), h.hostKeys("unknown-alias"))
     }
+}
+
+/** `sshfs -f -o passive` as a process: it sends the server nothing and runs until destroyed (the unmount). */
+internal class FakeSshfs(private val onDestroy: () -> Unit) : Process() {
+    private val toServer = java.io.PipedInputStream()
+    private val feed = java.io.PipedOutputStream(toServer)
+    @Volatile private var alive = true
+
+    override fun getOutputStream(): java.io.OutputStream = java.io.ByteArrayOutputStream()
+    override fun getInputStream(): java.io.InputStream = toServer
+    override fun getErrorStream(): java.io.InputStream = java.io.ByteArrayInputStream(ByteArray(0))
+
+    override fun waitFor(): Int {
+        while (alive) Thread.sleep(10)
+        return 0
+    }
+
+    override fun exitValue(): Int = if (alive) throw IllegalThreadStateException("running") else 0
+
+    override fun destroy() {
+        if (!alive) return
+        alive = false
+        feed.close()
+        onDestroy()
+    }
+
+    override fun isAlive(): Boolean = alive
 }
