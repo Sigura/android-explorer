@@ -126,6 +126,17 @@ class BrowserState(
 
     fun goUp() = vm.goUp()
 
+    /** The Up tile's name line (owner, 2027-01-01): the folder Up opens, then the one it leaves. */
+    fun upLabel(): String {
+        val here = vm.listing.value?.path ?: return ".."
+        val parent = vm.parentOf(here) ?: return ".."
+        fun name(p: String) = when {
+            RecentPaths.isRecent(p) -> vm.recentFiles.titleOf(p)
+            else -> vm.volumes.value.firstOrNull { it.path == p }?.label ?: File(p).name.ifEmpty { p }
+        }
+        return "${name(parent)} / ${name(here)}"
+    }
+
     fun open(e: FileEntry) {
         if (MtpPaths.isMtp(e.path) || Archives.isInside(e.path)) return openRemote(e)
         when {

@@ -556,11 +556,13 @@ private fun BoxScope.Badge(text: String) {
 @Composable
 fun BackTile(browser: BrowserState, requestFocus: Boolean, modifier: Modifier = Modifier) {
     val input = remember { TileInput() }
+    val label = remember { browser.upLabel() }
     TileFrame(null, browser, input, scrubbable = false, requestFocus = requestFocus, modifier = modifier) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(48.dp))
             Text("..", style = MaterialTheme.typography.titleLarge)
         }
+        if (LocalTileConfig.current.showNames || input.focused || input.hovered) NameOverlay(label)
     }
 }
 

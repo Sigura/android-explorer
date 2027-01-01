@@ -225,6 +225,13 @@ fun DetailsBackRow(browser: BrowserState, requestFocus: Boolean, modifier: Modif
         Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(THUMB_W), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up") }
             Text("..", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp))
+            Text(
+                remember { browser.upLabel() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
