@@ -229,6 +229,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     var filterRegex by remember { mutableStateOf(false) }
     var filterBar by remember(listing.path) { mutableStateOf(false) }
     var filterFocus by remember { mutableIntStateOf(0) }
+    // Typing in the grid filters and leaves the focus there, so its keys (Ctrl + A, Del, Esc) keep working
+    // (owner, 2027-01-01); only Ctrl + I, the filter button and a click put it in the field.
+    var filterFieldAsked by remember { mutableStateOf(false) }
+    var filterFieldFocused by remember { mutableStateOf(false) }
     val pattern = remember(filter, filterRegex) {
         try {
             Result.success(FileSearch.contentRegex(filter, filterRegex, matchCase = false, wholeWord = false))
@@ -372,6 +376,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     fun clearFilter() {
         filter = ""
         filterBar = false
+        filterFieldAsked = false
         try {
             rootFocus.requestFocus()
         } catch (e: IllegalStateException) {
@@ -394,7 +399,24 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             if (browser.placing || browser.arranging) return@collect
             filter += typed
             filterBar = true
-            filterFocus++
+            filterFieldAsked = false
+            (grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: firstKey())?.let(vm::setFocusTarget)
+        }
+    }
+    // A focused tile the filter hides hands the focus to the first match, or to the folder when nothing matches,
+    // so the keys typed next still reach the folder.
+    LaunchedEffect(entries) {
+        if (!filtering || filterFieldFocused) return@LaunchedEffect
+        val f = (browser.focused ?: browser.current)?.path ?: return@LaunchedEffect
+        if (entries.any { it.path == f }) return@LaunchedEffect
+        val first = entries.firstOrNull()
+        if (first != null) {
+            vm.setFocusTarget(first.path)
+        } else {
+            try {
+                rootFocus.requestFocus()
+            } catch (e: IllegalStateException) {
+            }
         }
     }
     // … and *Place before…* before that.
@@ -601,10 +623,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     typed != null && (typed != " " || filtering) && !browser.placing && !browser.arranging -> {
                         filter += typed
                         filterBar = true
-                        filterFocus++
+                        filterFieldAsked = false
                         true
                     }
-                    ctrl && ev.key == Key.I && !browser.placing && !browser.arranging -> { filterBar = true; filterFocus++; true }
+                    ctrl && ev.key == Key.I && !browser.placing && !browser.arranging -> { filterBar = true; filterFieldAsked = true; filterFocus++; true }
                     ev.key == Key.Escape && (filtering || filterBar) && !browser.placing && !browser.selectionMode -> { clearFilter(); true }
                     ev.key == Key.Backspace && filtering -> { filter = filter.dropLast(1); true }
                     ctrl && (ev.key == Key.Plus || ev.key == Key.Equals || ev.key == Key.NumPadAdd) -> zoom(1).let { true }
@@ -909,6 +931,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     onNew = { newItem = it },
                     onFilter = {
                         filterBar = true
+                        filterFieldAsked = true
                         filterFocus++
                     },
                     details = if (wide && !disk) details else null,
@@ -970,7 +993,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
         if (filtering || filterBar) {
             FilterBar(
-                filter, filterRegex, filterError, entries.size, listed.size, filterFocus,
+                filter, filterRegex, filterError, entries.size, listed.size, if (filterFieldAsked) filterFocus else -1,
                 onText = { filter = it },
                 onRegex = { filterRegex = it },
                 onToGrid = {
@@ -980,7 +1003,10 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     }
                 },
                 onClear = ::clearFilter,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = navBottom + miniHeight + 12.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 12.dp, end = 12.dp, bottom = navBottom + miniHeight + 12.dp)
+                    .onFocusChanged { filterFieldFocused = it.hasFocus },
             )
         }
         if (entries.isEmpty() && status == FolderListing.Status.FAILED) {
