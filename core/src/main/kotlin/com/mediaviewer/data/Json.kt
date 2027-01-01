@@ -1,7 +1,7 @@
-package com.mediaviewer.data.aws
+package com.mediaviewer.data
 
 /**
- * A small JSON reader for the AWS CLI's `--output json`: objects become [Map], arrays [List], strings [String],
+ * A small JSON reader for the AWS CLI's `--output json` and `docker ps --format '{{json .}}'`: objects become [Map], arrays [List], strings [String],
  * numbers [Double], true and false [Boolean], null null. [parse] returns null for text that isn't one JSON value.
  */
 object Json {
