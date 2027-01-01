@@ -43,9 +43,9 @@ rm -rf "$OUT"
   "$CM/data/fs/FolderScanner.kt" "$CM/data/fs/FileOps.kt" "$CM/data/fs/Archive.kt" "$CM/data/fs/FileFinder.kt" "$CM/data/fs/TextFile.kt" "$CM/data/thumbs/TextDecode.kt" \
   "$CM/data/mtp/MtpPaths.kt" "$CM/data/mtp/MtpDriver.kt" "$CM/data/mtp/MtpConnection.kt" "$CM/data/mtp/MtpMirror.kt" "$CM/data/mtp/MtpTransfer.kt" "$CM/data/mtp/MtpStream.kt" \
   "$CM/data/ssh/SshConfig.kt" "$CM/data/ssh/SshMounts.kt" "$CM/data/ssh/HostPaths.kt" "$CM/data/ssh/RemoteHosts.kt" "$CM/data/fs/FolderPoll.kt" "$CM/data/fs/FolderWatcher.kt" "$CM/data/thumbs/HeavyWork.kt" "$CM/data/thumbs/PriorityGate.kt" \
-  "$CM/data/fs/FileOperations.kt" "$CM/data/fs/FolderSizes.kt" "$CM/data/fs/Thermal.kt" "$CM/data/fs/Volumes.kt" "$CM/data/fs/Archives.kt" \
+  "$CM/data/fs/FileOperations.kt" "$CM/data/fs/FolderSizes.kt" "$CM/data/fs/GitMarks.kt" "$CM/data/fs/Thermal.kt" "$CM/data/fs/Volumes.kt" "$CM/data/fs/Archives.kt" \
   "$CM/data/Json.kt" "$CM"/data/docker/*.kt "$CM"/data/sftp/*.kt "$CM"/data/aws/*.kt \
-  "$CT"/domain/*.kt "$CT/data/MediaTagsTest.kt" "$CT/data/MediaDurationTest.kt" "$CT/data/BlockSourceTest.kt" "$CT/data/PreviewTest.kt" "$CT/data/ApngAnimTest.kt" "$CT/data/WebpAnimTest.kt" "$CT/data/FileTypesTest.kt" "$CT/data/FileFinderTest.kt" "$CT/data/FileOpsTest.kt" "$CT/data/ArchiveTest.kt" \
+  "$CT"/domain/*.kt "$CT/data/MediaTagsTest.kt" "$CT/data/MediaDurationTest.kt" "$CT/data/BlockSourceTest.kt" "$CT/data/PreviewTest.kt" "$CT/data/ApngAnimTest.kt" "$CT/data/WebpAnimTest.kt" "$CT/data/FileTypesTest.kt" "$CT/data/FileFinderTest.kt" "$CT/data/FileOpsTest.kt" "$CT/data/ArchiveTest.kt" "$CT/data/GitMarksTest.kt" \
   "$CT/data/MtpPathsTest.kt" "$CT"/data/mtp/*.kt "$CT"/data/ssh/*.kt "$CT/data/thumbs/HeavyWorkTest.kt" \
   "$CT/data/JsonTest.kt" "$CT"/data/docker/*.kt "$CT"/data/sftp/*.kt "$CT"/data/aws/*.kt
 CLASSES=$(cd "$OUT" && find . -name '*Test.class' ! -name '*$*' | sed 's|^\./||; s|\.class$||; s|/|.|g')

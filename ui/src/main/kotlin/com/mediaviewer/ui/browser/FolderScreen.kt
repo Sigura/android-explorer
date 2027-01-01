@@ -165,6 +165,8 @@ import com.mediaviewer.domain.ListenStatus
 import com.mediaviewer.domain.RecentPaths
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.data.fs.FolderSizes
+import com.mediaviewer.data.fs.GitMark
+import com.mediaviewer.data.fs.GitMarks
 import com.mediaviewer.domain.SortSpec
 import com.mediaviewer.domain.model.FileEntry
 import com.mediaviewer.domain.model.MediaType
@@ -311,6 +313,15 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     val usage = diskUsage(found, on = disk)
     // Biggest first while counting goes on; the arrows, ranges and the grid all follow this order.
     val entries = usage?.order ?: found
+    // Git marks (owner, 2027-01-02): in this computer's folders only, not on devices, hosts, in archives or recent files.
+    // Read again whenever the listing changes, so a file deleted by hand takes its mark with it.
+    val gitMarks by produceState(emptyMap<String, GitMark>(), listing.path, found) {
+        val git = vm.services.git ?: return@produceState
+        if (remote || inRecent || vm.hostOf(listing.path) != null) return@produceState
+        // A folder being listed changes many times a second.
+        delay(300)
+        value = withContext(Dispatchers.IO) { git.marks(listing.path) }
+    }
     val nowPlaying by vm.bookPlayer.state.collectAsState()
     val playingPath = nowPlaying?.path?.takeIf { p -> if (inRecent) entries.any { it.path == p } else nowPlaying?.folder == bookFolder }
     // Books among the subfolders (todo §10.1): read again when playback pauses, changes file or book.
@@ -853,7 +864,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                 }
                 items(entries, key = { it.path }, contentType = { if (details) "row" else it.type }) { e ->
                     if (details) {
-                        DetailsRow(e, browser, gate, detailsColumns, agoNow, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT), usage = usage)
+                        DetailsRow(e, browser, gate, detailsColumns, agoNow, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT), usage = usage, git = gitMarks[e.name])
                         return@items
                     }
                     EntryTile(
@@ -892,7 +903,9 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                 Text(
                     TextFormat.folderStatus(entries, browser.selection, listed.size, usage?.let { it::bytes }, usage?.let { it::counting } ?: { false }) +
                         // How much room the drive has left, beside what this folder takes.
-                        (if (usage != null) Volumes.rootOf(listing.path, volumes)?.let { v -> " · ${TextFormat.size(v.freeBytes)} free of ${TextFormat.size(v.totalBytes)}" }.orEmpty() else ""),
+                        (if (usage != null) Volumes.rootOf(listing.path, volumes)?.let { v -> " · ${TextFormat.size(v.freeBytes)} free of ${TextFormat.size(v.totalBytes)}" }.orEmpty() else "") +
+                        // The tiles carry no git marks: the counts say what the details view (Ctrl+2) would mark.
+                        GitMarks.summary(entries.mapNotNull { gitMarks[it.name] }).let { if (it.isEmpty()) "" else " · $it" },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

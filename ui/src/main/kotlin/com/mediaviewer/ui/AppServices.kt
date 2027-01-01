@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderWatcher
+import com.mediaviewer.data.fs.GitStatusSource
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.DriveReaders
 import com.mediaviewer.data.fs.ThermalSource
@@ -60,6 +61,9 @@ interface AppServices {
 
     /** AWS profiles through the AWS CLI (Linux); null where there are none (Android). */
     val aws: AwsSource? get() = null
+
+    /** Git marks in the folders of a repository (Linux); null where there is no git (Android). */
+    val git: GitStatusSource? get() = null
 
     /** How many folders of a drive the disk usage view reads at once. */
     val driveReaders: DriveReaders get() = DriveReaders { 1 }
