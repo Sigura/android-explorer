@@ -478,12 +478,12 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
         )
     }
     browser.confirmPurge?.let { list ->
-        AlertDialog(
-            onDismissRequest = { browser.confirmPurge = null },
-            title = { Text(if (list.size == 1) "Delete ${list[0].name} for good?" else "Delete ${list.size} items for good?") },
-            text = { Text("They leave the trash and can't be put back.") },
-            confirmButton = { TextButton(onClick = { browser.deleteFromTrash(list) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { browser.confirmPurge = null }) { Text("Cancel") } },
+        ConfirmDialog(
+            title = if (list.size == 1) "Delete ${list[0].name} for good?" else "Delete ${list.size} items for good?",
+            text = "They leave the trash and can't be put back.",
+            confirm = "Delete",
+            onConfirm = { browser.deleteFromTrash(list) },
+            onDismiss = { browser.confirmPurge = null },
         )
     }
     browser.pendingTransfer?.let { t ->
