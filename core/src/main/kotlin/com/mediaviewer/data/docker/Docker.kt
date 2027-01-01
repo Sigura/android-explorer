@@ -45,7 +45,8 @@ enum class DockerState(val text: String) {
     UNREACHABLE("host unreachable"),
     NEEDS_PASSWORD("sign-in needs a password, so it is not checked in the background"),
     HOST_KEY("its host key isn't accepted yet: connect to it in the SSH section first"),
-    FAILED("Docker didn't answer");
+    FAILED("Docker didn't answer"),
+    NOT_LOCAL("Docker's contexts all lead to other hosts (docker context), so this computer has no containers of its own");
 
     /** The daemon answered: the host has Docker, with or without running containers. */
     val daemonAnswers: Boolean get() = this == RUNNING || this == NO_CONTAINERS
@@ -61,7 +62,15 @@ object DockerCommands {
     val PS = listOf("ps", "--format", "{{json .}}")
     val EVENTS = listOf("events", "--filter", "type=container", "--format", "{{.Action}}")
 
-    fun local(args: List<String>): List<String> = listOf("docker") + args
+    /**
+     * The current context's name and its daemon's address, one per line (`docker context inspect` without a name), or
+     * those of the context named after it.
+     */
+    fun inspectContext(name: String? = null): List<String> =
+        listOf("context", "inspect") + listOfNotNull(name) + listOf("--format", "{{.Name}} {{.Endpoints.docker.Host}}")
+
+    /** [flags]: `--context <name>` for this computer's own daemon ([DockerParse.localContext]). */
+    fun local(args: List<String>, flags: List<String> = emptyList()): List<String> = listOf("docker") + flags + args
 
     /**
      * `ssh <alias> docker …`, so ~/.ssh/config applies: BatchMode, so a background check never asks for a password,
@@ -81,6 +90,19 @@ object DockerCommands {
 }
 
 object DockerParse {
+    /**
+     * The context name in a line of [DockerCommands.inspectContext] when its daemon is on this computer: a socket or
+     * pipe, or TCP on localhost. `docker context use anton` makes the current context `ssh://anton`, which isn't.
+     */
+    fun localContext(line: String): String? {
+        val parts = line.trim().split(' ', limit = 2)
+        if (parts.size < 2 || parts[0].isEmpty()) return null
+        val host = parts[1].trim()
+        val local = host.startsWith("unix://") || host.startsWith("npipe://") ||
+            host.startsWith("tcp://localhost") || host.startsWith("tcp://127.") || host.startsWith("tcp://[::1]")
+        return parts[0].takeIf { local }
+    }
+
     /** `docker ps --format '{{json .}}'`: one object per line. A container with links has several names; the first is its own. */
     fun ps(output: String): List<DockerContainer> = output.lineSequence().mapNotNull { line ->
         val o = Json.obj(Json.parse(line.trim())) ?: return@mapNotNull null

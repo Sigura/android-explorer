@@ -92,7 +92,36 @@ class DockerHosts(
     private fun key(alias: String?) = alias ?: ""
 
     private fun command(alias: String?, args: List<String>): List<String> =
-        if (alias == null) DockerCommands.local(args) else DockerCommands.remote(alias, controlDir.path, args)
+        if (alias == null) DockerCommands.local(args, localFlags().orEmpty()) else DockerCommands.remote(alias, controlDir.path, args)
+
+    /**
+     * `--context <name>` for this computer's own daemon (owner, 2027-01-02): after `docker context use anton` plain
+     * `docker` lists anton's containers, which then showed twice, once as this computer's. Empty for a docker without
+     * contexts; null when every context leads to another host.
+     */
+    @Volatile private var localFlags: List<String>? = null
+    @Volatile private var localKnown = false
+
+    private fun localFlags(): List<String>? {
+        if (!localKnown) {
+            localFlags = findLocalContext()
+            localKnown = true
+        }
+        return localFlags
+    }
+
+    /** The current context when its daemon is here, else `default` when that one's is. */
+    private fun findLocalContext(): List<String>? {
+        var inspected = false
+        for (name in listOf(null, "default")) {
+            val r = runner.run(DockerCommands.local(DockerCommands.inspectContext(name)), timeouts.local) ?: continue
+            if (r.exit != 0) continue
+            inspected = true
+            DockerParse.localContext(r.out)?.let { return listOf("--context", it) }
+        }
+        // A docker too old for contexts talks to the daemon here (or DOCKER_HOST's), as before.
+        return if (inspected) null else emptyList()
+    }
 
     private fun call(alias: String?, args: List<String>): SshRunner.Result? {
         if (alias != null && !controlDir.isDirectory) controlDir.mkdirs()
@@ -108,6 +137,11 @@ class DockerHosts(
 
     private fun find(alias: String?): DockerHost {
         if (!runner.has(if (alias == null) "docker" else "ssh")) return DockerHost(alias, if (alias == null) DockerState.NOT_INSTALLED else DockerState.UNREACHABLE)
+        if (alias == null) {
+            // Found again at every check: `docker context use` changes it while the app runs.
+            localKnown = false
+            if (localFlags() == null) return DockerHost(null, DockerState.NOT_LOCAL)
+        }
         val version = call(alias, DockerCommands.VERSION)
         DockerReasons.of(version?.exit, version?.err.orEmpty(), alias != null)?.let { return DockerHost(alias, it) }
         return list(alias)
@@ -163,6 +197,7 @@ class DockerHosts(
 
     override suspend fun mount(host: String?, container: String): String {
         val m = mounts ?: throw IOException("browsing a container needs sshfs (the sshfs package)")
+        if (host == null && localFlags() == null) throw IOException(DockerState.NOT_LOCAL.text)
         val listed = checked[key(host)]?.containers?.firstOrNull { it.name == container }?.browsable == true
         // A remembered folder opened before its host was checked in this run.
         if (!listed && !runInterruptible(Dispatchers.IO) { hasTools(host, container) }) {

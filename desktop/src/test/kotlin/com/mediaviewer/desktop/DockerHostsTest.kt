@@ -1,6 +1,7 @@
 package com.mediaviewer.desktop
 
 import com.mediaviewer.data.docker.ContainerFiles
+import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.docker.DockerState
 import com.mediaviewer.data.ssh.SshConfig
@@ -37,10 +38,14 @@ class DockerHostsTest {
         }
 
         fun host(cmd: List<String>) = if (cmd[0] == "ssh") cmd[cmd.size - 2] else ""
-        /** `version`, `ps`, `events`, or `exec:<container>`. */
+        /** `version`, `ps`, `events`, `exec:<container>`, or `context:current` / `context:<name>`; `--context <name>` left out. */
         fun verb(cmd: List<String>): String {
-            val words = if (cmd[0] == "ssh") cmd.last().split(' ') else cmd
-            return if (words[1] == "exec") "exec:" + words[2] else words[1]
+            val words = (if (cmd[0] == "ssh") cmd.last().split(' ') else cmd).let { if (it[1] == "--context") it.take(1) + it.drop(3) else it }
+            return when (words[1]) {
+                "exec" -> "exec:" + words[2]
+                "context" -> "context:" + (if (words[3] == "--format") "current" else words[3])
+                else -> words[1]
+            }
         }
 
         fun answer(host: String, verb: String, r: SshRunner.Result) {
@@ -80,8 +85,44 @@ class DockerHostsTest {
         val h = hosts(r).check(null)
         assertEquals(DockerState.RUNNING, h.state)
         assertEquals(listOf("db", "web"), h.containers.map { it.name })
-        assertEquals(listOf("docker", "version", "--format", "{{.Server.Version}}"), r.calls[0])
-        assertEquals(listOf("docker", "ps", "--format", "{{json .}}"), r.calls[1])
+        // Neither context answered (a docker without contexts): plain docker, after asking the current one, then default.
+        assertEquals(listOf("docker", "context", "inspect", "--format", "{{.Name}} {{.Endpoints.docker.Host}}"), r.calls[0])
+        assertEquals("context:default", r.verb(r.calls[1]))
+        assertEquals(listOf("docker", "version", "--format", "{{.Server.Version}}"), r.calls[2])
+        assertEquals(listOf("docker", "ps", "--format", "{{json .}}"), r.calls[3])
+    }
+
+    @Test
+    fun aContextOnAnotherHostIsNotThisComputer() {
+        // `docker context use anton`: this computer's containers come from the default context's socket.
+        val r = FakeRunner().apply {
+            answer("", "context:current", SshRunner.Result(0, "anton ssh://me@anton\n", ""))
+            answer("", "context:default", SshRunner.Result(0, "default unix:///var/run/docker.sock\n", ""))
+            running("", web)
+        }
+        val h = hosts(r).check(null)
+        assertEquals(DockerState.RUNNING, h.state)
+        assertEquals(listOf("docker", "--context", "default", "ps", "--format", "{{json .}}"), r.calls.last())
+
+        // The current context is here (rootless, Docker Desktop): it is used as it is.
+        val here = FakeRunner().apply {
+            answer("", "context:current", SshRunner.Result(0, "rootless unix:///run/user/1000/docker.sock\n", ""))
+            running("", web)
+        }
+        hosts(here).check(null)
+        assertEquals(listOf("docker", "--context", "rootless", "ps", "--format", "{{json .}}"), here.calls.last())
+        assertTrue(here.calls.none { here.verb(it) == "context:default" })
+
+        // Every context leads away (DOCKER_HOST=ssh://anton): no host of this computer's, and nothing else asked.
+        val away = FakeRunner().apply {
+            answer("", "context:current", SshRunner.Result(0, "default ssh://me@anton\n", ""))
+            answer("", "context:default", SshRunner.Result(0, "default ssh://me@anton\n", ""))
+            running("", web)
+        }
+        val d = hosts(away)
+        assertEquals(DockerState.NOT_LOCAL, d.check(null).state)
+        assertTrue(away.calls.none { away.verb(it) == "version" })
+        assertEquals(emptyList<DockerHost>(), DockerRules.shown(d.hosts.value, emptyList()))
     }
 
     @Test
