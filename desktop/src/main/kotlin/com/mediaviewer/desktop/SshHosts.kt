@@ -282,6 +282,8 @@ class SshHosts(
     override fun sshCommand(alias: String): String =
         resolved[alias]?.let(SshConfig::command) ?: "ssh " + SshConfig.shellWord(alias)
 
+    override fun hostName(alias: String): String? = resolved[alias]?.hostName
+
     override fun hostOf(path: String?): String? = SshMounts.aliasOf(path, root.path)
 
     override fun folderOf(alias: String): String = File(root, alias).path

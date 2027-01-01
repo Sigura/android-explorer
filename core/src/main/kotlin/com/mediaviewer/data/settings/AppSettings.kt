@@ -56,6 +56,10 @@ data class AppSettings(
     val hostAssignedHues: Map<String, Int> = emptyMap(),
     /** SSH hosts where Docker was found (spec §5.2 item 9): checked when the home screen opens, if the probe reaches them. */
     val dockerHosts: Set<String> = emptySet(),
+    /** Colours chosen in Settings for AWS accounts, by account id (spec §5.2 item 10): a hue index (`HostColors.HUES`). */
+    val awsHues: Map<String, Int> = emptyMap(),
+    /** The hue each AWS account was first given by itself, by account id, as [hostAssignedHues] for SSH hosts. */
+    val awsAssignedHues: Map<String, Int> = emptyMap(),
     /** The information panel at the right of the folder in wide windows (F11). */
     val infoPanel: Boolean = false,
     /** Its width in dp, dragged by its edge: from `SettingsStorage.INFO_PANEL_MIN_DP` to half the window. */

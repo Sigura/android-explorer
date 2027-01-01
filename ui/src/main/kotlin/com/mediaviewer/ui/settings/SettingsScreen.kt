@@ -2,6 +2,8 @@ package com.mediaviewer.ui.settings
 
 import com.mediaviewer.ui.common.dialogKeys
 import com.mediaviewer.ui.common.initialFocus
+import com.mediaviewer.data.aws.AwsAccounts
+import com.mediaviewer.data.aws.AwsRules
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerState
 import com.mediaviewer.data.ssh.HostColors
@@ -98,6 +100,7 @@ import java.util.Date
 fun SettingsScreen(vm: SettingsHost) {
     val s by vm.settings.collectAsState()
     val dockerHosts by (vm.dockerHosts ?: remember { MutableStateFlow(emptyList<DockerHost>()) }).collectAsState()
+    val aws by (vm.awsAccounts ?: remember { MutableStateFlow(AwsAccounts()) }).collectAsState()
     val platform = LocalUiPlatform.current
     fun up(t: (AppSettings) -> AppSettings) = vm.settingsStore.update(t)
     val pad = WindowInsets.safeDrawing.asPaddingValues()
@@ -280,6 +283,23 @@ fun SettingsScreen(vm: SettingsHost) {
             if (rows.isEmpty()) item { InfoRow("No host checked yet", "This computer is checked when the home screen opens, an SSH host the first time it is connected") }
             items(rows) { (name, text) -> InfoRow(name, text) }
         }
+        // The only place that says why a profile isn't on the home screen (spec §5.2 item 10).
+        if (HomeOrder.INSTANCES in vm.homeSections) {
+            item { Header("AWS") }
+            AwsRules.overall(aws)?.let { text -> item { InfoRow("AWS CLI", text) } }
+            items(aws.profiles, key = { "aws:" + it.name }) { p ->
+                InfoRow(p.name, if (!p.checking) AwsRules.text(p) else if (p.account == null && p.error == null) "checking…" else "checking… (last: ${AwsRules.text(p)})")
+            }
+            item {
+                TextButton(onClick = { vm.refreshAws(true) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Refresh") }
+            }
+            // Each account's colour, as for SSH hosts: Auto comes from the account id.
+            items(aws.profiles.mapNotNull { it.account }.distinct()) { account ->
+                HostColorRow(awsAccountName(aws, account), s.awsHues[account]) { hue ->
+                    up { it.copy(awsHues = if (hue == null) it.awsHues - account else it.awsHues + (account to hue)) }
+                }
+            }
+        }
         if (HomeOrder.RECENT_FILES in vm.homeSections) item {
             SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
         }
@@ -425,6 +445,10 @@ private fun InfoRow(title: String, subtitle: String) {
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** An account as Settings names it: its profiles, then its id. */
+private fun awsAccountName(a: AwsAccounts, account: String): String =
+    a.profiles.filter { it.account == account }.joinToString(", ") { it.name } + " ($account)"
 
 private fun dockerStateText(h: DockerHost): String {
     if (h.state != DockerState.RUNNING) return h.state.text

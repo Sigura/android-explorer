@@ -1,0 +1,239 @@
+package com.mediaviewer.desktop
+
+import com.mediaviewer.data.aws.AwsSignIn
+import com.mediaviewer.data.aws.AwsState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class AwsProfilesTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun identity(account: String) = SshRunner.Result(0, """{"UserId": "AIDAEXAMPLE", "Account": "$account", "Arn": "arn:aws:iam::$account:user/me"}""", "")
+    private fun regions(vararg names: String) =
+        SshRunner.Result(0, """{"Regions": [${names.joinToString(",") { """{"Endpoint": "ec2.$it.amazonaws.com", "RegionName": "$it", "OptInStatus": "opt-in-not-required"}""" }}]}""", "")
+    private fun instances(vararg idAndName: Pair<String, String>) = SshRunner.Result(
+        0,
+        """{"Reservations": [{"Instances": [${idAndName.joinToString(",") { (id, name) ->
+            """{"InstanceId": "$id", "PrivateIpAddress": "10.0.0.1", "State": {"Code": 16, "Name": "running"}, "Tags": [{"Key": "Name", "Value": "$name"}]}"""
+        }}], "OwnerId": "111111111111"}]}""",
+        "",
+    )
+    private val ssoExpired = SshRunner.Result(
+        255, "", "\naws: [ERROR]: The SSO session associated with this profile has expired or is otherwise invalid. To refresh this SSO session run aws sso login with the corresponding profile.\n",
+    )
+
+    /** Answers by the words after `aws`, with `--profile` and `--region` values kept: `sts get-caller-identity --profile dev …`. */
+    private inner class FakeRunner(var installed: Boolean = true) : AwsRunner {
+        val calls: MutableList<List<String>> = Collections.synchronizedList(ArrayList())
+        val answers = ConcurrentHashMap<String, SshRunner.Result>()
+        /** Called before answering; tests block in it. */
+        @Volatile var before: (List<String>) -> Unit = {}
+        var started: Started? = null
+
+        inner class Started(val args: List<String>, val onLine: (String) -> Unit, val onEnd: (Int) -> Unit) : AutoCloseable {
+            @Volatile var closed = false
+            override fun close() {
+                closed = true
+                onEnd(143)
+            }
+        }
+
+        fun key(verb: String, profile: String? = null, region: String? = null) = listOfNotNull(verb, profile, region).joinToString(" ")
+
+        private fun keyOf(args: List<String>): String {
+            val verb = args.takeWhile { !it.startsWith("--") }.joinToString(" ")
+            fun value(flag: String) = args.indexOf(flag).takeIf { it >= 0 }?.let { args[it + 1] }
+            return key(verb, value("--profile"), value("--region"))
+        }
+
+        override fun run(args: List<String>, timeoutMs: Long): SshRunner.Result? {
+            calls.add(args)
+            before(args)
+            return answers[keyOf(args)]
+        }
+
+        override fun installed() = installed
+
+        override fun start(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable? {
+            calls.add(args)
+            return Started(args, onLine, onEnd).also { started = it }
+        }
+    }
+
+    private var now = 1_000_000L
+
+    private fun profiles(runner: FakeRunner, cache: File? = File(tmp.root, "aws.tsv")) =
+        AwsProfiles(runner, cache, AwsProfiles.Timeouts(local = 2_000, remote = 2_000), clock = { now })
+
+    private fun FakeRunner.staticProfile(name: String, account: String, own: String? = "eu-central-1") {
+        answers[key("sts get-caller-identity", name)] = identity(account)
+        if (own != null) answers[key("configure get region", name)] = SshRunner.Result(0, "$own\n", "")
+        else answers[key("configure get region", name)] = SshRunner.Result(1, "", "")
+    }
+
+    @Test
+    fun notInstalled() {
+        val aws = profiles(FakeRunner(installed = false))
+        aws.refresh(false)
+        assertEquals(false, aws.accounts.value.installed)
+        assertTrue(aws.accounts.value.profiles.isEmpty())
+    }
+
+    @Test
+    fun instancesOfEveryEnabledRegion() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "dev\n", "")
+        r.staticProfile("dev", "111111111111")
+        r.answers[r.key("ec2 describe-regions", "dev", "eu-central-1")] = regions("eu-central-1", "us-east-1", "ap-south-1")
+        r.answers[r.key("ec2 describe-instances", "dev", "eu-central-1")] = instances("i-1" to "web-1")
+        r.answers[r.key("ec2 describe-instances", "dev", "us-east-1")] = instances("i-2" to "api")
+        // A region that fails while others answer is left out.
+        r.answers[r.key("ec2 describe-instances", "dev", "ap-south-1")] = SshRunner.Result(254, "", "aws: [ERROR]: An error occurred (AuthFailure) when calling the DescribeInstances operation: nope\n")
+        val aws = profiles(r)
+        aws.refresh(false)
+        val p = aws.accounts.value.profiles.single()
+        assertEquals("111111111111", p.account)
+        assertNull(p.error)
+        assertNull(p.instancesError)
+        assertEquals(listOf("api (us-east-1)", "web-1 (eu-central-1)"), p.instances.map { it.label })
+        // Every call with no way to prompt: the filter for running instances and JSON whatever the profile's output setting.
+        val describe = r.calls.first { it.take(2) == listOf("ec2", "describe-instances") }
+        assertTrue(describe.containsAll(listOf("--filters", "Name=instance-state-name,Values=running", "--output", "json", "--no-cli-pager")))
+    }
+
+    @Test
+    fun aProfileWithoutARegionAsksUsEast1ForTheRegions() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "dev\n", "")
+        r.staticProfile("dev", "111111111111", own = null)
+        r.answers[r.key("ec2 describe-regions", "dev", "us-east-1")] = regions("eu-west-1")
+        r.answers[r.key("ec2 describe-instances", "dev", "eu-west-1")] = instances("i-1" to "web-1")
+        val aws = profiles(r)
+        aws.refresh(false)
+        assertEquals(listOf("web-1 (eu-west-1)"), aws.accounts.value.profiles.single().instances.map { it.label })
+    }
+
+    @Test
+    fun reasonsPerProfile() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "sso\nmfa\ndenied\nslow\n", "")
+        r.answers[r.key("sts get-caller-identity", "sso")] = ssoExpired
+        r.answers[r.key("sts get-caller-identity", "mfa")] = SshRunner.Result(255, "", "Enter MFA code for arn:aws:iam::111111111111:mfa/me: \naws: [ERROR]: \n")
+        r.staticProfile("denied", "333333333333")
+        r.answers[r.key("ec2 describe-regions", "denied", "eu-central-1")] =
+            SshRunner.Result(254, "", "\naws: [ERROR]: An error occurred (UnauthorizedOperation) when calling the DescribeRegions operation: You are not authorized to perform this operation.\n")
+        // "slow": no answer (the fake's null is a timeout).
+        val aws = profiles(r)
+        aws.refresh(false)
+        val by = aws.accounts.value.profiles.associateBy { it.name }
+        assertEquals(AwsState.SSO_EXPIRED, by["sso"]!!.error?.state)
+        assertEquals(AwsState.NEEDS_MFA, by["mfa"]!!.error?.state)
+        assertEquals(AwsState.NO_INSTANCE_PERMISSION, by["denied"]!!.instancesError?.state)
+        assertEquals("no answer within 2 s", by["slow"]!!.error?.text)
+        assertEquals(listOf("sso"), com.mediaviewer.data.aws.AwsRules.toSignIn(aws.accounts.value))
+    }
+
+    @Test
+    fun profilesAreCheckedInParallel() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "a\nb\n", "")
+        r.answers[r.key("sts get-caller-identity", "a")] = ssoExpired
+        r.answers[r.key("sts get-caller-identity", "b")] = ssoExpired
+        // Each profile's first call waits for the other's: one after the other would never get past it.
+        val both = CountDownLatch(2)
+        r.before = { args ->
+            if (args[0] == "sts") {
+                both.countDown()
+                assertTrue("not in parallel", both.await(5, TimeUnit.SECONDS))
+            }
+        }
+        profiles(r).refresh(false)
+        assertEquals(0L, both.count)
+    }
+
+    @Test
+    fun atMostEveryFiveMinutesUnlessRefreshed() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "", "")
+        val aws = profiles(r)
+        aws.refresh(false)
+        now += 60_000
+        aws.refresh(false)
+        assertEquals(1, r.calls.count { it.take(2) == listOf("configure", "list-profiles") })
+        aws.refresh(true)
+        assertEquals(2, r.calls.count { it.take(2) == listOf("configure", "list-profiles") })
+        now += 5 * 60_000
+        aws.refresh(false)
+        assertEquals(3, r.calls.count { it.take(2) == listOf("configure", "list-profiles") })
+        assertEquals("no profiles", com.mediaviewer.data.aws.AwsRules.overall(aws.accounts.value))
+    }
+
+    @Test
+    fun theLastResultShowsAtOnceInTheNextRun() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "dev\n", "")
+        r.staticProfile("dev", "111111111111")
+        r.answers[r.key("ec2 describe-regions", "dev", "eu-central-1")] = regions("eu-central-1")
+        r.answers[r.key("ec2 describe-instances", "dev", "eu-central-1")] = instances("i-1" to "web-1")
+        profiles(r).refresh(false)
+        val cache = File(tmp.root, "aws.tsv")
+        assertTrue(cache.isFile)
+        // No secrets in it: account, instance ids, names, regions and addresses only.
+        val next = profiles(FakeRunner())
+        assertEquals(listOf("web-1 (eu-central-1)"), next.accounts.value.profiles.single().instances.map { it.label })
+        assertNull(next.accounts.value.installed)
+    }
+
+    @Test
+    fun signInShowsThePageAndChecksTheProfileAgain() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "sso\n", "")
+        r.answers[r.key("sts get-caller-identity", "sso")] = ssoExpired
+        val aws = profiles(r)
+        aws.refresh(false)
+        aws.signIn("sso")
+        val s = r.started!!
+        assertEquals(listOf("sso", "login", "--profile", "sso"), s.args)
+        assertEquals(AwsSignIn(), aws.accounts.value.signIns["sso"])
+        for (line in "Attempting to open your default browser.\nIf the browser does not open or you wish to use a different device to authorize this request, open the following URL:\n\nhttps://device.sso.eu-west-1.amazonaws.com/\n\nThen enter the code:\n\nABCD-EFGH".lines()) s.onLine(line)
+        assertEquals(AwsSignIn("https://device.sso.eu-west-1.amazonaws.com/", "ABCD-EFGH"), aws.accounts.value.signIns["sso"])
+        // Signed in: checked again, and its sections can show.
+        r.staticProfile("sso", "444444444444")
+        r.answers[r.key("ec2 describe-regions", "sso", "eu-central-1")] = regions("eu-central-1")
+        r.answers[r.key("ec2 describe-instances", "sso", "eu-central-1")] = instances("i-9" to "bastion")
+        s.onLine("Successfully logged into Start URL: https://my-sso-portal.awsapps.com/start")
+        s.onEnd(0)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (aws.accounts.value.profiles.single().account == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals("444444444444", aws.accounts.value.profiles.single().account)
+        assertNull(aws.accounts.value.signIns["sso"])
+    }
+
+    @Test
+    fun aFailedSignInSaysWhyAndCancelStopsIt() {
+        val r = FakeRunner()
+        val aws = profiles(r)
+        aws.signIn("sso")
+        r.started!!.onLine("")
+        r.started!!.onLine("aws: [ERROR]: An error occurred (InvalidRequestException) when calling the StartDeviceAuthorization operation: bad start url")
+        r.started!!.onEnd(255)
+        assertEquals(
+            "An error occurred (InvalidRequestException) when calling the StartDeviceAuthorization operation: bad start url",
+            aws.accounts.value.signIns["sso"]?.error,
+        )
+        aws.signIn("sso")
+        val second = r.started!!
+        aws.cancelSignIn("sso")
+        assertTrue(second.closed)
+        assertNull(aws.accounts.value.signIns["sso"])
+    }
+}
