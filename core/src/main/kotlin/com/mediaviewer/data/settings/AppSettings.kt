@@ -95,7 +95,18 @@ data class AppSettings(
     val recentPerGroup: Int = 500,
     /** The source table (domain/RecentSources); empty = the default table. */
     val recentRules: String = "",
+    /** The folder filter pinned in its folder (owner, 2027-01-01); one at a time, a new pin replaces it. */
+    val pinnedFilter: PinnedFilter? = null,
 )
+
+/** A folder filter that comes back whenever [folder] opens, until [untilMs] or until it is unpinned. */
+data class PinnedFilter(val folder: String, val text: String, val regex: Boolean, val untilMs: Long) {
+    fun appliesTo(path: String, now: Long): Boolean = folder == path && now < untilMs
+
+    companion object {
+        const val DURATION_MS = 24L * 60 * 60 * 1000
+    }
+}
 
 /** README §7.2. The anchor is the key of the first visible item plus its pixel offset. */
 data class RecentFolder(

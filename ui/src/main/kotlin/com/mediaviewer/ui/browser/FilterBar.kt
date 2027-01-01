@@ -9,6 +9,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +58,9 @@ fun FilterBar(
     focusTick: Int,
     onText: (String) -> Unit,
     onRegex: (Boolean) -> Unit,
+    /** The filter is pinned in this folder; [onPin] pins or unpins it, null while there is nothing to pin. */
+    pinned: Boolean,
+    onPin: (() -> Unit)?,
     onToGrid: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
@@ -113,6 +118,15 @@ fun FilterBar(
                     fontWeight = if (regex) FontWeight.Bold else FontWeight.Normal,
                     color = if (regex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (onPin != null) {
+                TipIconButton(if (pinned) "Unpin the filter" else "Pin the filter here for a day", onClick = onPin) {
+                    Icon(
+                        if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = if (pinned) "Unpin the filter" else "Pin the filter",
+                        tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             TipIconButton("Clear the filter (Esc)", onClick = onClear) { Icon(Icons.Rounded.Close, contentDescription = "Clear the filter") }
         }
