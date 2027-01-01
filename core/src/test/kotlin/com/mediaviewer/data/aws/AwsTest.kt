@@ -1,6 +1,5 @@
 package com.mediaviewer.data.aws
 
-import com.mediaviewer.data.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

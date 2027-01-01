@@ -452,9 +452,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     val tint = hostColor(hostHues[h.alias])
                     // Also for a host that doesn't answer: a terminal is where to find out why.
                     val copyCommand = { copyAndSay(vm.remoteHosts!!.sshCommand(h.alias)) }
-                    val copyButton: @Composable () -> Unit = {
-                        TipIconButton("Copy SSH command", onClick = copyCommand) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
-                    }
+                    val copyButton: @Composable () -> Unit = { CopySshButton(copyCommand) }
                     if (row == HostRow.DIMMED) {
                         RootRow(
                             Icons.Rounded.Dns, h.alias, state, onClick = {}, dimmed = true,
@@ -728,6 +726,12 @@ private fun ArrangeRow(icon: ImageVector, title: String, index: Int, count: Int,
 
 private const val FAVOURITES = HomeOrder.FAVOURITES
 private const val STORAGE = HomeOrder.STORAGE
+
+/** The button at the end of a host's or an instance's row: a terminal is where to find out why it doesn't open. */
+@Composable
+internal fun CopySshButton(onClick: () -> Unit) {
+    TipIconButton("Copy SSH command", onClick = onClick) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

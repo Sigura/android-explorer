@@ -8,7 +8,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,9 +52,7 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, copy
         leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
         menu = if (entry != null) listOf("Open" to { vm.awsUi.open(i) }, "Refresh" to refresh)
         else listOfNotNull(copyCommand?.let { "Copy SSH command" to it }, "Refresh" to refresh),
-        action = if (entry == null && copyCommand != null) ({
-            TipIconButton("Copy SSH command", onClick = copyCommand) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
-        }) else null,
+        action = if (entry == null && copyCommand != null) ({ CopySshButton(copyCommand) }) else null,
     )
 }
 
