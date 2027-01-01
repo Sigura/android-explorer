@@ -750,6 +750,8 @@ internal fun RootRow(
     leading: (@Composable () -> Unit)? = null,
     /** The right-click menu: labels and actions. */
     menu: List<Pair<String, () -> Unit>> = emptyList(),
+    /** Longer subtitles are cut with an ellipsis after this many lines. */
+    subtitleLines: Int = 1,
     extra: @Composable () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -771,7 +773,7 @@ internal fun RootRow(
             if (leading != null) leading() else Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
             Column(Modifier.padding(start = 16.dp).weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis)
                 extra()
             }
             action?.invoke()
