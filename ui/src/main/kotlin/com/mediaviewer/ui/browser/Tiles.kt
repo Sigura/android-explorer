@@ -10,7 +10,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -53,6 +52,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -499,18 +502,48 @@ private fun BoxScope.CenterIcon(icon: ImageVector, desc: String?) {
 private fun BoxScope.FailedIcon(state: TileState.Failed) =
     CenterIcon(if (state.timedOut) Icons.Rounded.HourglassDisabled else Icons.Rounded.BrokenImage, "Can't be read")
 
+/** The badge a tile's content asks for ([Badge]), drawn by [TileFooter] on the name's line. */
+internal class TileFooterState(val shown: Boolean = true) {
+    var badge by mutableStateOf<String?>(null)
+}
+
+private val LocalTileFooter = staticCompositionLocalOf<TileFooterState?> { null }
+
+/**
+ * The same footer on every tile (owner, 2027-01-01): a shadow across the tile's bottom, the name, and at the right on
+ * the same line the badge (pages, item count, duration, size). The name stops before the badge. Files' names are
+ * plain and left-aligned; folders', icons' and "..": bold and centred, with room for the badge on both sides.
+ */
 @Composable
-private fun BoxScope.NameOverlay(name: String) {
-    Box(
-        Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-    ) {
-        TileName(name, style = TextStyle(color = Color.White, fontSize = 11.sp), align = Alignment.CenterStart)
+private fun BoxScope.TileFooter(name: String?, badge: String?, centred: Boolean) {
+    if (name == null && badge == null) return
+    var badgeW by remember { mutableIntStateOf(0) }
+    val room = if (badge == null) 0.dp else with(LocalDensity.current) { badgeW.toDp() } + 4.dp
+    if (name != null) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(FOOTER_SHADOW)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))),
+        )
+    }
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp), contentAlignment = Alignment.CenterStart) {
+        if (name != null) {
+            TileName(
+                name,
+                style = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = if (centred) FontWeight.Bold else FontWeight.Normal),
+                modifier = Modifier.fillMaxWidth().padding(start = if (centred) room else 1.dp, end = room),
+                align = if (centred) Alignment.Center else Alignment.CenterStart,
+            )
+        }
+        if (badge != null) BadgeChip(badge, Modifier.align(Alignment.CenterEnd).onSizeChanged { badgeW = it.width })
     }
 }
+
+private val FOOTER_SHADOW = 40.dp
+/** The footer's line: what sits above it (a folder's ▶) keeps clear of it. */
+private val FOOTER_LINE = 26.dp
 
 /**
  * A tile's name line, never truncated: a name wider than the tile scrolls sideways in a
@@ -542,8 +575,22 @@ private fun BoxScope.FavouriteBadge() {
     )
 }
 
+/** The tile's info badge: on the footer's line where the tile has one, else bottom-right on its own. */
 @Composable
 private fun BoxScope.Badge(text: String) {
+    val footer = LocalTileFooter.current
+    if (footer == null) {
+        BadgeChip(text, Modifier.align(Alignment.BottomEnd).padding(5.dp))
+        return
+    }
+    DisposableEffect(footer, text) {
+        footer.badge = text
+        onDispose { if (footer.badge == text) footer.badge = null }
+    }
+}
+
+@Composable
+private fun BadgeChip(text: String, modifier: Modifier) {
     Text(
         text,
         maxLines = 1,
@@ -551,9 +598,7 @@ private fun BoxScope.Badge(text: String) {
         color = Color.White,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .padding(5.dp)
+        modifier = modifier
             .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
             .padding(horizontal = 4.dp, vertical = 1.dp),
     )
@@ -568,7 +613,7 @@ fun BackTile(browser: BrowserState, requestFocus: Boolean, modifier: Modifier = 
             Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(48.dp))
             Text("..", style = MaterialTheme.typography.titleLarge)
         }
-        if (LocalTileConfig.current.showNames || input.focused || input.hovered) NameOverlay(label)
+        TileFooter(label, null, centred = true)
     }
 }
 
@@ -604,17 +649,21 @@ fun EntryTile(
     val webp = ThumbnailSource.mayAnimate(entry)
     val scrubbable = entry.type == MediaType.FOLDER || entry.type == MediaType.ANIMATED || entry.type == MediaType.VIDEO || webp
     TileFrame(entry, browser, input, scrubbable, requestFocus, dropModifier, swipeScrub = entry.type != MediaType.FOLDER) {
-        when (entry.type) {
-            MediaType.FOLDER -> FolderContent(entry, input, gate, listen, onPlay.takeIf { !browser.selectionMode })
-            MediaType.IMAGE -> if (webp) StripContent(entry, input, gate, selected = entry.path in browser.selection) else ImageContent(entry, input, gate)
-            MediaType.ANIMATED, MediaType.VIDEO -> StripContent(entry, input, gate, selected = entry.path in browser.selection)
-            MediaType.PARTIAL -> OtherContent(entry, Icons.Rounded.Downloading, "incomplete")
-            MediaType.OTHER -> PreviewContent(entry, gate)
+        val footer = remember(entry.path) { TileFooterState() }
+        CompositionLocalProvider(LocalTileFooter provides footer) {
+            when (entry.type) {
+                MediaType.FOLDER -> FolderContent(entry, input, gate, listen, onPlay.takeIf { !browser.selectionMode })
+                MediaType.IMAGE -> if (webp) StripContent(entry, input, gate, selected = entry.path in browser.selection) else ImageContent(entry, input, gate)
+                MediaType.ANIMATED, MediaType.VIDEO -> StripContent(entry, input, gate, selected = entry.path in browser.selection)
+                MediaType.PARTIAL -> OtherContent(entry, Icons.Rounded.Downloading, "incomplete")
+                MediaType.OTHER -> PreviewContent(entry, gate)
+            }
         }
         val cfg = LocalTileConfig.current
-        val preview = entry.isMedia || LocalThumbnails.current.cached(entry.path).let { it is Thumb.Text || it is Thumb.Cover }
+        val preview = previews(entry)
         val showName = cfg.showNames || input.focused || browser.current?.path == entry.path || input.hovered || browser.selectionMode || input.noThumb
-        if (preview && showName) NameOverlay(entry.name)
+        // Folders and icon tiles always show their name; pictures and pages on focus, hover or with the setting.
+        TileFooter(entry.name.takeIf { !preview || showName }, footer.badge, centred = !preview)
         if (playing) PlayingBadge()
     }
 }
@@ -639,14 +688,24 @@ private fun BoxScope.PlayingBadge() {
 @Composable
 internal fun BoxScope.StillTileContent(entry: FileEntry, gate: ScrollGate, name: Boolean = true, thumb: TileState? = null) {
     val input = remember(entry.path) { TileInput() }
-    when (entry.type) {
-        MediaType.FOLDER -> CenterIcon(Icons.Rounded.Folder, null)
-        MediaType.IMAGE, MediaType.ANIMATED, MediaType.VIDEO -> ImageContent(entry, input, gate, thumb ?: rememberThumb(entry, gate))
-        MediaType.PARTIAL -> OtherContent(entry, Icons.Rounded.Downloading, "incomplete")
-        MediaType.OTHER -> PreviewContent(entry, gate, thumb ?: rememberThumb(entry, gate))
+    // Without the name (details rows, search rows, the information panel) the row says what the badge would:
+    // the thumbnail is the picture alone, with no text that can't be read at 64 dp (owner, 2027-01-01).
+    val footer = remember(entry.path, name) { TileFooterState(shown = name) }
+    CompositionLocalProvider(LocalTileFooter provides footer) {
+        when (entry.type) {
+            MediaType.FOLDER -> CenterIcon(Icons.Rounded.Folder, null)
+            MediaType.IMAGE, MediaType.ANIMATED, MediaType.VIDEO -> ImageContent(entry, input, gate, thumb ?: rememberThumb(entry, gate))
+            MediaType.PARTIAL -> OtherContent(entry, Icons.Rounded.Downloading, "incomplete")
+            MediaType.OTHER -> PreviewContent(entry, gate, thumb ?: rememberThumb(entry, gate))
+        }
     }
-    if (name) NameOverlay(entry.name)
+    if (name) TileFooter(entry.name, footer.badge, centred = !previews(entry))
 }
+
+/** A tile that shows the file itself (a picture, a page, text); others show an icon, with their name centred. */
+@Composable
+private fun previews(entry: FileEntry): Boolean =
+    entry.isMedia || LocalThumbnails.current.cached(entry.path).let { it is Thumb.Text || it is Thumb.Cover }
 
 private fun iconFor(kind: OtherKind): ImageVector = when (kind) {
     OtherKind.TEXT -> Icons.AutoMirrored.Rounded.Notes
@@ -763,49 +822,31 @@ private fun BoxScope.FolderContent(entry: FileEntry, input: TileInput, gate: Scr
         }
         stills = thumbs.loadFolderGroup(folder, group, size.width, size.height)
     }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Icon(
-                Icons.Rounded.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxSize(0.95f),
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Icon(
+            Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxSize(0.95f),
+        )
+        // An empty folder says so; any other's item count is its badge.
+        if (stills.isEmpty() && folder != null && folder.itemCount == 0) {
+            Text(
+                "Empty",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.Center),
             )
-            // No previews at all, or none of them could be drawn: the item count.
-            if (stills.isEmpty() && folder != null && (folder.candidates.isEmpty() || folder.groups[group]?.isEmpty() == true)) {
-                Text(
-                    "${folder.itemCount} items",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            Collage(stills)
-            // Over the previews too, how many items are inside (owner, 2027-01-01): counted by the collage scan already.
-            if (stills.isNotEmpty() && folder != null && folder.itemCount > 0) {
-                Text(
-                    folder.itemCount.toString(),
-                    maxLines = 1,
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
-            }
-            if (listen != null) ListenOverlay(listen)
-            // Books listened to, and folders with audio files directly inside (counted by the collage scan).
-            if (onPlay != null && (listen != null || (folder?.audioCount ?: 0) > 0)) {
+        }
+        Collage(stills)
+        // How many items are inside (owner, 2027-01-01): counted by the collage scan already.
+        if (folder != null && folder.itemCount > 0) Badge(folder.itemCount.toString())
+        if (listen != null) ListenOverlay(listen)
+        // Books listened to, and folders with audio files directly inside (counted by the collage scan); above the footer.
+        if (onPlay != null && (listen != null || (folder?.audioCount ?: 0) > 0)) {
+            Box(Modifier.matchParentSize().padding(bottom = FOOTER_LINE)) {
                 TilePlayButton(playing = listen?.playing == true, onClick = { onPlay(false) }, onLongClick = { onPlay(true) })
             }
         }
-        TileName(
-            entry.name,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
-        )
     }
 }
 
@@ -861,7 +902,7 @@ private fun BoxScope.PreviewContent(entry: FileEntry, gate: ScrollGate, st: Tile
         alignment = Alignment.TopStart,
         modifier = Modifier.fillMaxSize(),
     )
-    FileTypes.extension(entry.name)?.let { Badge(it.uppercase()) }
+    Badge(listOfNotNull(FileTypes.extension(entry.name)?.uppercase(), TextFormat.size(entry.size)).joinToString(" · "))
 }
 
 /** A cover, page or icon: whole on the tile's colour ([Thumb.Cover.fit]), or filling it from the top. */
@@ -878,18 +919,11 @@ private fun BoxScope.CoverContent(c: Thumb.Cover<ImageBitmap>) {
 
 @Composable
 private fun BoxScope.OtherContent(entry: FileEntry, icon: ImageVector, detail: String) {
-    Column(
-        Modifier.fillMaxSize().padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-            modifier = Modifier.weight(1f).fillMaxWidth(0.5f),
-        )
-        TileName(entry.name, style = MaterialTheme.typography.labelSmall)
-        Text(detail, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    Icon(
+        icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+        modifier = Modifier.align(Alignment.Center).padding(bottom = if (LocalTileFooter.current?.shown == true) FOOTER_LINE else 0.dp).fillMaxSize(0.6f),
+    )
+    Badge(detail)
 }
