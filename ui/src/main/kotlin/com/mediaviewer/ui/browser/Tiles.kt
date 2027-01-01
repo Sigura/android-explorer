@@ -13,6 +13,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -851,6 +852,63 @@ private fun BoxScope.FolderContent(entry: FileEntry, input: TileInput, gate: Scr
 }
 
 private const val FOLDER_CYCLE_MS = 3000L
+
+/**
+ * A folder in the details view (owner, 2027-01-01): its icon as large as the row's thumbnail, with no box behind it, and
+ * one picture from inside centred on it. The pictures take turns as in the tiles' collage, one at a time.
+ */
+@Composable
+internal fun BoxScope.FolderIconPreview(entry: FileEntry, gate: ScrollGate) {
+    val st = rememberThumb(entry, gate)
+    val folder = (st as? TileState.Ready)?.thumb as? Thumb.Folder
+    val thumbs = LocalThumbnails.current
+    val size = LocalTileConfig.current.sizePx
+    val firstOnly = LocalTileConfig.current.firstFrameOnly
+    var group by remember(entry.path) { mutableIntStateOf(0) }
+    var index by remember(entry.path) { mutableIntStateOf(0) }
+    var stills by remember(entry.path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
+    val groupCount = folder?.groupCount ?: 0
+    LaunchedEffect(folder, group) {
+        if (folder == null || groupCount == 0) return@LaunchedEffect
+        stills = folder.groups[group.coerceIn(0, groupCount - 1)] ?: thumbs.loadFolderGroup(folder, group.coerceIn(0, groupCount - 1), size.width, size.height)
+    }
+    LaunchedEffect(groupCount, firstOnly) {
+        if (groupCount == 0 || firstOnly) return@LaunchedEffect
+        // Staggered per folder, as the tiles are.
+        delay((entry.path.hashCode() and 0x7fff) % FOLDER_CYCLE_MS)
+        while (true) {
+            delay(FOLDER_CYCLE_MS)
+            gate.awaitIdle()
+            // Each picture of a group, then the next group.
+            if (index + 1 < stills.size) {
+                index++
+            } else {
+                index = 0
+                if (groupCount > 1) group = (group + 1) % groupCount
+            }
+        }
+    }
+    Icon(
+        Icons.Rounded.Folder,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+        modifier = Modifier.matchParentSize(),
+    )
+    val still = stills.getOrNull(index.coerceAtMost(stills.size - 1)) ?: return
+    Box(
+        Modifier
+            .align(Alignment.Center)
+            .padding(top = 3.dp)
+            .fillMaxHeight(0.6f)
+            .aspectRatio(4f / 3f)
+            .shadow(2.dp, RoundedCornerShape(2.dp))
+            .background(Color.White, RoundedCornerShape(2.dp))
+            .padding(1.dp)
+            .clip(RoundedCornerShape(1.dp)),
+    ) {
+        Image(still.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
 
 private val COLLAGE_ANGLES = floatArrayOf(-7f, 5f, 8f, -4f)
 private val COLLAGE_ALIGN = arrayOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd)

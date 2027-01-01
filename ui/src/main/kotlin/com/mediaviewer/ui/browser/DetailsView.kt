@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Icon
@@ -176,8 +177,18 @@ fun DetailsRow(
     val thumb = (st as? TileState.Ready)?.thumb
     TileFrame(entry, browser, input, scrubbable = false, requestFocus = requestFocus, modifier = modifier, focusScale = 1f) {
         Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(THUMB_W, 36.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surface)) {
-                StillTileContent(entry, gate, name = false, thumb = st)
+            // Folders and archives: their icon as large as the thumbnail, with no box behind it (owner, 2027-01-01).
+            when {
+                entry.isFolder -> Box(Modifier.size(THUMB_W, 36.dp)) { FolderIconPreview(entry, gate) }
+                entry.other == OtherKind.ARCHIVE && thumb !is Thumb.Cover -> Icon(
+                    Icons.Rounded.FolderZip,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(THUMB_W, 36.dp),
+                )
+                else -> Box(Modifier.size(THUMB_W, 36.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surface)) {
+                    StillTileContent(entry, gate, name = false, thumb = st)
+                }
             }
             Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
                 if (usage != null) UsageBar(usage.share(entry), usage.counting(entry))
