@@ -9,10 +9,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class ContainerFilesTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     /** Answers each script with the next of [answers]; keeps the scripts. */
     private class FakeShell(vararg answers: Pair<Int, String>) : ContainerShell {
         val scripts = ArrayList<String>()
@@ -38,6 +42,40 @@ class ContainerFilesTest {
         val script = sh.scripts.single()
         assertTrue(script, script.startsWith("[ -d '/my dir' ] || exit 2; cd -- '/my dir' 2>/dev/null || exit 3; "))
         assertTrue(script, "stat -c '%f %s %Y %u %g %n' -- " in script)
+        assertTrue(script, script.endsWith("[ -r . ] || exit 3; " + ContainerFiles.LIST))
+    }
+
+    @Test
+    fun aListingThatFailsIsAnError() {
+        try {
+            ContainerFiles(FakeShell(4 to "")).list("/d")
+            fail("listed as empty")
+        } catch (e: SftpException) {
+            assertEquals(SftpServer.FAILURE, e.status)
+        }
+    }
+
+    /** Runs scripts with this computer's `sh`, in place of `docker exec`. */
+    private class LocalShell : ContainerShell {
+        override fun run(script: String): ContainerShell.Result {
+            val p = ProcessBuilder("sh", "-c", script).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            val out = p.inputStream.readBytes()
+            return ContainerShell.Result(p.waitFor(), out)
+        }
+
+        override fun upload(script: String, input: File): ContainerShell.Result = throw UnsupportedOperationException()
+    }
+
+    @Test
+    fun aFolderOfManyFilesListsThemAll() {
+        // 120,000 names are over the kernel's limit for the arguments of one program: stat once printed nothing.
+        val dir = tmp.newFolder("many files")
+        repeat(120_000) { File(dir, "photo %06d with a long name.jpg".format(it)).createNewFile() }
+        File(dir, ".hidden").createNewFile()
+        val entries = ContainerFiles(LocalShell()).list(dir.path)
+        assertEquals(120_001, entries.size)
+        assertTrue(entries.any { it.name == "photo 000042 with a long name.jpg" })
+        assertTrue(entries.any { it.name == ".hidden" })
     }
 
     @Test

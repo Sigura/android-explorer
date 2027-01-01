@@ -46,8 +46,7 @@ class ContainerFiles(private val shell: ContainerShell) : RemoteFiles {
 
     override fun list(dir: String): List<RemoteFiles.Entry> {
         val d = q(dir)
-        // The three patterns cover hidden names but not . and ..; one that matches nothing stays as it is and stat skips it.
-        val r = check(shell.run("[ -d $d ] || exit 2; cd -- $d 2>/dev/null || exit 3; stat -c '$FORMAT %n' -- .[!.]* ..?* * 2>/dev/null; exit 0"), dir)
+        val r = check(shell.run("[ -d $d ] || exit 2; cd -- $d 2>/dev/null || exit 3; [ -r . ] || exit 3; $LIST"), dir)
         return parseList(String(r.out, Charsets.UTF_8))
     }
 
@@ -114,6 +113,19 @@ class ContainerFiles(private val shell: ContainerShell) : RemoteFiles {
     companion object {
         /** Raw mode in hex, size, modification time, owner and group: the same in GNU's and BusyBox's stat. */
         const val FORMAT = "%f %s %Y %u %g"
+
+        /**
+         * Stats every name of the current folder in batches, never all of them as the arguments of one program: the
+         * names of 120,000 files are over the kernel's limit ("Argument list too long") and stat printed nothing. The
+         * three patterns cover hidden names but not . and ..; one that matches nothing stays as it is and stat skips it
+         * (exit 1, or 123 from xargs), as it does a file deleted meanwhile. Without xargs the shell hands stat 200
+         * names at a time. A stat or xargs that can't run fails the listing (exit 4) rather than showing it empty.
+         */
+        const val LIST = "if command -v xargs >/dev/null; then " +
+            "printf '%s\\0' .[!.]* ..?* * | xargs -0 stat -c '$FORMAT %n' -- 2>/dev/null; r=\$?; [ \$r -eq 0 ] || [ \$r -eq 123 ] || exit 4; " +
+            "else set --; for f in .[!.]* ..?* *; do set -- \"\$@\" \"\$f\"; [ \$# -lt 200 ] && continue; " +
+            "stat -c '$FORMAT %n' -- \"\$@\" 2>/dev/null; [ \$? -le 1 ] || exit 4; set --; done; " +
+            "[ \$# -eq 0 ] || { stat -c '$FORMAT %n' -- \"\$@\" 2>/dev/null; [ \$? -le 1 ] || exit 4; }; fi"
 
         /** dd's block size: reads start at a multiple of it, and the bytes before the offset are dropped. */
         const val BLOCK = 4096
