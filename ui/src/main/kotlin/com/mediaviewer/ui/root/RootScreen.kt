@@ -159,11 +159,38 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         if (to !in order.indices || from == to) return
         vm.settingsStore.setHomeOrder(section, order.toMutableList().apply { add(to, removeAt(from)) })
     }
+    val now by vm.bookPlayer.state.collectAsState()
+    // Read again when a book starts, stops or changes file, so the row follows what was heard.
+    val books by produceState(emptyList<FolderHistory>(), now?.folder, now?.index, now?.playing) { value = vm.continueListening() }
+    // Recent files (todo §12.1): read each time the home screen shows, when the settings for it change and a moment after MediaStore does.
+    val recentFiles by produceState<RecentFilesSource.Result?>(null, settings.recentFiles, settings.recentDays, settings.recentPerGroup, settings.recentRules, settings.showHidden) {
+        value = vm.loadRecentFiles() ?: return@produceState
+        vm.recentFiles.changes().collect {
+            delay(RecentFilesSource.SETTLE_MS)
+            value = vm.loadRecentFiles()
+        }
+    }
     val sectionOrder = HomeOrder.apply(homeOrders[HomeOrder.SECTIONS_KEY], vm.homeSections)
-    val shownSections = sectionOrder.filter { it !in settings.homeHidden }
+    // Hosts as the SSH section lists them; unreachable ones are hidden unless asked for.
+    val shownHosts = hosts.map { it to HostRows.of(it, settings.showUnavailableHosts) }.filter { it.second != HostRow.HIDDEN }
+    // A section with nothing in it is left out everywhere: the list, Arrange sections, Move up / down and Show …
+    fun hasContent(id: String): Boolean = when (id) {
+        HomeOrder.DEVICES -> devices.isNotEmpty()
+        HomeOrder.LISTENING -> books.isNotEmpty()
+        HomeOrder.RECENT_FILES -> recentFiles?.groups.orEmpty().isNotEmpty()
+        HomeOrder.RECENT -> recent.isNotEmpty()
+        HomeOrder.FAVOURITES -> settings.favourites.isNotEmpty()
+        HomeOrder.STORAGE -> volumes.any { !it.remoteHost }
+        HomeOrder.SSH -> shownHosts.isNotEmpty()
+        else -> true
+    }
+    val withContent = sectionOrder.filter(::hasContent)
+    val shownSections = withContent.filter { it !in settings.homeHidden }
+    // Moves count only the sections on screen; empty and hidden ones keep their place.
+    val skipped = settings.homeHidden + (sectionOrder - withContent.toSet())
     fun moveSection(id: String, to: Int) {
         if (to !in shownSections.indices) return
-        vm.settingsStore.setHomeOrder(HomeOrder.SECTIONS_KEY, HomeOrder.moveShown(sectionOrder, settings.homeHidden, id, to))
+        vm.settingsStore.setHomeOrder(HomeOrder.SECTIONS_KEY, HomeOrder.moveShown(sectionOrder, skipped, id, to))
     }
     fun hideSection(id: String) {
         vm.settingsStore.update { it.copy(homeHidden = it.homeHidden + id) }
@@ -180,19 +207,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
             onMove = { to -> moveSection(id, to) },
             onArrangeSections = { arranging = HomeOrder.SECTIONS_KEY },
             onHide = { hideSection(id) },
-            hidden = sectionOrder.filter { it in settings.homeHidden }.map { homeSectionName(it) to { vm.settingsStore.update { s -> s.copy(homeHidden = s.homeHidden - it) } } },
+            hidden = withContent.filter { it in settings.homeHidden }.map { homeSectionName(it) to { vm.settingsStore.update { s -> s.copy(homeHidden = s.homeHidden - it) } } },
         )
-    }
-    val now by vm.bookPlayer.state.collectAsState()
-    // Read again when a book starts, stops or changes file, so the row follows what was heard.
-    val books by produceState(emptyList<FolderHistory>(), now?.folder, now?.index, now?.playing) { value = vm.continueListening() }
-    // Recent files (todo §12.1): read each time the home screen shows, when the settings for it change and a moment after MediaStore does.
-    val recentFiles by produceState<RecentFilesSource.Result?>(null, settings.recentFiles, settings.recentDays, settings.recentPerGroup, settings.recentRules, settings.showHidden) {
-        value = vm.loadRecentFiles() ?: return@produceState
-        vm.recentFiles.changes().collect {
-            delay(RecentFilesSource.SETTLE_MS)
-            value = vm.loadRecentFiles()
-        }
     }
     LaunchedEffect(Unit) {
         vm.refreshVolumes()
@@ -399,7 +415,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
             }
             // The Host entries of the SSH client configuration (spec §5.2 item 8); a tap mounts the host and opens its home folder.
             // Unreachable hosts are hidden, or dimmed and not tappable with *Show unavailable hosts*.
-            HomeOrder.SSH -> hosts.map { it to HostRows.of(it, settings.showUnavailableHosts) }.filter { it.second != HostRow.HIDDEN }.takeIf { it.isNotEmpty() }?.let { shownHosts ->
+            HomeOrder.SSH -> if (shownHosts.isNotEmpty()) {
                 item(key = "t:$section") { Title(section) }
                 items(shownHosts, key = { "h:" + it.first.alias }) { (h, row) ->
                     val state = when {
