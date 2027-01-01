@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -178,6 +179,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
             onMove = { to -> moveSection(id, to) },
             onArrangeSections = { arranging = HomeOrder.SECTIONS_KEY },
             onHide = { hideSection(id) },
+            hidden = sectionOrder.filter { it in settings.homeHidden }.map { homeSectionName(it) to { vm.settingsStore.update { s -> s.copy(homeHidden = s.homeHidden - it) } } },
         )
     }
     val now by vm.bookPlayer.state.collectAsState()
@@ -520,6 +522,7 @@ private fun SectionTitle(text: String) {
 /**
  * A section's title with its menu (spec §5.2): move the section up or down, put all of them in
  * order, or hide it. Sections whose rows can be put in order also have *Arrange* / *Done*.
+ * Below a line, *Show …* for each hidden section, so one can come back without Settings.
  */
 @Composable
 private fun SectionTitle(
@@ -532,6 +535,8 @@ private fun SectionTitle(
     onMove: (Int) -> Unit,
     onArrangeSections: () -> Unit,
     onHide: () -> Unit,
+    /** The hidden sections' names, in the section order, and what shows each again. */
+    hidden: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -545,6 +550,10 @@ private fun SectionTitle(
                 if (canArrangeItems && !arrangingItems) DropdownMenuItem(text = { Text("Arrange") }, onClick = { menu = false; onArrangeItems(true) })
                 if (count > 1) DropdownMenuItem(text = { Text("Arrange sections") }, onClick = { menu = false; onArrangeSections() })
                 DropdownMenuItem(text = { Text("Hide") }, onClick = { menu = false; onHide() })
+                if (hidden.isNotEmpty()) HorizontalDivider()
+                hidden.forEach { (name, show) ->
+                    DropdownMenuItem(text = { Text("Show $name") }, onClick = { menu = false; show() })
+                }
             }
         }
     }

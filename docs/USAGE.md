@@ -14,7 +14,7 @@ Which group and source a file belongs to comes from a table under *Settings → 
 
 Folders on a camera or phone that has a serial number are remembered like any other: they appear in *Recent* and can be starred, and show the device's name. While it is unplugged they are dimmed, and a tap says to plug it in. Plugged in again while the app is open, the device asks for access by itself (Android asks once per plug), and its folders open as before.
 
-Each section's title has a ⋮ menu: **Move up**, **Move down**, **Arrange sections** (the sections as rows with a ⠿ handle to drag, ↑ / ↓ buttons, and `Alt` + ↑ / ↓ on the focused row; *Done* ends it) and **Hide** (*Undo* in the message). *Settings → Home screen* lists every section with a switch to show it again. In *Favourites* and *Storage* the menu also has **Arrange**, for their own rows. The order and the hidden sections are kept.
+Each section's title has a ⋮ menu: **Move up**, **Move down**, **Arrange sections** (the sections as rows with a ⠿ handle to drag, ↑ / ↓ buttons, and `Alt` + ↑ / ↓ on the focused row; *Done* ends it) and **Hide** (*Undo* in the message). Below a line the menu has **Show …** for each hidden section, and *Settings → Home screen* lists every section with a switch to show it again. In *Favourites* and *Storage* the menu also has **Arrange**, for their own rows. The order and the hidden sections are kept.
 
 In wide windows (840 dp and up) the home screen is a panel at the left of the folder. Drag its edge to make it wider or narrower (240 dp to half the window); the width is kept. In the panel, *Recent* is a column of rows instead of a row of tiles.
 
