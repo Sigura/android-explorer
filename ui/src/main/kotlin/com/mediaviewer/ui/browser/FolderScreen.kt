@@ -468,20 +468,10 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             when (folders) { 0 -> null; 1 -> "1 folder"; else -> "$folders folders" },
             when (files) { 0 -> null; 1 -> "1 file"; else -> "$files files" },
         ).joinToString(" and ")
-        // Counted by the disk usage view: how much goes, once every folder is counted to the end.
-        val counted = list.filter { it.isFolder }.map { FolderSizes.shared.size(it.path) }
-        val sizeNote = if (counted.all { it?.done == true }) {
-            val files = list.count { !it.isFolder } + counted.sumOf { it!!.files }
-            val bytes = list.filter { !it.isFolder }.sumOf { it.size } + counted.sumOf { it!!.bytes }
-            " ${if (files == 1L) "1 file" else "$files files"}, ${TextFormat.size(bytes)}."
-        } else {
-            ""
-        }
         val host = browser.host
         ConfirmDialog(
             title = if (list.size == 1) "Delete ${list[0].name}?" else "Delete $what?",
-            text = if (host != null) "Deleted for good on $host: there is no trash and no Undo." + (if (folders > 0) " Everything in ${if (folders == 1) "the folder" else "the folders"} goes too." else "")
-            else "Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash.$sizeNote Undo stays for 5 seconds.",
+            text = "Deleted for good on $host: there is no trash and no Undo." + (if (folders > 0) " Everything in ${if (folders == 1) "the folder" else "the folders"} goes too." else ""),
             confirm = "Delete",
             onConfirm = { browser.delete(list, confirmed = true) },
             onDismiss = { browser.confirmDelete = null },
