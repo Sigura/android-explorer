@@ -328,7 +328,7 @@ private const val PREVIEW_MIN_DP = 120
 
 /**
  * A text file read a page of lines at a time (owner, 2027-01-01): the first page when it is shown, the next
- * ones as the preview scrolls near the end of what is read, so a large log never loads whole.
+ * ones as the preview scrolls near the end of what is read, so a large log never loads whole; at most [MAX_LINES].
  */
 private class TextPages(private val file: File, private val fallback: Charset) {
     val lines = mutableStateListOf<String>()
@@ -379,6 +379,12 @@ private class TextPages(private val file: File, private val fallback: Charset) {
         if (page.size < PAGE_LINES) {
             close()
             done = true
+        } else if (lines.size >= MAX_LINES) {
+            // The preview is for a look; a scroll bar dragged to the end of a huge log must not read it all into memory.
+            lines.add("… the preview ends here: open the file for the rest")
+            fenced.add(false)
+            close()
+            done = true
         }
     }
 
@@ -420,6 +426,7 @@ private class TextPages(private val file: File, private val fallback: Charset) {
 
     companion object {
         const val PAGE_LINES = 200
+        const val MAX_LINES = 50_000
         private const val HEAD_BYTES = 64 * 1024
         private const val MAX_LINE_CHARS = 4000
 
@@ -498,7 +505,7 @@ private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
         val loaded = pages.lines.size.coerceAtLeast(1)
         val share = if (pages.done) 1f else (pages.readBytes.toFloat() / pages.totalBytes).coerceIn(0.01f, 1f)
         // The bar itself sits right of the box, in the panel's padding; its grip reaches over the list's own padding.
-        PreviewScrollBar(list, loaded / share, bars, Modifier.align(Alignment.TopEnd).offset(x = 10.dp))
+        PreviewScrollBar(list, (loaded / share).coerceAtMost(TextPages.MAX_LINES + 1f), bars, Modifier.align(Alignment.TopEnd).offset(x = 10.dp))
     }
 }
 
