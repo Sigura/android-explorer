@@ -73,10 +73,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Folder
@@ -113,13 +110,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.aws.AwsRules
-import com.mediaviewer.data.aws.AwsSignIn
-import com.mediaviewer.data.aws.AwsSsh
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.docker.DockerRules
@@ -533,32 +527,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                 item(key = "t:$section") { Title(section) }
                 items(awsSignIns, key = { "as:$it" }) { profile -> AwsSignInRow(vm, profile, aws.signIns[profile]) }
                 for (p in awsShown) {
-                    val tint = p.account?.let { hostColor(awsHues[it]) }
-                    if (awsShown.size > 1) item(key = "ap:${p.name}") {
-                        Text(
-                            p.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 24.dp, top = 4.dp),
-                        )
-                    }
-                    items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i ->
-                        val entry = vm.awsUi.sshEntryFor(i)
-                        val cmd = AwsSsh.command(i)
-                        val copyCommand: (() -> Unit)? = cmd?.let { c -> { copyAndSay(c) } }
-                        val refresh = { vm.refreshAws(true) }
-                        RootRow(
-                            Icons.Rounded.Cloud, i.label,
-                            if (entry != null) "${i.id} · SSH: $entry" else listOfNotNull(i.id, i.publicIp ?: i.privateIp).joinToString(" · "),
-                            onClick = { if (entry != null) vm.awsUi.open(i) else copyCommand?.invoke() },
-                            leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
-                            menu = if (entry != null) listOf("Open" to { vm.awsUi.open(i) }, "Refresh" to refresh)
-                            else listOfNotNull(copyCommand?.let { "Copy SSH command" to it }, "Refresh" to refresh),
-                            action = if (entry == null && copyCommand != null) ({
-                                TipIconButton("Copy SSH command", onClick = copyCommand) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
-                            }) else null,
-                        )
-                    }
+                    if (awsShown.size > 1) item(key = "ap:${p.name}") { AwsProfileTitle(p.name, accountTint(p.account, awsHues)) }
+                    items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i -> AwsInstanceRow(vm, i, accountTint(p.account, awsHues)) { copyAndSay(it) } }
                 }
             }
         }
@@ -579,41 +549,6 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         )
     }
     }
-}
-
-/**
- * *Sign in to <profile>* for an SSO profile whose session expired (spec §5.2 item 10): a tap runs `aws sso login`, which opens
- * the AWS sign-in page in the browser; while it runs the row shows the page and the code, to open by hand, and Cancel.
- */
-@Composable
-private fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
-    val platform = LocalUiPlatform.current
-    val uri = LocalUriHandler.current
-    val subtitle = when {
-        s == null -> "SSO session expired: opens the AWS sign-in page in the browser"
-        s.error != null -> "Sign-in failed: ${s.error}"
-        s.url == null -> "Starting the sign-in…"
-        else -> "Confirm in the browser: ${s.url}" + (s.code?.let { " · code $it" } ?: "")
-    }
-    val running = s != null && s.error == null
-    RootRow(
-        Icons.Rounded.Lock, "Sign in to $profile", subtitle,
-        onClick = { if (running) s?.url?.let { uri.openUri(it) } else vm.awsUi.signIn(profile) },
-        menu = listOfNotNull(
-            if (running) null else "Sign in" to { vm.awsUi.signIn(profile) },
-            s?.url?.let { u -> "Copy link" to { platform.copyPath(u) } },
-            s?.code?.let { c -> "Copy code" to { platform.copyPath(c) } },
-            if (running) "Cancel" to { vm.awsUi.cancelSignIn(profile) } else null,
-        ),
-        action = if (running) ({
-            Row {
-                s?.url?.let { u ->
-                    TipIconButton("Copy link", onClick = { platform.copyPath(u) }) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) }
-                }
-                TipIconButton("Cancel", onClick = { vm.awsUi.cancelSignIn(profile) }) { Icon(Icons.Rounded.Close, contentDescription = null) }
-            }
-        }) else null,
-    )
 }
 
 /** A home screen section's title, here and in Settings. */
@@ -796,7 +731,7 @@ private const val STORAGE = HomeOrder.STORAGE
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RootRow(
+internal fun RootRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
