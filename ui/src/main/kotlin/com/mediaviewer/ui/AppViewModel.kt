@@ -16,8 +16,6 @@ import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
 import com.mediaviewer.data.aws.AwsAccounts
-import com.mediaviewer.data.aws.AwsInstance
-import com.mediaviewer.data.aws.AwsSsh
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.docker.DockerRules
@@ -180,6 +178,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     val aws = mv.aws
 
     override val awsAccounts: StateFlow<AwsAccounts>? get() = aws?.accounts
+
+    /** Sign-in, instances and account colours for the home screen ([AwsController]). */
+    val awsUi = AwsController(this)
 
     /** An unknown host key waiting for the user's answer, and where the answer goes. */
     private val _hostKey = MutableStateFlow<HostKeyQuestion?>(null)
@@ -1569,49 +1570,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     }
 
     /** AWS profiles, when the home screen opens (at most every 5 minutes) and on Refresh ([force]) (spec §5.2 item 10). */
-    override fun refreshAws(force: Boolean) {
-        val a = aws ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            a.refresh(force)
-            rememberAwsHues()
-        }
-    }
-
-    fun signInAws(profile: String) {
-        aws?.signIn(profile)
-    }
-
-    fun cancelAwsSignIn(profile: String) {
-        aws?.cancelSignIn(profile)
-    }
-
-    /** The SSH configuration's entry that points at [i] (`ssh -G`); null when none does. */
-    fun sshEntryFor(i: AwsInstance): String? {
-        val hosts = remoteHosts ?: return null
-        return AwsSsh.entryFor(i, hosts.hosts.value.mapNotNull { h -> hosts.hostName(h.alias)?.let { h.alias to it } })
-    }
-
-    /** A tap on an instance: opened through its SSH entry as the SSH section does; nothing without one (the row offers *Copy SSH command*). */
-    fun openInstance(i: AwsInstance) {
-        sshEntryFor(i)?.let { openHost(it) }
-    }
-
-    /** A hue index per AWS account id, as [hostHues] for SSH hosts: from the account id, or chosen in Settings. */
-    val awsHues: StateFlow<Map<String, Int?>> = combine(
-        aws?.accounts ?: MutableStateFlow(AwsAccounts()),
-        settings.map { it.awsHues to it.awsAssignedHues }.distinctUntilChanged(),
-    ) { a, (chosen, given) ->
-        HostColors.assign(a.profiles.mapNotNull { it.account }.distinct().associateWith { it }, chosen, given)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-
-    /** Saves the hue each account is first given, so a new account moves no other's colour. */
-    private fun rememberAwsHues() {
-        val a = aws ?: return
-        val s = settings.value
-        val ids = a.accounts.value.profiles.mapNotNull { it.account }.distinct().associateWith { it }
-        val given = HostColors.remember(HostColors.assign(ids, s.awsHues, s.awsAssignedHues), s.awsHues, s.awsAssignedHues)
-        if (given != s.awsAssignedHues) settingsStore.update { it.copy(awsAssignedHues = given) }
-    }
+    override fun refreshAws(force: Boolean) = awsUi.refresh(force)
 
     /** SSH hosts checked for Docker after a mount in this run: the first mount checks a host Docker wasn't found on yet. */
     private val dockerChecked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()

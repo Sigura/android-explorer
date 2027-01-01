@@ -117,7 +117,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
-import com.mediaviewer.data.aws.AwsAccounts
 import com.mediaviewer.data.aws.AwsRules
 import com.mediaviewer.data.aws.AwsSignIn
 import com.mediaviewer.data.aws.AwsSsh
@@ -167,8 +166,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val hosts by (vm.remoteHosts?.hosts ?: remember { MutableStateFlow(emptyList<RemoteHost>()) }).collectAsState()
     val hostHues by vm.hostHues.collectAsState()
     val dockerHosts by (vm.docker?.hosts ?: remember { MutableStateFlow(emptyList<DockerHost>()) }).collectAsState()
-    val aws by (vm.aws?.accounts ?: remember { MutableStateFlow(AwsAccounts()) }).collectAsState()
-    val awsHues by vm.awsHues.collectAsState()
+    val aws by vm.awsUi.accounts.collectAsState()
+    val awsHues by vm.awsUi.hues.collectAsState()
     // Mounted and answering: SSH hosts by alias, containers by their DockerMounts name.
     val connected by (vm.remoteHosts?.connected ?: remember { MutableStateFlow(emptySet<String>()) }).collectAsState()
     val homeOrders by vm.settingsStore.homeOrders.collectAsState()
@@ -547,7 +546,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                         )
                     }
                     items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i ->
-                        val entry = vm.sshEntryFor(i)
+                        val entry = vm.awsUi.sshEntryFor(i)
                         val cmd = AwsSsh.command(i)
                         val copyCommand: (() -> Unit)? = cmd?.let { c ->
                             {
@@ -559,9 +558,9 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                         RootRow(
                             Icons.Rounded.Cloud, i.label,
                             if (entry != null) "${i.id} · SSH: $entry" else listOfNotNull(i.id, i.publicIp ?: i.privateIp).joinToString(" · "),
-                            onClick = { if (entry != null) vm.openInstance(i) else copyCommand?.invoke() },
+                            onClick = { if (entry != null) vm.awsUi.open(i) else copyCommand?.invoke() },
                             leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
-                            menu = if (entry != null) listOf("Open" to { vm.openInstance(i) }, "Refresh" to refresh)
+                            menu = if (entry != null) listOf("Open" to { vm.awsUi.open(i) }, "Refresh" to refresh)
                             else listOfNotNull(copyCommand?.let { "Copy SSH command" to it }, "Refresh" to refresh),
                             action = if (entry == null && copyCommand != null) ({
                                 TipIconButton("Copy SSH command", onClick = copyCommand) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
@@ -607,19 +606,19 @@ private fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
     val running = s != null && s.error == null
     RootRow(
         Icons.Rounded.Lock, "Sign in to $profile", subtitle,
-        onClick = { if (running) s?.url?.let { uri.openUri(it) } else vm.signInAws(profile) },
+        onClick = { if (running) s?.url?.let { uri.openUri(it) } else vm.awsUi.signIn(profile) },
         menu = listOfNotNull(
-            if (running) null else "Sign in" to { vm.signInAws(profile) },
+            if (running) null else "Sign in" to { vm.awsUi.signIn(profile) },
             s?.url?.let { u -> "Copy link" to { platform.copyPath(u) } },
             s?.code?.let { c -> "Copy code" to { platform.copyPath(c) } },
-            if (running) "Cancel" to { vm.cancelAwsSignIn(profile) } else null,
+            if (running) "Cancel" to { vm.awsUi.cancelSignIn(profile) } else null,
         ),
         action = if (running) ({
             Row {
                 s?.url?.let { u ->
                     TipIconButton("Copy link", onClick = { platform.copyPath(u) }) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) }
                 }
-                TipIconButton("Cancel", onClick = { vm.cancelAwsSignIn(profile) }) { Icon(Icons.Rounded.Close, contentDescription = null) }
+                TipIconButton("Cancel", onClick = { vm.awsUi.cancelSignIn(profile) }) { Icon(Icons.Rounded.Close, contentDescription = null) }
             }
         }) else null,
     )
