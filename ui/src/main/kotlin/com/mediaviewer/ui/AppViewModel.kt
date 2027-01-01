@@ -1552,8 +1552,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     private val hostFingerprints = MutableStateFlow<Map<String, String?>>(emptyMap())
 
     /** A hue index per SSH host (`HostColors`), null for neutral grey (spec §5.2 item 8). */
-    val hostHues: StateFlow<Map<String, Int?>> = combine(hostFingerprints, settings.map { it.hostHues }.distinctUntilChanged()) { fps, chosen ->
-        HostColors.assign(fps, chosen)
+    val hostHues: StateFlow<Map<String, Int?>> = combine(hostFingerprints, settings.map { it.hostHues to it.hostAssignedHues }.distinctUntilChanged()) { fps, (chosen, given) ->
+        HostColors.assign(fps, chosen, given)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** The hue of the SSH host [path] is on; null for local paths and hosts without a known key. */
@@ -1564,13 +1564,21 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         return container.host?.let { hues[it] }
     }
 
-    /** Reads known_hosts for every host and keeps the fingerprint its colour comes from ([SshMounts.chooseKey]). Blocking. */
+    /**
+     * Reads known_hosts for every host and keeps the fingerprint its colour comes from ([SshMounts.chooseKey]), and the
+     * hue each host is first given ([HostColors.remember]), so a host added to the configuration moves no other's. Blocking.
+     */
     private fun updateHostKeys() {
         val hosts = remoteHosts ?: return
-        val saved = settings.value.hostKeys
+        val s = settings.value
+        val saved = s.hostKeys
         val chosen = hosts.hosts.value.associate { h -> h.alias to SshMounts.chooseKey(saved[h.alias], hosts.hostKeys(h.alias)) }
         val picked = chosen.mapNotNull { (a, fp) -> fp?.let { a to it } }.toMap()
-        if (picked.any { (a, fp) -> saved[a] != fp }) settingsStore.update { it.copy(hostKeys = it.hostKeys + picked) }
+        val kept = HostColors.stillValid(s.hostAssignedHues, saved, picked)
+        val given = HostColors.remember(HostColors.assign(chosen, s.hostHues, kept), s.hostHues, kept)
+        if (picked.any { (a, fp) -> saved[a] != fp } || given != s.hostAssignedHues) {
+            settingsStore.update { it.copy(hostKeys = it.hostKeys + picked, hostAssignedHues = given) }
+        }
         hostFingerprints.value = chosen
     }
 

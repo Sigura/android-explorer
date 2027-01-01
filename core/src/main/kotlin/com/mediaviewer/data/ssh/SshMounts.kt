@@ -70,15 +70,17 @@ object HostColors {
     fun hueOf(fingerprint: String): Int = Math.floorMod(fingerprint.hashCode(), HUES)
 
     /**
-     * A hue for each alias of [fingerprints], in their order: the one chosen in Settings ([overrides]) first, then
-     * the fingerprint's hue, or the next free one when an earlier host has it (once all are taken, hues repeat).
-     * Null, neutral grey, for a host whose key isn't known yet.
+     * A hue for each alias of [fingerprints]: the one chosen in Settings ([overrides]) first, then the one the host
+     * was given before ([saved]), so adding a host to the configuration never moves another's colour. A host without
+     * either takes its fingerprint's hue, or the next free one when another host has it, in the order of
+     * [fingerprints] (once all are taken, hues repeat). Null, neutral grey, for a host whose key isn't known yet.
      */
-    fun assign(fingerprints: Map<String, String?>, overrides: Map<String, Int>): Map<String, Int?> {
+    fun assign(fingerprints: Map<String, String?>, overrides: Map<String, Int>, saved: Map<String, Int> = emptyMap()): Map<String, Int?> {
         val out = LinkedHashMap<String, Int?>()
         val taken = HashSet<Int>()
-        for ((alias, fp) in fingerprints) {
-            val chosen = overrides[alias]?.takeIf { fp != null && it in 0 until HUES } ?: continue
+        for (given in listOf(overrides, saved)) for ((alias, fp) in fingerprints) {
+            if (alias in out) continue
+            val chosen = given[alias]?.takeIf { fp != null && it in 0 until HUES } ?: continue
             out[alias] = chosen
             taken.add(chosen)
         }
@@ -95,4 +97,12 @@ object HostColors {
         }
         return fingerprints.keys.associateWith { out[it] }
     }
+
+    /** The [saved] hues still valid: a host whose colour fingerprint was replaced ([oldKeys] to [newKeys]) gives its hue up. */
+    fun stillValid(saved: Map<String, Int>, oldKeys: Map<String, String>, newKeys: Map<String, String>): Map<String, Int> =
+        saved.filterKeys { a -> oldKeys[a] == null || newKeys[a] == null || oldKeys[a] == newKeys[a] }
+
+    /** The hues to save: [kept], and each host's from [hues] the first time it gets one by itself (not from Settings, [overrides]). */
+    fun remember(hues: Map<String, Int?>, overrides: Map<String, Int>, kept: Map<String, Int>): Map<String, Int> =
+        kept + hues.mapNotNull { (a, hue) -> hue?.takeIf { a !in kept && a !in overrides }?.let { a to it } }
 }
