@@ -25,7 +25,7 @@ data class AppSettings(
     val muted: Boolean = true,
     /** Off: the slideshow plays inside the window it was started from (todo §14.20). */
     val fullScreenSlideshow: Boolean = true,
-    /** The slideshow opens paused, on the picture tapped, until Play (owner, 2027-01-01). */
+    /** The slideshow opens paused, on the picture tapped, until Play (owner, 2027-01-01); on by default on Android (MediaViewerApp). */
     val slideshowStartPaused: Boolean = false,
     val tileDp: Int = 160,
     /** The thumbnail size follows the window width until the user picks one (README §2, "Folder view"). */
