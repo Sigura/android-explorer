@@ -58,9 +58,10 @@ internal fun AwsCheckingHint() {
 /**
  * A running instance (spec §5.2 item 10): opened through its SSH entry when there is one, else its SSH command is copied
  * ([copy]). [hosts] are the SSH section's: the entry's says whether it is connected, as the host's own row does.
+ * Dimmed while its profile is [checking]: it is an earlier check's, and may be gone.
  */
 @Composable
-internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, hosts: List<RemoteHost>, copy: (String) -> Unit) {
+internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, hosts: List<RemoteHost>, checking: Boolean, copy: (String) -> Unit) {
     val entry = vm.awsUi.sshEntryFor(i)
     val host = entry?.let { e -> hosts.firstOrNull { it.alias == e } }
     val mounted = host?.mounted == true
@@ -76,6 +77,7 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, host
         }
         else listOfNotNull(i.id, i.publicIp ?: i.privateIp, copyCommand?.let { "click to copy the SSH command" }).joinToString(" · "),
         onClick = { if (entry != null) vm.awsUi.open(i) else copyCommand?.invoke() },
+        dimmed = checking,
         leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
         // With an SSH entry, the entry's own command, as the SSH section copies it.
         menu = if (entry != null) listOfNotNull(
