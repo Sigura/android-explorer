@@ -4,6 +4,7 @@ import com.mediaviewer.ui.common.dialogKeys
 import com.mediaviewer.ui.common.initialFocus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import com.mediaviewer.ui.common.BusyLine
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -332,6 +333,8 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+        // Connecting to a host, mounting a drive and other waits with a Stop (README §2.1); Esc stops them too.
+        if (overlay == null) BusyLine(busy, onStop = vm::stopBusy, modifier = Modifier.align(Alignment.BottomCenter))
         when (overlay) {
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)

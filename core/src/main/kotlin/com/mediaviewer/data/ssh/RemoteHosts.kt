@@ -59,6 +59,13 @@ interface RemoteHosts {
     /** A folder of the host was opened or read: restarts its idle timer. */
     fun touch(path: String)
 
+    /**
+     * [path] can be changed as a file of its host: the host is mounted and answering, and [path]'s folder, read through
+     * every link, is inside the host's mount ([HostPaths.staysInside]), not this computer's files a link points at.
+     * False for every other path. Blocking, with the watchdog.
+     */
+    fun insideMount(path: String): Boolean
+
     /** [FolderScanner.scan] with a watchdog: a host that stops answering fails the listing instead of leaving it waiting. */
     fun scan(dir: String, showHidden: Boolean): Flow<FolderScanner.Event>
 }
