@@ -91,8 +91,12 @@ class DockerHosts(
 
     private fun key(alias: String?) = alias ?: ""
 
-    private fun command(alias: String?, args: List<String>): List<String> =
-        if (alias == null) DockerCommands.local(args, localFlags().orEmpty()) else DockerCommands.remote(alias, controlDir.path, args)
+    /**
+     * Null for this computer while no context is on it: plain `docker` would reach the other host's container of the
+     * same name, even from a folder of this computer's that was open before `docker context use`.
+     */
+    private fun command(alias: String?, args: List<String>): List<String>? =
+        if (alias == null) localFlags()?.let { DockerCommands.local(args, it) } else DockerCommands.remote(alias, controlDir.path, args)
 
     /**
      * `--context <name>` for this computer's own daemon (owner, 2027-01-02): after `docker context use anton` plain
@@ -125,7 +129,7 @@ class DockerHosts(
 
     private fun call(alias: String?, args: List<String>): SshRunner.Result? {
         if (alias != null && !controlDir.isDirectory) controlDir.mkdirs()
-        return runner.run(command(alias, args), if (alias == null) timeouts.local else timeouts.remote)
+        return runner.run(command(alias, args) ?: return null, if (alias == null) timeouts.local else timeouts.remote)
     }
 
     override fun check(alias: String?): DockerHost {
@@ -196,8 +200,8 @@ class DockerHosts(
     }
 
     override suspend fun mount(host: String?, container: String): String {
-        val m = mounts ?: throw IOException("browsing a container needs sshfs (the sshfs package)")
         if (host == null && localFlags() == null) throw IOException(DockerState.NOT_LOCAL.text)
+        val m = mounts ?: throw IOException("browsing a container needs sshfs (the sshfs package)")
         val listed = checked[key(host)]?.containers?.firstOrNull { it.name == container }?.browsable == true
         // A remembered folder opened before its host was checked in this run.
         if (!listed && !runInterruptible(Dispatchers.IO) { hasTools(host, container) }) {
@@ -206,8 +210,8 @@ class DockerHosts(
         if (host != null && !controlDir.isDirectory) controlDir.mkdirs()
         if (!uploads.isDirectory && !uploads.mkdirs()) throw IOException("can't create ${uploads.path}")
         val shell = ShellSession(
-            open = { runner.spawn(command(host, listOf("exec", "-i", container, "sh"))) },
-            once = { script -> runner.spawn(command(host, listOf("exec", "-i", container, "sh", "-c", script))) },
+            open = { command(host, listOf("exec", "-i", container, "sh"))?.let(runner::spawn) },
+            once = { script -> command(host, listOf("exec", "-i", container, "sh", "-c", script))?.let(runner::spawn) },
             timeoutMs = if (host == null) timeouts.local else timeouts.remote,
         )
         return m.mountServed(
@@ -245,7 +249,7 @@ class DockerHosts(
     private inner class Stream(val alias: String?) {
         @Volatile private var closed = false
         private var pending: ScheduledFuture<*>? = null
-        private val handle = runner.watch(command(alias, DockerCommands.EVENTS), ::line) { if (!closed) ended() }
+        private val handle = command(alias, DockerCommands.EVENTS)?.let { runner.watch(it, ::line) { if (!closed) ended() } }
 
         private fun line(action: String) {
             if (!DockerParse.changesRunning(action)) return
