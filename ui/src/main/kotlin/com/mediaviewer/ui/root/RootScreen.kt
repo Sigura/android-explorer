@@ -259,6 +259,10 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         (if (path in settings.favourites) "Remove from favourites" else "Add to favourites") to { vm.toggleFavourite(path) },
         "Remove from recent" to { vm.removeRecent(path) },
     )
+    fun copyAndSay(text: String) {
+        platform.copyPath(text)
+        vm.errors.message(UiMessage("Copied: $text"))
+    }
     fun where(path: String, parent: String): String {
         if (vm.hostOf(path) != null) return vm.displayPath(parent) + if (absent(path)) " · not connected" else ""
         return if (MtpPaths.isMtp(path)) (vm.mtp.nameOf(path) ?: "Device") + (if (absent(path)) " · not connected" else "") else parent
@@ -453,11 +457,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     }
                     val tint = hostColor(hostHues[h.alias])
                     // Also for a host that doesn't answer: a terminal is where to find out why.
-                    val copyCommand = {
-                        val cmd = vm.remoteHosts!!.sshCommand(h.alias)
-                        platform.copyPath(cmd)
-                        vm.errors.message(UiMessage("Copied: $cmd"))
-                    }
+                    val copyCommand = { copyAndSay(vm.remoteHosts!!.sshCommand(h.alias)) }
                     val copyButton: @Composable () -> Unit = {
                         TipIconButton("Copy SSH command", onClick = copyCommand) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
                     }
@@ -545,12 +545,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i ->
                         val entry = vm.awsUi.sshEntryFor(i)
                         val cmd = AwsSsh.command(i)
-                        val copyCommand: (() -> Unit)? = cmd?.let { c ->
-                            {
-                                platform.copyPath(c)
-                                vm.errors.message(UiMessage("Copied: $c"))
-                            }
-                        }
+                        val copyCommand: (() -> Unit)? = cmd?.let { c -> { copyAndSay(c) } }
                         val refresh = { vm.refreshAws(true) }
                         RootRow(
                             Icons.Rounded.Cloud, i.label,
