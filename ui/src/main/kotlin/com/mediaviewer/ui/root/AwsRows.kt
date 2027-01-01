@@ -61,7 +61,8 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, copy
     val refresh = { vm.refreshAws(true) }
     RootRow(
         Icons.Rounded.Cloud, i.label,
-        if (entry != null) "${i.id} · SSH: $entry" else listOfNotNull(i.id, i.publicIp ?: i.privateIp).joinToString(" · "),
+        if (entry != null) "${i.id} · SSH: $entry"
+        else listOfNotNull(i.id, i.publicIp ?: i.privateIp, copyCommand?.let { "click to copy the SSH command" }).joinToString(" · "),
         onClick = { if (entry != null) vm.awsUi.open(i) else copyCommand?.invoke() },
         leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
         menu = if (entry != null) listOf("Open" to { vm.awsUi.open(i) }, "Refresh" to refresh)
