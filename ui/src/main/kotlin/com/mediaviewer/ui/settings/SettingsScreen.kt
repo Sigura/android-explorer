@@ -4,6 +4,7 @@ import com.mediaviewer.ui.common.dialogKeys
 import com.mediaviewer.ui.common.initialFocus
 import com.mediaviewer.data.aws.AwsAccounts
 import com.mediaviewer.data.aws.AwsRules
+import com.mediaviewer.data.aws.AwsState
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerState
 import com.mediaviewer.data.ssh.HostColors
@@ -288,7 +289,20 @@ fun SettingsScreen(vm: SettingsHost) {
             item { Header("AWS") }
             AwsRules.overall(aws)?.let { text -> item { InfoRow("AWS CLI", text) } }
             items(aws.profiles, key = { "aws:" + it.name }) { p ->
-                InfoRow(p.name, if (!p.checking) AwsRules.text(p) else if (p.account == null && p.error == null) "checking…" else "checking… (last: ${AwsRules.text(p)})")
+                val signIn = aws.signIns[p.name]
+                val text = if (!p.checking) AwsRules.text(p) else if (p.account == null && p.error == null) "checking…" else "checking… (last: ${AwsRules.text(p)})"
+                Column {
+                    InfoRow(p.name, signIn?.let { AwsRules.signInText(it) } ?: text)
+                    // The same sign-in as the home screen's row, for a profile found here first.
+                    if (p.error?.state == AwsState.SSO_EXPIRED) {
+                        when {
+                            signIn == null || signIn.error != null ->
+                                TextButton(onClick = { vm.signInAws(p.name) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Sign in") }
+                            !signIn.signedIn ->
+                                TextButton(onClick = { vm.cancelAwsSignIn(p.name) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Cancel") }
+                        }
+                    }
+                }
             }
             item {
                 TextButton(onClick = { vm.refreshAws(true) }, enabled = !aws.checking, modifier = Modifier.padding(horizontal = 8.dp)) {

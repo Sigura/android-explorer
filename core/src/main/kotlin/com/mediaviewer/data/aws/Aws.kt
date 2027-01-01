@@ -272,6 +272,17 @@ object AwsRules {
         return "account ${p.account}; $instances" + (p.notUpdated?.let { "; ${notUpdated(it)}" } ?: "")
     }
 
+    /** What an SSO profile's sign-in is at, on its row on the home screen and in Settings; [s] null when none is running. */
+    fun signInText(s: AwsSignIn?): String = when {
+        s == null -> "SSO session expired: opens the AWS sign-in page in the browser"
+        s.error != null -> "Sign-in failed: ${s.error}"
+        s.signedIn -> "Signed in, checking…"
+        s.url == null -> "Starting the sign-in…"
+        // The code first: the page's address is long and may be cut.
+        s.code != null -> "Code ${s.code} · confirm in the browser: ${s.url}"
+        else -> "Confirm in the browser: ${s.url}"
+    }
+
     /** `not updated: no network`. */
     fun notUpdated(e: AwsError): String = "not updated: ${e.text}"
 
