@@ -1,6 +1,7 @@
 package com.mediaviewer.data.docker
 
 import com.mediaviewer.data.Json
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.ssh.RemoteHost
 import com.mediaviewer.data.ssh.SshConfig
 import kotlinx.coroutines.flow.StateFlow
@@ -162,6 +163,11 @@ object DockerMounts {
         return Target(rest.substringAfter('+', "").takeIf { it.isNotEmpty() }, container)
     }
 
-    /** How the location bar and the home screen name a mount: `nas · web`, `web` on this computer, an SSH host by its alias. */
-    fun label(name: String): String = parse(name)?.let { t -> t.host?.let { "$it · ${t.container}" } ?: t.container } ?: name
+    /**
+     * How the location bar and the home screen name a mount: `nas · web`, `web` on this computer, a bucket as
+     * `s3://photos`, an SSH host by its alias.
+     */
+    fun label(name: String): String = parse(name)?.let { t -> t.host?.let { "$it · ${t.container}" } ?: t.container }
+        ?: AwsMounts.parse(name)?.let { AwsMounts.label(it.bucket) }
+        ?: name
 }

@@ -21,8 +21,11 @@ object HomeOrder {
     /** Running EC2 instances of the AWS CLI's profiles (Linux, spec §5.2 item 10). */
     const val INSTANCES = "aws_instances"
 
+    /** S3 buckets of the AWS CLI's profiles, read-only (Linux, spec §5.2 item 10). */
+    const val BUCKETS = "aws_buckets"
+
     /** The home screen's sections in their default order. */
-    val SECTIONS = listOf(DEVICES, LISTENING, RECENT_FILES, RECENT, FAVOURITES, STORAGE, SSH, DOCKER, INSTANCES)
+    val SECTIONS = listOf(DEVICES, LISTENING, RECENT_FILES, RECENT, FAVOURITES, STORAGE, SSH, DOCKER, INSTANCES, BUCKETS)
 
     /** [items] with those in [saved] first, in that order; new ones follow in their own order, gone ones are dropped. */
     fun apply(saved: List<String>?, items: List<String>): List<String> {

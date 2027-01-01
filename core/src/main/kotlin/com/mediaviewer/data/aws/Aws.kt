@@ -25,6 +25,12 @@ interface AwsSource {
     fun signIn(profile: String)
 
     fun cancelSignIn(profile: String)
+
+    /**
+     * Mounts [bucket] of [profile] read-only beside the SSH hosts ([AwsMounts.name]) and returns its folder. Throws
+     * [java.io.IOException] with the reason.
+     */
+    suspend fun mount(profile: String, bucket: String): String
 }
 
 data class AwsAccounts(
@@ -50,8 +56,11 @@ data class AwsProfile(
     val instancesError: AwsError? = null,
     /** Still being checked: [instances] are the last check's. */
     val checking: Boolean = false,
-    /** Why the last check didn't get through (no network, no answer): [account] and [instances] are an earlier check's. */
+    /** Why the last check didn't get through (no network, no answer): what it shows is an earlier check's. */
     val notUpdated: AwsError? = null,
+    val buckets: List<AwsBucket> = emptyList(),
+    /** Why the buckets couldn't be listed. */
+    val bucketsError: AwsError? = null,
 )
 
 data class AwsInstance(
@@ -84,6 +93,7 @@ enum class AwsState(val text: String) {
     SSO_EXPIRED("SSO session expired"),
     NEEDS_MFA("needs an MFA code"),
     NO_INSTANCE_PERMISSION("no permission to list instances"),
+    NO_BUCKET_PERMISSION("no permission to list buckets"),
     NO_NETWORK("no network"),
     /** The call didn't end in time: [AwsError.line] says how long it was given. */
     NO_ANSWER(""),
@@ -136,6 +146,12 @@ object AwsCommands {
     fun exportCredentials(profile: String) = listOf("configure", "export-credentials", "--profile", profile, "--format", "process")
 
     fun signIn(profile: String) = listOf("sso", "login", "--profile", profile)
+
+    /**
+     * The account's buckets, every page. `--page-size` (MaxBuckets, customizations/paginate.py) also makes S3 say each
+     * bucket's region: `BucketRegion` is only in answers to a request with a parameter (botocore's S3 model).
+     */
+    fun buckets(profile: String) = listOf("s3api", "list-buckets", "--profile", profile, "--page-size", "1000") + COMMON
 
     /** For a profile without a region of its own: every account can call `describe-regions` there. */
     const val DEFAULT_REGION = "us-east-1"
@@ -255,11 +271,17 @@ object AwsRules {
      * and instances stay, marked as not updated, so a laptop offline keeps its list; else [new].
      */
     fun merge(old: AwsProfile?, new: AwsProfile): AwsProfile {
-        val e = new.error ?: new.instancesError ?: return new
-        if (e.state != AwsState.NO_NETWORK && e.state != AwsState.NO_ANSWER) return new
         if (old?.account == null || old.error != null) return new
-        return old.copy(checking = false, notUpdated = e)
+        fun offline(e: AwsError?) = e?.state == AwsState.NO_NETWORK || e?.state == AwsState.NO_ANSWER
+        if (offline(new.error)) return old.copy(checking = false, notUpdated = new.error)
+        var p = new
+        if (offline(new.instancesError)) p = p.copy(instances = old.instances, instancesError = old.instancesError, notUpdated = new.instancesError)
+        if (offline(new.bucketsError)) p = p.copy(buckets = old.buckets, bucketsError = old.bucketsError, notUpdated = p.notUpdated ?: new.bucketsError)
+        return p
     }
+
+    /** Profiles of the *Buckets* section: valid credentials and at least one bucket, in the configuration's order. */
+    fun withBuckets(a: AwsAccounts): List<AwsProfile> = a.profiles.filter { it.error == null && it.buckets.isNotEmpty() }
 
     fun sortInstances(list: List<AwsInstance>): List<AwsInstance> = list.sortedWith(compareBy({ it.name.lowercase() }, { it.region }, { it.id }))
 
@@ -269,7 +291,9 @@ object AwsRules {
         if (p.account == null) return "not checked yet"
         val n = p.instances.size
         val instances = p.instancesError?.text ?: if (n == 1) "1 running instance" else "$n running instances"
-        return "account ${p.account}; $instances" + (p.notUpdated?.let { "; ${notUpdated(it)}" } ?: "")
+        val b = p.buckets.size
+        val buckets = p.bucketsError?.text ?: if (b == 0) null else if (b == 1) "1 bucket" else "$b buckets"
+        return "account ${p.account}; $instances" + (buckets?.let { "; $it" } ?: "") + (p.notUpdated?.let { "; ${notUpdated(it)}" } ?: "")
     }
 
     /** What an SSO profile's sign-in is at, on its row on the home screen and in Settings; [s] null when none is running. */
@@ -312,32 +336,42 @@ object AwsSsh {
 }
 
 /**
- * The last check's instances, kept between runs so the section shows at once: one tab-separated line per instance,
- * `profile account id name region publicIp privateIp publicDns privateDns` (empty for none). A profile checked with
- * no instances gets one line with only its name and account, so the next run doesn't take it for one never checked.
- * No credentials.
+ * The last check's instances and buckets, kept between runs so the sections show at once: one tab-separated line per
+ * instance, `profile account id name region publicIp privateIp publicDns privateDns` (empty for none), and one per
+ * bucket, `b profile account name region`. A profile checked with no instances gets one instance line with only its
+ * name and account, so the next run doesn't take it for one never checked. No credentials.
  */
 object AwsCache {
+    private fun line(fields: List<String?>) = fields.joinToString("\t") { it.orEmpty().replace('\t', ' ').replace('\n', ' ') } + "\n"
+
     fun write(profiles: List<AwsProfile>): String = buildString {
         for (p in profiles) {
             if (p.error != null || p.account == null) continue
-            if (p.instances.isEmpty()) append(listOf(p.name, p.account).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }).append("\t".repeat(7)).append('\n')
-            for (i in p.instances) {
-                val fields = listOf(p.name, p.account, i.id, i.name, i.region, i.publicIp, i.privateIp, i.publicDns, i.privateDns)
-                append(fields.joinToString("\t") { it.orEmpty().replace('\t', ' ').replace('\n', ' ') }).append('\n')
-            }
+            if (p.instances.isEmpty()) append(line(listOf(p.name, p.account) + List(7) { null }))
+            for (i in p.instances) append(line(listOf(p.name, p.account, i.id, i.name, i.region, i.publicIp, i.privateIp, i.publicDns, i.privateDns)))
+            for (b in p.buckets) append(line(listOf(BUCKET, p.name, p.account, b.name, b.region)))
         }
     }
 
     fun read(text: String): List<AwsProfile> {
-        val byProfile = LinkedHashMap<String, Pair<String, MutableList<AwsInstance>>>()
+        val byProfile = LinkedHashMap<String, AwsProfile>()
+        fun profile(name: String, account: String) = byProfile.getOrPut(name) { AwsProfile(name, account) }
         for (line in text.lineSequence()) {
             val f = line.split('\t')
-            if (f.size != 9 || f[0].isEmpty() || f[1].isEmpty()) continue
             fun o(k: Int) = f[k].takeIf { it.isNotEmpty() }
-            val list = byProfile.getOrPut(f[0]) { f[1] to ArrayList() }.second
-            if (f[2].isNotEmpty()) list.add(AwsInstance(f[2], f[3].ifEmpty { f[2] }, f[4], o(5), o(6), o(7), o(8)))
+            when {
+                f.size == 5 && f[0] == BUCKET && f[1].isNotEmpty() && f[2].isNotEmpty() && f[3].isNotEmpty() -> {
+                    val p = profile(f[1], f[2])
+                    byProfile[f[1]] = p.copy(buckets = p.buckets + AwsBucket(f[3], o(4)))
+                }
+                f.size == 9 && f[0].isNotEmpty() && f[1].isNotEmpty() -> {
+                    val p = profile(f[0], f[1])
+                    if (f[2].isNotEmpty()) byProfile[f[0]] = p.copy(instances = p.instances + AwsInstance(f[2], f[3].ifEmpty { f[2] }, f[4], o(5), o(6), o(7), o(8)))
+                }
+            }
         }
-        return byProfile.map { (name, v) -> AwsProfile(name, v.first, instances = v.second) }
+        return byProfile.values.toList()
     }
+
+    private const val BUCKET = "b"
 }
