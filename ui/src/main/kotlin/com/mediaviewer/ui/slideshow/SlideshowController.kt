@@ -638,6 +638,31 @@ class SlideshowController(
     }
 
     /**
+     * The video on screen is longer than the long-video setting: it gets the player controls
+     * (timeline, ← / → seek), and pause stops the video itself, not only the timer.
+     */
+    val longVideo: Boolean
+        get() {
+            val longMs = vm.settings.value.longVideoMin * 60_000L
+            return current?.type == MediaType.VIDEO && longMs > 0 && (meta?.durationMs ?: 0L) > longMs
+        }
+
+    /** Bumped by [onSeek], so the item timer starts again from the new position. */
+    var seeks by mutableIntStateOf(0)
+        private set
+
+    /**
+     * A long video was moved to [positionMs]: its clock follows, so a video played once is ended by
+     * its end and not by the timer's fallback, also after a jump back.
+     */
+    fun onSeek(positionMs: Long) {
+        elapsedMs = positionMs
+        if (runningSince >= 0) runningSince = SystemClock.uptimeMillis()
+        endedInMenu = false
+        seeks++
+    }
+
+    /**
      * A video that has a listening position, or one longer than the long-video setting: where the
      * slideshow left it is where it starts next time, and goes back to the book.
      */

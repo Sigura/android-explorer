@@ -118,6 +118,7 @@
 | Interval R from 1 to 40 s (default 14); loop / play once / play to the end rules for animations and videos | ✅     |
 | Thin timer bar at the bottom for every item; stops while paused or in the menu                           | ✅     |
 | Previous and Next go on where an item was left, video and GIF included (last 15 items)                    | ✅     |
+| Long videos: YouTube-style controls over the picture (timeline, pause, time) that hide after 3 s; center tap pauses; ← / → jump 10 s, stacked when pressed in a row | ◐ not yet built or run |
 | APNGs play like GIFs: from where they were left, paused on a frame, with their own loop count; over 4 MP: the first frame | ✅ (untested on a device) |
 | Previous / Next keep the item on screen until the next one is ready (small spinner after ~300 ms); a second press skips further, the opposite one cancels | ✅ (untested on a device) |
 | Random order without repeats, stable across restarts and folder changes                                    | ✅     |

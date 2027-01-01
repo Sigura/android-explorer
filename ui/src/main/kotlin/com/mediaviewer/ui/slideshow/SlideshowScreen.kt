@@ -93,6 +93,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
     val gifsAhead = remember { PreparedGifs(scope, platform::gifFrames) }
     // Silent until the mute setting is applied, so a video never blips sound on start.
     val players = remember { SlidePlayers(platform::newVideo) }
+    val controls = remember { VideoControls() }
 
     // README §5.3: the screen stays on; immersive, black.
     platform.Immersive(settings.fullScreenSlideshow)
@@ -160,7 +161,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
         onVisible = { visible ->
             if (visible) {
                 c.onVisible(true)
-                if (c.current?.type == MediaType.VIDEO) players.current.play()
+                if (c.current?.type == MediaType.VIDEO && !(c.longVideo && c.paused)) players.current.play()
             } else {
                 players.all.forEach { it.pause() }
                 c.onVisible(false)
@@ -176,7 +177,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
     LaunchedEffect(c.menuOpen) { if (!c.menuOpen) focus.requestFocus() }
 
     // The item timer (README §5.1).
-    LaunchedEffect(c.generation, c.timing, c.paused, c.menuOpen, c.starts, c.single) { c.tick() }
+    LaunchedEffect(c.generation, c.timing, c.paused, c.menuOpen, c.starts, c.single, c.seeks) { c.tick() }
 
     // Video playback: the slide's player, or the spare one that prepared it (todo §11.1).
     LaunchedEffect(c.generation) {
@@ -217,6 +218,11 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
             players.current.loop = c.timing?.loop == true || c.single || c.menuOpen || c.paused
         }
     }
+    // A long video's pause stops the video itself (README §5.2); a short one plays on.
+    LaunchedEffect(c.generation, c.paused, c.longVideo) {
+        if (!c.longVideo) return@LaunchedEffect
+        if (c.paused) players.current.pause() else players.current.play()
+    }
     DisposableEffect(players) {
         // Both players report, but only the slide's own player speaks for the item on screen.
         val removers = players.all.map { player ->
@@ -247,7 +253,10 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
             .fillMaxSize()
             .background(Color.Black)
             .onSizeChanged { slideSize = it }
-            .onKeyEvent { ev -> handleKey(c, ev.key, ev.type, settings.invertSwipe) { vm.settingsStore.update { it.copy(fullScreenSlideshow = !it.fullScreenSlideshow) } } }
+            .onKeyEvent { ev ->
+                (c.longVideo && !c.menuOpen && handleVideoKey(c, controls, players.current, ev.key, ev.type)) ||
+                    handleKey(c, ev.key, ev.type, settings.invertSwipe) { vm.settingsStore.update { it.copy(fullScreenSlideshow = !it.fullScreenSlideshow) } }
+            }
             .focusRequester(focus)
             .focusable()
             .slideGestures(
@@ -258,9 +267,16 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
                     when (zone) {
                         TapZone.LEFT -> c.previous()
                         TapZone.RIGHT -> c.next()
-                        TapZone.CENTER -> c.openMenu()
+                        TapZone.CENTER -> if (c.longVideo) {
+                            c.paused = !c.paused
+                            controls.poke()
+                        } else {
+                            c.openMenu()
+                        }
                     }
                 },
+                onHold = c::openMenu,
+                isInControls = { p -> c.longVideo && controls.isIn(p) },
                 onCloseMenu = c::closeMenu,
                 onSwipe = { dx ->
                     // Original request: swipe left = previous, swipe right = next (README §5.2).
@@ -284,10 +300,11 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
             }
         }
         val t = c.timing
-        if (t != null && !c.single && current != null) {
+        if (t != null && !c.single && current != null && !(c.longVideo && controls.visible)) {
             ItemTimer(c, current, t, players)
         }
         PositionFlash(c)
+        if (c.longVideo) LongVideoControls(controls, c, players)
         // A manual step waits for its target (todo §11.1): the slide stays, a small mark shows it.
         if (c.waiting) {
             CircularProgressIndicator(
@@ -301,7 +318,7 @@ fun SlideshowScreen(vm: AppViewModel, listing: FolderListing, start: String, res
                     .size(22.dp),
             )
         }
-        if (c.paused && !c.menuOpen) {
+        if (c.paused && !c.menuOpen && !c.longVideo) {
             Icon(
                 Icons.Rounded.Pause,
                 contentDescription = "Paused, tap to play",
@@ -411,6 +428,26 @@ private fun ZonesHint(onDone: () -> Unit) {
                 Text(label, color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
         }
+    }
+}
+
+/**
+ * Keys of a long video (README §5.2), as on YouTube: ← / → (J / L) jump 10 s, stacked while pressed
+ * in a row; Space / K pause. ↑ / ↓ and Page Up / Down step to the previous / next item instead.
+ */
+private fun handleVideoKey(c: SlideshowController, controls: VideoControls, player: SlideVideo, key: Key, type: KeyEventType): Boolean {
+    if (type != KeyEventType.KeyDown) return false
+    return when (key) {
+        Key.DirectionLeft, Key.J -> controls.seekBy(false, c, player).let { true }
+        Key.DirectionRight, Key.L -> controls.seekBy(true, c, player).let { true }
+        Key.Spacebar, Key.K -> {
+            c.paused = !c.paused
+            controls.poke()
+            true
+        }
+        Key.DirectionUp, Key.PageUp -> c.previous().let { true }
+        Key.DirectionDown, Key.PageDown -> c.next().let { true }
+        else -> false
     }
 }
 

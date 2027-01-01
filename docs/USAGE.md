@@ -264,6 +264,19 @@ The screen has three **tap zones** of equal width:
 - Swipes use two fingers: a one-finger swipe from the screen edge is the system Back gesture, and the app would step as well. Two fingers that spread or pinch zoom instead; whichever happens first decides.
 - The first time the slideshow opens, a short overlay explains the zones.
 
+**Long videos** (longer than the "long videos resume" setting, default 3 min; none when it is off) get player controls over the picture, shown the way YouTube shows them: when the video opens and after each tap, key or seek, hidden 3 s later while it plays, kept while it is paused or the timeline is held. The bar has a timeline (drag it to a moment), play / pause, the time (`12:04 / 45:10`) and a ⋮ button for the menu. Shorter videos behave as above.
+
+| Action in a long video             | Touch                                    | Mouse / keyboard                   | TV remote          |
+| ---------------------------------- | ---------------------------------------- | ---------------------------------- | ------------------ |
+| Pause / play (shows the controls)  | Tap the center ⅓, or ⏸ / ▶ in the bar    | Click the center ⅓, `Space`, `K`, `P` | Play/Pause      |
+| Back / forward 10 s                | —                                        | ← / →, `J` / `L`                   | ← / →              |
+| Go to a moment                     | Drag the timeline                        | Drag the timeline                  | —                  |
+| Previous / next item               | Tap the left / right ⅓, two-finger swipe | ↑ / ↓, Page Up / Page Down         | ↑ / ↓              |
+| Open the menu                      | Long press in the center ⅓, ⋮ in the bar | `M`, Enter, ⋮                      | OK / Menu          |
+
+- ← / → pressed in a row (each within 1 s of the one before) stack into one jump, as YouTube's double-tap seek does: three presses are 30 s from where the first one found the video, and `+30 s` shows on that side. The other direction, or a press after a pause of over 1 s, starts a new jump.
+- Pause in a long video stops the video itself, not only the item's time; after a jump the item's time follows the video, so it still moves on when the video ends.
+
 **Timing.** Each item is shown for **R** seconds (1–40, default 14). Animations and videos with duration *d*:
 
 | *d*              | Behaviour                                  | Example (R = 14 s)      |
