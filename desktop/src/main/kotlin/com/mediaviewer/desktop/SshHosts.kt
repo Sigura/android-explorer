@@ -241,6 +241,8 @@ class SshHosts(
             return dir.path
         } finally {
             mounting.remove(alias)
+            // A failed or stopped mount leaves no empty folder that would open as the host's (rmdir fails on a mount point).
+            if (!isMounted(alias)) dir.delete()
         }
     }
 

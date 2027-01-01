@@ -568,8 +568,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         own ?: if (RecentPaths.isRecent(path) || TrashPaths.isTrash(path)) FolderSort(SortBy.DATE, descending = true) else null
 
     /** Off the main thread, with a short timeout so a slow USB drive can't block startup. */
-    private suspend fun isAvailable(path: String): Boolean =
-        abandonable(AVAILABILITY_TIMEOUT_MS) { File(path).let { it.isDirectory && it.canRead() } } == true
+    private suspend fun isAvailable(path: String): Boolean {
+        // A folder on an SSH host at start: only while the host is mounted, never by connecting.
+        hostOf(path)?.let { alias -> if (remoteHosts?.isMounted(alias) != true) return false }
+        return abandonable(AVAILABILITY_TIMEOUT_MS) { File(path).let { it.isDirectory && it.canRead() } } == true
+    }
 
     fun refreshVolumes() {
         viewModelScope.launch {
@@ -580,6 +583,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     // ------------------------------------------------------------------ navigation
 
     fun openFolder(path: String, focus: String? = null, showBusy: Boolean = true) {
+        // A folder on an SSH host that isn't mounted (a favourite, the location bar, Back): connect first.
+        hostOf(path)?.let { alias -> if (remoteHosts?.isMounted(alias) != true) return openHost(alias, path, focus) }
         // Back returns to the search results only from the folder a result opened ([openSearchHit] sets it again).
         searchReturn = null
         val from = _listing.value?.path
@@ -655,7 +660,6 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      * connected; plugged in without access, the permission prompt; else a message.
      */
     fun openRemembered(path: String, focus: String? = null) {
-        hostOf(path)?.let { alias -> if (remoteHosts?.isMounted(alias) != true) return openHost(alias, path, focus) }
         if (!MtpPaths.isMtp(path) || mtp.isReady(path)) return openFolder(path, focus)
         if (mtp.requestAccessFor(path)) return
         errors.notify("Plug in ${mtp.nameOf(path) ?: "the device"} to open ${path.substringAfterLast('/')}", path, log = false)

@@ -183,6 +183,8 @@ class SshHostsTest {
         } catch (e: java.io.IOException) {
             assertEquals("read: Connection reset by peer", e.message)
         }
+        // No empty folder left to open as the host's.
+        assertFalse(File(root, "nas").exists())
     }
 
     @Test
