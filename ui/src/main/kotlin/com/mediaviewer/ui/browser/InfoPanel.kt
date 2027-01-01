@@ -63,6 +63,51 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import com.mediaviewer.ui.VideoControls
 import com.mediaviewer.ui.common.TipIconButton
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
+import com.mediaviewer.data.fs.Archives
+import com.mediaviewer.data.fs.TAG
+import com.mediaviewer.data.mtp.MtpPaths
+import com.mediaviewer.data.thumbs.TextDecode
+import com.mediaviewer.platform.Log
+import kotlinx.coroutines.delay
+import java.io.BufferedReader
+import java.io.FileInputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.nio.charset.Charset
 
 /**
  * Dolphin's information panel (F11): a large preview of the focused or only selected item, then
@@ -89,7 +134,7 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
             Text("Focus or select an item to see it here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
-        Preview(entry, gate, width - 32.dp)
+        if (TextPages.previews(entry)) TextPreview(entry, width - 32.dp) else Preview(entry, gate, width - 32.dp)
         if (entry.type == MediaType.VIDEO || entry.other == OtherKind.AUDIO) {
             FilledTonalButton(onClick = { onPlay(entry) }) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
@@ -215,6 +260,316 @@ private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
 
 private const val DEFAULT_RATIO = 4f / 3f
 private const val MIN_RATIO = 3f / 4f
+
+/**
+ * A text file read a page of lines at a time (owner, 2027-01-01): the first page when it is shown, the next
+ * ones as the preview scrolls near the end of what is read, so a large log never loads whole.
+ */
+private class TextPages(private val file: File, private val fallback: Charset) {
+    val lines = mutableStateListOf<String>()
+    /** Per line: inside a Markdown code fence, or the fence itself. */
+    val fenced = mutableStateListOf<Boolean>()
+    var done by mutableStateOf(false)
+        private set
+    var binary by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    /** Bytes read so far and the file's size, for the scroll bar while the end isn't read yet. */
+    var readBytes by mutableLongStateOf(0L)
+        private set
+    var totalBytes by mutableLongStateOf(1L)
+        private set
+    private var reader: BufferedReader? = null
+    private var counter: CountingStream? = null
+    private var inFence = false
+
+    /** Reads the next page; call from one coroutine at a time. */
+    suspend fun more() {
+        if (done) return
+        val page = withContext(Dispatchers.IO) {
+            try {
+                val r = reader ?: open() ?: return@withContext null
+                val out = ArrayList<String>(PAGE_LINES)
+                while (out.size < PAGE_LINES) out.add(r.readLine()?.take(MAX_LINE_CHARS) ?: break)
+                out
+            } catch (e: IOException) {
+                Log.w(TAG, "Can't read ${file.path} for its preview", e)
+                failed = true
+                null
+            }
+        }
+        if (page == null) {
+            close()
+            done = true
+            return
+        }
+        for (l in page) {
+            val fence = l.trimStart().startsWith("```")
+            fenced.add(inFence || fence)
+            if (fence) inFence = !inFence
+        }
+        lines.addAll(page)
+        readBytes = counter?.count ?: 0L
+        if (page.size < PAGE_LINES) {
+            close()
+            done = true
+        }
+    }
+
+    /** The charset from the first bytes, as the editor decides it; null for a binary file. */
+    private fun open(): BufferedReader? {
+        totalBytes = file.length().coerceAtLeast(1L)
+        val head = ByteArray(HEAD_BYTES)
+        val n = FileInputStream(file).use { s ->
+            var total = 0
+            while (total < head.size) {
+                val r = s.read(head, total, head.size - total)
+                if (r < 0) break
+                total += r
+            }
+            total
+        }
+        val decoded = TextDecode.decodeFull(head, n, fallback, TextDecode.cyrillicDetector) ?: run {
+            binary = true
+            return null
+        }
+        val bomBytes = when {
+            !decoded.bom -> 0L
+            decoded.charset == Charsets.UTF_8 -> 3L
+            else -> 2L
+        }
+        val stream = CountingStream(FileInputStream(file)).also { it.skip(bomBytes) }
+        counter = stream
+        return BufferedReader(InputStreamReader(stream, decoded.charset)).also { reader = it }
+    }
+
+    fun close() {
+        try {
+            reader?.close()
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't close ${file.path}", e)
+        }
+        reader = null
+    }
+
+    companion object {
+        const val PAGE_LINES = 200
+        private const val HEAD_BYTES = 64 * 1024
+        private const val MAX_LINE_CHARS = 4000
+
+        /** Text and code files on this computer or phone; files in archives and on devices keep their picture. */
+        fun previews(e: FileEntry): Boolean =
+            e.type == MediaType.OTHER && e.other.hasTextPreview && !MtpPaths.isMtp(e.path) && !Archives.isInside(e.path)
+
+        fun isMarkdown(e: FileEntry): Boolean = FileTypes.extension(e.name)?.lowercase() in setOf("md", "markdown", "mdown", "mkd")
+    }
+}
+
+private class CountingStream(inner: InputStream) : FilterInputStream(inner) {
+    var count = 0L
+        private set
+
+    override fun read(): Int = super.read().also { if (it >= 0) count++ }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count += it }
+
+    override fun skip(n: Long): Long = super.skip(n).also { count += it }
+}
+
+/**
+ * The information panel's text preview (owner, 2027-01-01): the file's lines, read a page at a time as it
+ * scrolls, `Ctrl` + wheel or a pinch zooms. While it scrolls, line numbers and a scroll bar show in the
+ * panel's padding on either side, so the text itself never moves. Markdown shows formatted.
+ */
+@Composable
+private fun TextPreview(entry: FileEntry, width: Dp) {
+    val charset = LocalThumbnails.current.legacyCharset
+    val pages = remember(entry.path, entry.mtime) { TextPages(File(entry.path), charset) }
+    DisposableEffect(pages) { onDispose { pages.close() } }
+    val markdown = remember(entry.path) { TextPages.isMarkdown(entry) }
+    val list = rememberLazyListState()
+    var sizeSp by remember { mutableFloatStateOf(TEXT_SP) }
+    LaunchedEffect(pages) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+            while (!pages.done && pages.lines.size < last + TextPages.PAGE_LINES) pages.more()
+        }
+    }
+    var bars by remember { mutableStateOf(false) }
+    val scrolling = list.isScrollInProgress
+    LaunchedEffect(scrolling) {
+        if (scrolling) {
+            bars = true
+        } else {
+            delay(BARS_LINGER_MS)
+            bars = false
+        }
+    }
+    val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.35f).sp)
+    val numberColour = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        Modifier
+            .width(width)
+            .aspectRatio(MIN_RATIO)
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+            .textZoom { factor -> sizeSp = (sizeSp * factor).coerceIn(MIN_SP, MAX_SP) },
+    ) {
+        when {
+            pages.binary -> Text("Not a text file", Modifier.align(Alignment.Center), color = numberColour)
+            pages.failed && pages.lines.isEmpty() -> Text("Can't be read", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.error)
+        }
+        LazyColumn(state = list, contentPadding = PaddingValues(8.dp), modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(pages.lines) { i, line ->
+                Box(Modifier.fillMaxWidth()) {
+                    if (markdown) MarkdownLine(line, pages.fenced.getOrElse(i) { false }, sizeSp, mono) else Text(line.ifEmpty { " " }, style = mono)
+                    // Left of the box, in the panel's padding: the box's 8 dp and the gutter.
+                    if (bars && !markdown) {
+                        val digits = (i + 1).toString()
+                        Text(
+                            digits,
+                            style = mono.copy(fontSize = minOf(sizeSp, NUMBER_MAX_SP, GUTTER_DP * 1.6f / digits.length).sp, color = numberColour),
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.align(Alignment.TopStart).offset(x = -(8.dp + GUTTER_DP.dp + 1.dp)).width(GUTTER_DP.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (bars) {
+            val info = list.layoutInfo
+            val loaded = pages.lines.size.coerceAtLeast(1)
+            val share = if (pages.done) 1f else (pages.readBytes.toFloat() / pages.totalBytes).coerceIn(0.01f, 1f)
+            val totalLines = loaded / share
+            val thumb = (info.visibleItemsInfo.size / totalLines).coerceIn(0.05f, 1f)
+            val at = (list.firstVisibleItemIndex / totalLines).coerceIn(0f, 1f - thumb)
+            val colour = MaterialTheme.colorScheme.primary
+            // Right of the box, in the panel's padding.
+            Canvas(Modifier.align(Alignment.TopEnd).offset(x = 10.dp).width(4.dp).fillMaxHeight()) {
+                drawRoundRect(colour.copy(alpha = 0.2f), cornerRadius = CornerRadius(2.dp.toPx()))
+                drawRoundRect(colour, topLeft = Offset(0f, at * size.height), size = Size(size.width, thumb * size.height), cornerRadius = CornerRadius(2.dp.toPx()))
+            }
+        }
+    }
+}
+
+/** `Ctrl` + wheel and a two-finger pinch over the text; plain scrolls and single fingers go on to the list. */
+private fun Modifier.textZoom(onZoom: (Float) -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            when {
+                ev.type == PointerEventType.Scroll && ev.keyboardModifiers.isCtrlPressed -> {
+                    val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                    if (dy != 0f) onZoom(if (dy < 0) 1.1f else 1f / 1.1f)
+                    ev.changes.forEach { it.consume() }
+                }
+                ev.changes.count { it.pressed } >= 2 -> {
+                    val z = ev.calculateZoom()
+                    if (z != 1f) onZoom(z)
+                    ev.changes.forEach { it.consume() }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One line of a Markdown file as it reads (owner, 2027-01-01): headings, lists, quotes, rules, code blocks
+ * ([fenced]) and the inline marks. Lines are shown as they are in the file, not joined into paragraphs.
+ */
+@Composable
+private fun MarkdownLine(line: String, fenced: Boolean, sizeSp: Float, mono: TextStyle) {
+    val colours = MaterialTheme.colorScheme
+    val body = MaterialTheme.typography.bodyMedium.copy(fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.4f).sp)
+    val codeBg = colours.surfaceContainerHighest
+    val t = line.trim()
+    when {
+        fenced -> if (t.startsWith("```")) Spacer(Modifier.height(4.dp)) else Text(line.ifEmpty { " " }, style = mono, modifier = Modifier.fillMaxWidth().background(codeBg))
+        t.isEmpty() -> Spacer(Modifier.height((sizeSp * 0.6f).dp))
+        MD_RULE.matches(t) -> HorizontalDivider(Modifier.padding(vertical = 6.dp))
+        MD_HEADING.matches(t) -> {
+            val level = t.takeWhile { it == '#' }.length
+            val scale = when (level) {
+                1 -> 1.6f
+                2 -> 1.4f
+                3 -> 1.2f
+                else -> 1.05f
+            }
+            Text(
+                inlineMarkdown(t.drop(level).trim().trimEnd('#').trim(), codeBg, colours.primary),
+                style = body.copy(fontSize = (sizeSp * scale).sp, lineHeight = (sizeSp * scale * 1.3f).sp, fontWeight = FontWeight.Bold),
+                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+            )
+        }
+        t.startsWith(">") -> Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(colours.outline))
+            Text(inlineMarkdown(t.trimStart('>', ' '), codeBg, colours.primary), style = body.copy(color = colours.onSurfaceVariant), modifier = Modifier.padding(start = 8.dp))
+        }
+        MD_BULLET.matches(line) -> {
+            val indent = line.takeWhile { it == ' ' || it == '\t' }.length
+            val text = line.trimStart().drop(2)
+            // A task list's box: [ ] and [x].
+            val mark = when {
+                text.startsWith("[ ] ") -> "☐"
+                text.startsWith("[x] ", ignoreCase = true) -> "☑"
+                else -> "•"
+            }
+            Row(Modifier.padding(start = (indent * 4).dp)) {
+                Text(mark, style = body, modifier = Modifier.width((sizeSp * 1.4f).dp))
+                Text(inlineMarkdown(if (mark == "•") text else text.drop(4), codeBg, colours.primary), style = body)
+            }
+        }
+        MD_NUMBERED.matches(line) -> {
+            val indent = line.takeWhile { it == ' ' || it == '\t' }.length
+            val number = line.trimStart().takeWhile { it.isDigit() }
+            Row(Modifier.padding(start = (indent * 4).dp)) {
+                Text("$number.", style = body, modifier = Modifier.width((sizeSp * (number.length + 1.2f)).dp))
+                Text(inlineMarkdown(line.trimStart().drop(number.length + 1).trim(), codeBg, colours.primary), style = body)
+            }
+        }
+        t.startsWith("|") -> Text(line, style = mono)
+        else -> Text(inlineMarkdown(line.trim(), codeBg, colours.primary), style = body)
+    }
+}
+
+/** `code`, **bold**, *italic*, links and images of a Markdown line as styled text. */
+private fun inlineMarkdown(s: String, codeBg: Color, link: Color): AnnotatedString = buildAnnotatedString {
+    var at = 0
+    for (m in MD_INLINE.findAll(s)) {
+        append(s.substring(at, m.range.first))
+        val g = m.groups
+        when {
+            g[1] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) { append(g[1]!!.value) }
+            g[2] != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[2]!!.value) }
+            g[3] != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[3]!!.value) }
+            g[4] != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[4]!!.value) }
+            g[5] != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[5]!!.value) }
+            g[6] != null -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(g[6]!!.value) }
+            g[7] != null -> withStyle(SpanStyle(color = link)) { append("🖼 " + g[7]!!.value) }
+            g[8] != null -> withStyle(SpanStyle(color = link, textDecoration = TextDecoration.Underline)) { append(g[8]!!.value) }
+        }
+        at = m.range.last + 1
+    }
+    append(s.substring(at))
+}
+
+private val MD_HEADING = Regex("#{1,6}(\\s.*)?")
+private val MD_RULE = Regex("([-*_])(\\s*\\1){2,}")
+private val MD_BULLET = Regex("[ \\t]*[-*+]\\s.*")
+private val MD_NUMBERED = Regex("[ \\t]*\\d{1,9}[.)]\\s.*")
+private val MD_INLINE = Regex(
+    "`([^`]+)`|\\*\\*(.+?)\\*\\*|__(.+?)__|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|~~(.+?)~~|!\\[([^\\]]*)]\\([^)]*\\)|\\[([^\\]]+)]\\([^)]*\\)",
+)
+
+private const val TEXT_SP = 12f
+private const val MIN_SP = 6f
+private const val MAX_SP = 32f
+private const val NUMBER_MAX_SP = 10f
+/** The line numbers' column, inside the panel's 16 dp padding. */
+private const val GUTTER_DP = 14f
+private const val BARS_LINGER_MS = 1200L
 
 @Composable
 private fun Rows(rows: List<Pair<String, String>>) {
