@@ -148,7 +148,8 @@ fun DetailsHeader(sort: SortSpec, columns: DetailsColumns, onSort: (SortBy, desc
         }
     }
     Surface(tonalElevation = 2.dp, modifier = modifier.fillMaxWidth().height(DETAILS_HEADER_HEIGHT)) {
-        Row(Modifier.padding(start = THUMB_W + 12.dp)) {
+        // The rows' cells end 8 dp before the edge: the grid's edge (2 dp) and the row's padding (6 dp).
+        Row(Modifier.padding(start = THUMB_W + 12.dp, end = 8.dp)) {
             Box(Modifier.weight(1f)) { Heading("Name", SortBy.NAME, null, firstDescending = false) }
             if (columns.size) Heading("Size", SortBy.SIZE, SIZE_W, firstDescending = true)
             if (columns.dimensions) Heading("Dimensions", null, DIMENSIONS_W, firstDescending = false)
