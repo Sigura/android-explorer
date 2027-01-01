@@ -1113,6 +1113,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                     if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) }, listed = entries.takeIf { inRecent })
                 },
                 modifier = Modifier.fillMaxWidth().weight(1f),
+                displayPath = vm::displayPath,
             )
             if (operations.isNotEmpty()) {
                 HorizontalDivider()
