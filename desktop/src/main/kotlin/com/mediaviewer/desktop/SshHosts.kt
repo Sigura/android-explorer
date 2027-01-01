@@ -363,14 +363,15 @@ class SshHosts(
     /**
      * Mounts a Docker container's `/` under [name] ([DockerMounts.name]) with `sshfs -o passive`, which speaks SFTP over
      * its own input and output: [serve] answers it on a thread of its own until sshfs ends (at the unmount), then
-     * [onEnd] runs. Files show as the user's own (`uid`, `gid`). Throws [IOException] with the reason.
+     * [onEnd] runs. Files show as the user's own (`uid`, `gid`). [readOnly]: the kernel checks the modes [serve] gives
+     * (`default_permissions`), so a write is refused at once, not after a copy. Throws [IOException] with the reason.
      */
-    suspend fun mountServed(name: String, serve: (InputStream, java.io.OutputStream) -> Unit, onEnd: () -> Unit): String = mountAt(name) { dir ->
+    suspend fun mountServed(name: String, serve: (InputStream, java.io.OutputStream) -> Unit, onEnd: () -> Unit, readOnly: Boolean = false): String = mountAt(name) { dir ->
         runInterruptible(Dispatchers.IO) {
             if (isMounted(name)) fusermount(dir, lazy = true)
             if (!dir.isDirectory && !dir.mkdirs()) throw IOException("can't create ${dir.path}")
             // transform_symlinks: an absolute link points inside the container's mount, not at this computer's files.
-            val options = "passive,transform_symlinks,uid=${uid()},gid=${gid()}"
+            val options = "passive,transform_symlinks,uid=${uid()},gid=${gid()}" + if (readOnly) ",default_permissions" else ""
             val p = runner.start(listOf("sshfs", "$name:/", dir.path, "-f", "-o", options))
             if (p == null) {
                 onEnd()

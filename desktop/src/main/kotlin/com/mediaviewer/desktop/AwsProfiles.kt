@@ -11,7 +11,14 @@ import com.mediaviewer.data.aws.AwsReasons
 import com.mediaviewer.data.aws.AwsRules
 import com.mediaviewer.data.aws.AwsSignIn
 import com.mediaviewer.data.aws.AwsSource
+import com.mediaviewer.data.aws.AwsCredentials
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.aws.AwsState
+import com.mediaviewer.data.aws.S3Files
+import com.mediaviewer.data.sftp.SftpServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import com.mediaviewer.data.aws.S3Parse
 import com.mediaviewer.platform.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,6 +79,9 @@ class AwsProfiles(
     private val cacheFile: File? = File(DesktopPaths.cache, "aws-instances.tsv"),
     private val timeouts: Timeouts = Timeouts(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Where buckets are mounted, beside the SSH hosts; null without sshfs. */
+    private val mounts: SshHosts? = null,
+    private val uploads: File = File(DesktopPaths.cache, "aws-uploads"),
 ) : AwsSource {
     /** In ms; tests shorten them. */
     data class Timeouts(
@@ -164,7 +174,7 @@ class AwsProfiles(
         return Answer(r?.out.orEmpty(), AwsReasons.of(r?.exit, r?.err.orEmpty(), denied, timeoutMs))
     }
 
-    /** Blocking: the account, then the running instances of every enabled region. */
+    /** Blocking: the account, then its buckets and the running instances of every enabled region, at once. */
     private fun check(profile: String): AwsProfile {
         val id = call(AwsCommands.identity(profile), timeouts.remote)
         id.error?.let { e ->
@@ -172,11 +182,20 @@ class AwsProfiles(
             return AwsProfile(profile, error = e)
         }
         val account = AwsParse.account(id.out) ?: return AwsProfile(profile, error = AwsError(AwsState.FAILED, "no account in the AWS CLI's answer"))
+        val buckets = pool.submit(Callable { call(AwsCommands.buckets(profile), timeouts.remote, AwsState.NO_BUCKET_PERMISSION) })
+        val (instances, instancesError) = instancesOf(profile)
+        val b = buckets.get()
+        return AwsProfile(
+            profile, account, instances = instances, instancesError = instancesError,
+            buckets = if (b.error == null) S3Parse.buckets(b.out) else emptyList(), bucketsError = b.error,
+        )
+    }
+
+    /** The running instances of every enabled region, sorted, or why none could be listed. */
+    private fun instancesOf(profile: String): Pair<List<AwsInstance>, AwsError?> {
         val own = call(AwsCommands.region(profile), timeouts.local).takeIf { it.error == null }?.let { AwsParse.region(it.out) }
         val rs = call(AwsCommands.regions(profile, own ?: AwsCommands.DEFAULT_REGION), timeouts.remote, AwsState.NO_INSTANCE_PERMISSION)
-        rs.error?.let { e ->
-            return AwsProfile(profile, account, instancesError = e)
-        }
+        rs.error?.let { e -> return emptyList<AwsInstance>() to e }
         val regions = AwsParse.regions(rs.out)
         val results: List<Future<Pair<List<AwsInstance>?, AwsError?>>> = regions.map { r ->
             pool.submit<Pair<List<AwsInstance>?, AwsError?>> {
@@ -190,7 +209,7 @@ class AwsProfiles(
         val failed = answers.mapNotNull { it.second }
         if (failed.isNotEmpty()) Log.d(TAG, "$profile: ${failed.size} of ${regions.size} regions failed: ${failed.first().text}")
         val error = if (regions.isNotEmpty() && failed.size == regions.size) failed.first() else null
-        return AwsProfile(profile, account, instances = AwsRules.sortInstances(instances), instancesError = error)
+        return AwsRules.sortInstances(instances) to error
     }
 
     /** A running `aws sso login`; its place is taken before the process starts, so one that ends at once still frees it. */
@@ -258,6 +277,31 @@ class AwsProfiles(
         if (r != null) r.close() else setSignIn(profile, null)
     }
 
+    private val credentialsCache = ConcurrentHashMap<String, AwsCredentials>()
+
+    /**
+     * [profile]'s credentials for S3, from `aws configure export-credentials` (CLI 2.9+): kept in memory only, until
+     * [CREDENTIALS_MARGIN_MS] before they expire or [fresh] asks for new ones. Blocking; throws [IOException] with the reason.
+     */
+    private fun credentials(profile: String, fresh: Boolean): AwsCredentials {
+        if (!fresh) credentialsCache[profile]?.takeIf { c -> c.expiresAt.let { it == null || it - clock() > CREDENTIALS_MARGIN_MS } }?.let { return it }
+        val r = call(AwsCommands.exportCredentials(profile), timeouts.remote)
+        r.error?.let { throw IOException("no credentials for $profile: ${it.text}") }
+        val c = AwsParse.credentials(r.out) ?: throw IOException("the AWS CLI gave no credentials for $profile (it needs version 2.9 or later)")
+        credentialsCache[profile] = c
+        return c
+    }
+
+    override suspend fun mount(profile: String, bucket: String): String {
+        val m = mounts ?: throw IOException("browsing a bucket needs sshfs (the sshfs package)")
+        if ('/' in profile) throw IOException("a profile whose name has a / can't have a folder")
+        val region = _accounts.value.profiles.firstOrNull { it.name == profile }?.buckets?.firstOrNull { it.name == bucket }?.region
+        // Fetched first, so a profile that can't give them fails here with the CLI's reason, not as a folder that won't list.
+        runInterruptible(Dispatchers.IO) { credentials(profile, fresh = false) }
+        val files = S3Files(bucket, region, { fresh -> credentials(profile, fresh) })
+        return m.mountServed(AwsMounts.name(profile, bucket), serve = { input, output -> SftpServer(files, uploads).serve(input, output) }, onEnd = {}, readOnly = true)
+    }
+
     /** Ends every sign-in still waiting for the browser: on quitting, `aws sso login` would wait on after the app. */
     fun close() {
         signIns.values.forEach { it.close() }
@@ -270,3 +314,6 @@ class AwsProfiles(
 }
 
 private const val MAX_RUNNING = 8
+
+/** Credentials this close to their expiry are fetched again: a listing or a read may take a while. */
+private const val CREDENTIALS_MARGIN_MS = 5 * 60_000L

@@ -126,6 +126,28 @@ class AwsProfilesTest {
     }
 
     @Test
+    fun bucketsWithTheirRegions() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "dev\nnobuckets\n", "")
+        for (p in listOf("dev", "nobuckets")) {
+            r.staticProfile(p, "111111111111")
+            r.answers[r.key("ec2 describe-regions", p, "eu-central-1")] = regions()
+        }
+        r.answers[r.key("s3api list-buckets", "dev")] =
+            SshRunner.Result(0, """{"Buckets": [{"Name": "logs", "CreationDate": "2024-01-01T00:00:00+00:00", "BucketRegion": "eu-west-1"}], "Owner": {"ID": "x"}}""", "")
+        r.answers[r.key("s3api list-buckets", "nobuckets")] =
+            SshRunner.Result(254, "", "\naws: [ERROR]: An error occurred (AccessDenied) when calling the ListBuckets operation: Access Denied\n")
+        val aws = profiles(r)
+        aws.refresh(false)
+        val by = aws.accounts.value.profiles.associateBy { it.name }
+        assertEquals(listOf(com.mediaviewer.data.aws.AwsBucket("logs", "eu-west-1")), by["dev"]!!.buckets)
+        assertEquals(AwsState.NO_BUCKET_PERMISSION, by["nobuckets"]!!.bucketsError?.state)
+        // With a page size, so S3 says each bucket's region.
+        assertTrue(r.calls.first { it.take(2) == listOf("s3api", "list-buckets") }.containsAll(listOf("--page-size", "1000")))
+        assertEquals(listOf("logs"), profiles(FakeRunner()).accounts.value.profiles.flatMap { p -> p.buckets.map { it.name } })
+    }
+
+    @Test
     fun reasonsPerProfile() {
         val r = FakeRunner()
         r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "sso\nmfa\ndenied\nslow\n", "")

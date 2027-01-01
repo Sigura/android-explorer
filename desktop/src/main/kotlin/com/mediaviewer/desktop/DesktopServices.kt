@@ -93,8 +93,8 @@ class DesktopServices : AppServices {
     /** Docker containers of this computer and the SSH hosts (spec §5.2 item 9). */
     override val docker = DockerHosts(mounts = ssh.takeIf { it.available })
 
-    /** AWS profiles and their instances through the AWS CLI (spec §5.2 item 10). */
-    override val aws = AwsProfiles()
+    /** AWS profiles, their instances and buckets through the AWS CLI (spec §5.2 item 10). */
+    override val aws = AwsProfiles(mounts = ssh.takeIf { it.available })
 
     /** Drives, and the mounted SSH hosts, so the location bar names the host and Up stops at its home folder. */
     override val volumes: VolumeSource = object : VolumeSource {
