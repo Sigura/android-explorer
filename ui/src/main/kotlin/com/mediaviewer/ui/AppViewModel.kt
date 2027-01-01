@@ -162,6 +162,13 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         return HostPaths.display(path, name, hosts.folderOf(name))
     }
 
+    /** The host or container [path] is on when it isn't connected (`anton`, `docker:web`); null when it is, or [path] is local. */
+    fun notConnected(path: String): String? {
+        val hosts = remoteHosts ?: return null
+        val name = hosts.hostOf(path) ?: return null
+        return if (name in hosts.connected.value) null else HostPaths.label(name)
+    }
+
     /** What the user typed in the location bar, as a path here; null for a host path that would leave its mount. */
     fun localPath(text: String): String? {
         val hosts = remoteHosts ?: return text

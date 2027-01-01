@@ -13,6 +13,9 @@ object HostPaths {
     fun prefix(name: String): String =
         DockerMounts.parse(name)?.let { t -> (t.host?.let { "$it:" } ?: "") + "docker:" + t.container + ":" } ?: "$name:~"
 
+    /** The mount named [name] in the user's words: `anton`, `docker:web`, `nas:docker:web`. */
+    fun label(name: String): String = prefix(name).removeSuffix(":~").removeSuffix(":")
+
     /** [path] under [folder], the mount folder of [name], as the user reads it; [path] itself when it isn't under it. */
     fun display(path: String, name: String, folder: String): String {
         if (!inside(folder, path)) return path

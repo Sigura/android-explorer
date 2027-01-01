@@ -1009,6 +1009,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop),
                 toDisplay = vm::displayPath,
                 toLocal = vm::localPath,
+                notConnected = vm::notConnected,
             )
         }
 

@@ -59,6 +59,8 @@ fun LocationBar(
     modifier: Modifier = Modifier,
     toDisplay: (String) -> String = { it },
     toLocal: (String) -> String? = { it },
+    /** The host a missing path is on when that host isn't connected: the path may well be there. */
+    notConnected: (String) -> String? = { null },
 ) {
     val home = remember { System.getProperty("user.home").orEmpty().ifEmpty { "/" } }
     fun shownFolder(path: String) = toDisplay(path).let { if (it.endsWith("/")) it else "$it/" }
@@ -112,7 +114,7 @@ fun LocationBar(
         when {
             f.isDirectory -> onOpen(path, null)
             f.isFile -> onOpen(f.parent ?: "/", path)
-            else -> error = "No such folder: ${toDisplay(path)}"
+            else -> error = notConnected(path)?.let { "$it is not connected" } ?: "No such folder: ${toDisplay(path)}"
         }
     }
 
