@@ -185,6 +185,13 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
             MouseEvent(component, MouseEvent.MOUSE_DRAGGED, press.`when`, InputEvent.BUTTON1_DOWN_MASK, at.x, at.y, 1, false, MouseEvent.BUTTON1)
         }
         val recognizer = object : DragGestureRecognizer(DragSource.getDefaultDragSource(), component, DnDConstants.ACTION_COPY_OR_MOVE) {
+            // AWT takes the drag's trigger from the recognizer's own events, not from the DragGestureEvent's list:
+            // without them startDrag throws "null trigger" and nothing is dragged.
+            init {
+                appendEvent(press)
+                appendEvent(moved)
+            }
+
             override fun registerListeners() = Unit
             override fun unregisterListeners() = Unit
         }
