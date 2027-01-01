@@ -530,7 +530,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     // The profile's name when there are several; "not updated: no network" when its list is an earlier check's.
                     val heading = listOfNotNull(p.name.takeIf { awsShown.size > 1 }, p.notUpdated?.let { AwsRules.notUpdated(it) }).joinToString(" · ")
                     if (heading.isNotEmpty()) item(key = "ap:${p.name}") { AwsProfileTitle(heading, accountTint(p.account, awsHues)) }
-                    items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i -> AwsInstanceRow(vm, i, accountTint(p.account, awsHues), hosts) { copyAndSay(it) } }
+                    items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i -> AwsInstanceRow(vm, i, accountTint(p.account, awsHues), hosts, checking = p.checking) { copyAndSay(it) } }
                 }
             }
         }
