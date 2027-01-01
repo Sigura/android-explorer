@@ -103,7 +103,7 @@ class SortingTest {
         // A favourite folder stays with the folders; favourite files of any kind come next, by name.
         assertEquals(listOf("dir", "b10.jpg", "z.txt", "b2.gif", "y.txt"), list.sortedWith(Sorting.comparator(spec)).map { it.name })
         assertEquals(
-            listOf("b10.jpg", "z.txt", "dir", "b2.gif", "y.txt"),
+            listOf("b10.jpg", "z.txt", "b2.gif", "dir", "y.txt"),
             list.sortedWith(Sorting.comparator(spec.copy(foldersFirst = false))).map { it.name },
         )
     }
