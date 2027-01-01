@@ -106,17 +106,26 @@ private fun rememberShownAfterDelay(busy: Busy?): Boolean {
  * Non-modal wait indicator (README §2.1): appears after ~300 ms, shows the elapsed time after 3 s,
  * and has a Stop button. Back / Esc also stop it (handled by the caller).
  */
+/** [busy]'s label, with the elapsed time once it has lasted 3 s (README §2.1); counted only while [visible]. */
 @Composable
-fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier) {
-    val visible = rememberShownAfterDelay(busy)
+private fun rememberBusyText(busy: Busy?, visible: Boolean): String {
     var elapsed by remember { mutableLongStateOf(0L) }
     LaunchedEffect(busy?.id, visible) {
+        elapsed = 0L
         if (busy == null || !visible) return@LaunchedEffect
         while (true) {
             elapsed = com.mediaviewer.platform.SystemClock.uptimeMillis() - busy.startedAt
             delay(500)
         }
     }
+    val label = busy?.label.orEmpty()
+    return if (elapsed >= 3000) "$label  ${elapsed / 1000} s" else label
+}
+
+@Composable
+fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    val visible = rememberShownAfterDelay(busy)
+    val text = rememberBusyText(busy, visible)
     AnimatedVisibility(visible && busy != null, modifier = modifier, enter = fadeIn(), exit = fadeOut()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, shadowElevation = 6.dp) {
@@ -131,9 +140,8 @@ fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier
                     } else {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
                     }
-                    val label = busy?.label.orEmpty()
                     Text(
-                        if (elapsed >= 3000) "$label  ${elapsed / 1000} s" else label,
+                        text,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 360.dp),
@@ -149,15 +157,37 @@ fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier
  * The desktop's wait indicator (owner, 2027-01-01): a thin line along the bottom of the window, as the slideshow's, with
  * the operation and Stop above its right end; after ~300 ms, like [WaitIndicator], so quick operations show nothing.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BusyLine(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier) {
     val visible = rememberShownAfterDelay(busy)
+    val text = rememberBusyText(busy, visible)
     if (!visible || busy == null) return
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Surface(shape = MaterialTheme.shapes.small, tonalElevation = 3.dp, modifier = Modifier.padding(8.dp)) {
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(busy.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.widthIn(max = 360.dp))
-                TextButton(onClick = onStop) { Text("Stop") }
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 360.dp),
+                )
+                // As TipIconButton: the tooltip after half a second of hover.
+                val tip = rememberTooltipState()
+                val interaction = remember { MutableInteractionSource() }
+                val hovered by interaction.collectIsHoveredAsState()
+                LaunchedEffect(hovered) {
+                    if (hovered) {
+                        delay(500)
+                        tip.show()
+                    } else {
+                        tip.dismiss()
+                    }
+                }
+                TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), tooltip = { PlainTooltip { Text("Stop (Esc)") } }, state = tip) {
+                    TextButton(onClick = onStop, interactionSource = interaction, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) { Text("Stop") }
+                }
             }
         }
         val p = busy.progress
