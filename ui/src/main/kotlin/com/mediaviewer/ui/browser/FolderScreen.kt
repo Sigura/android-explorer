@@ -4,6 +4,7 @@ import com.mediaviewer.ui.common.ConfirmDialog
 import com.mediaviewer.ui.theme.HostTint
 import com.mediaviewer.data.thumbs.Heavy
 import com.mediaviewer.domain.TextFormat
+import com.mediaviewer.domain.TileSpacing
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.canPrint
 import androidx.compose.animation.AnimatedVisibility
@@ -792,6 +793,11 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
         layout[0] = tileDp
         layout[1] = columns
         val cellW = maxWidth / columns
+        // Room for the focused tile, which grows: a margin in each cell and wider sides (TileSpacing), in whole pixels.
+        fun ceilDp(dp: Float) = with(density) { kotlin.math.ceil(dp.dp.toPx()).toDp() }
+        val gridCell = (maxWidth - GRID_EDGE * 2 - GRID_GAP * (columns - 1)) / columns
+        val tileMargin = if (details) 0.dp else ceilDp(TileSpacing.margin(gridCell.value, GRID_GAP.value))
+        val gridEdge = if (details) GRID_EDGE else ceilDp(TileSpacing.edge(gridCell.value, tileMargin.value, GRID_EDGE.value))
         // Rows of the details view show a small thumbnail: decoded small, many to a screen.
         val thumbW = if (details) 64.dp else cellW
         val sizePx = with(density) { IntSize(thumbW.roundToPx(), (thumbW * 0.75f).roundToPx()) }
@@ -821,9 +827,9 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = grid,
-                contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + 8.dp + miniHeight + statusH),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalArrangement = Arrangement.spacedBy(if (details) 1.dp else 3.dp),
+                contentPadding = PaddingValues(start = gridEdge, end = gridEdge, top = statusTop + TOP_BAR_HEIGHT + headerH, bottom = navBottom + 8.dp + miniHeight + statusH),
+                horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
+                verticalArrangement = Arrangement.spacedBy(if (details) 1.dp else GRID_GAP),
                 modifier = Modifier
                     .fillMaxSize()
                     .onGloballyPositioned { browser.gridOrigin = it.positionInRoot() }
@@ -840,7 +846,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             ) {
                 if (hasUp) item(key = BACK_KEY, contentType = "back") {
                     if (details) DetailsBackRow(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
-                    else BackTile(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.aspectRatio(4f / 3f))
+                    else BackTile(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.padding(tileMargin).aspectRatio(4f / 3f))
                 }
                 items(entries, key = { it.path }, contentType = { if (details) "row" else it.type }) { e ->
                     if (details) {
@@ -864,7 +870,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         } else {
                             null
                         },
-                        modifier = Modifier.aspectRatio(4f / 3f),
+                        modifier = Modifier.padding(tileMargin).aspectRatio(4f / 3f),
                     )
                 }
             }
@@ -1127,6 +1133,9 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
 }
 
 internal val TOP_BAR_HEIGHT = 44.dp
+/** The grid's gap between tiles, and its least padding at the sides. */
+private val GRID_GAP = 3.dp
+private val GRID_EDGE = 2.dp
 private val STATUS_HEIGHT = 24.dp
 
 /**

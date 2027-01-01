@@ -2,6 +2,7 @@ package com.mediaviewer.ui.browser
 
 import com.mediaviewer.data.thumbs.Heavy
 import com.mediaviewer.domain.TextFormat
+import com.mediaviewer.domain.TileSpacing
 import com.mediaviewer.ui.common.canPrint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -198,7 +199,7 @@ fun TileFrame(
     /** A horizontal swipe scrubs; off for folders, which cycle their previews on their own. */
     swipeScrub: Boolean = scrubbable,
     /** How much a focused tile grows; rows of the details view don't. */
-    focusScale: Float = 1.05f,
+    focusScale: Float = TileSpacing.FOCUS_SCALE,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val selected = entry != null && entry.path in browser.selection
