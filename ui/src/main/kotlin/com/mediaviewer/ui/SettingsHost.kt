@@ -35,6 +35,11 @@ interface SettingsHost {
 
     /** Settings → AWS: Refresh. */
     fun refreshAws(force: Boolean) {}
+
+    /** Settings → AWS: Sign in and Cancel on an SSO profile whose session expired. */
+    fun signInAws(profile: String) {}
+
+    fun cancelAwsSignIn(profile: String) {}
 }
 
 /** The editor's font for code: JetBrains Mono when `bundled`, else the system monospace. */

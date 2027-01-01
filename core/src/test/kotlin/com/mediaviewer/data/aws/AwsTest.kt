@@ -157,6 +157,16 @@ class AwsTest {
     }
 
     @Test
+    fun whatASignInSays() {
+        assertEquals("SSO session expired: opens the AWS sign-in page in the browser", AwsRules.signInText(null))
+        assertEquals("Starting the sign-in…", AwsRules.signInText(AwsSignIn()))
+        assertEquals("Code ABCD-EFGH · confirm in the browser: https://device.sso.eu-west-1.amazonaws.com/", AwsRules.signInText(AwsSignIn("https://device.sso.eu-west-1.amazonaws.com/", "ABCD-EFGH")))
+        assertEquals("Confirm in the browser: https://oidc.eu-west-1.amazonaws.com/authorize", AwsRules.signInText(AwsSignIn("https://oidc.eu-west-1.amazonaws.com/authorize")))
+        assertEquals("Signed in, checking…", AwsRules.signInText(AwsSignIn(signedIn = true)))
+        assertEquals("Sign-in failed: bad start url", AwsRules.signInText(AwsSignIn(error = "bad start url")))
+    }
+
+    @Test
     fun offlineChecksKeepTheLastInstances() {
         val web = AwsInstance("i-1", "web-1", "eu-central-1")
         val old = AwsProfile("dev", "111111111111", instances = listOf(web), checking = true)

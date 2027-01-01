@@ -1579,6 +1579,10 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** AWS profiles, when the home screen opens (at most every 5 minutes) and on Refresh ([force]) (spec §5.2 item 10). */
     override fun refreshAws(force: Boolean) = awsUi.refresh(force)
 
+    override fun signInAws(profile: String) = awsUi.signIn(profile)
+
+    override fun cancelAwsSignIn(profile: String) = awsUi.cancelSignIn(profile)
+
     /** SSH hosts checked for Docker after a mount in this run: the first mount checks a host Docker wasn't found on yet. */
     private val dockerChecked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 

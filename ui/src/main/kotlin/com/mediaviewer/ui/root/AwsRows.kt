@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.aws.AwsInstance
+import com.mediaviewer.data.aws.AwsRules
 import com.mediaviewer.data.aws.AwsSignIn
 import com.mediaviewer.data.aws.AwsSsh
 import com.mediaviewer.data.ssh.RemoteHost
@@ -103,15 +104,7 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, host
 internal fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
     val platform = LocalUiPlatform.current
     val uri = LocalUriHandler.current
-    val subtitle = when {
-        s == null -> "SSO session expired: opens the AWS sign-in page in the browser"
-        s.error != null -> "Sign-in failed: ${s.error}"
-        s.signedIn -> "Signed in, checking…"
-        s.url == null -> "Starting the sign-in…"
-        // The code first: the page's address is long and may be cut.
-        s.code != null -> "Code ${s.code} · confirm in the browser: ${s.url}"
-        else -> "Confirm in the browser: ${s.url}"
-    }
+    val subtitle = AwsRules.signInText(s)
     val running = s != null && s.error == null && !s.signedIn
     val checking = s?.signedIn == true
     val copyLink = s?.url?.let { u -> { platform.copyPath(u) } }
