@@ -297,9 +297,14 @@ class AwsProfiles(
         if ('/' in profile) throw IOException("a profile whose name has a / can't have a folder")
         val region = _accounts.value.profiles.firstOrNull { it.name == profile }?.buckets?.firstOrNull { it.name == bucket }?.region
         // Fetched first, so a profile that can't give them fails here with the CLI's reason, not as a folder that won't list.
-        runInterruptible(Dispatchers.IO) { credentials(profile, fresh = false) }
-        val files = S3Files(bucket, region, { fresh -> credentials(profile, fresh) })
-        return m.mountServed(AwsMounts.name(profile, bucket), serve = { input, output -> SftpServer(files, uploads).serve(input, output) }, onEnd = {}, readOnly = true)
+        runInterruptible(Dispatchers.IO) {
+            credentials(profile, fresh = false)
+            if (!uploads.isDirectory && !uploads.mkdirs()) throw IOException("can't create ${uploads.path}")
+        }
+        val name = AwsMounts.name(profile, bucket)
+        _accounts.update { it.copy(readOnlyBuckets = it.readOnlyBuckets - name) }
+        val files = S3Files(bucket, region, { fresh -> credentials(profile, fresh) }, onReadOnly = { why -> _accounts.update { it.copy(readOnlyBuckets = it.readOnlyBuckets + (name to why)) } })
+        return m.mountServed(name, serve = { input, output -> SftpServer(files, uploads).serve(input, output) }, onEnd = {}, checkModes = true)
     }
 
     /** Ends every sign-in still waiting for the browser: on quitting, `aws sso login` would wait on after the app. */

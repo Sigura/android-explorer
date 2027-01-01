@@ -204,6 +204,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.draggable
 import com.mediaviewer.data.fs.Archives
 import com.mediaviewer.data.fs.TrashPaths
+import com.mediaviewer.data.ssh.HostPaths
 import androidx.compose.material.icons.rounded.DeleteForever
 
 const val BACK_KEY = ".."
@@ -285,12 +286,14 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // The system trash (owner, 2027-01-01): read-only as a device folder is; items go back or go for good.
     val inTrash = TrashPaths.isTrash(listing.path)
     val remote = MtpPaths.isMtp(listing.path) || inArchive || inTrash
-    // An AWS bucket (spec §5.2 item 10): read-only in this stage, so nothing is made, dropped, renamed, moved or deleted there.
-    val inBucket = remember(listing.path) { vm.hostOf(listing.path)?.let(AwsMounts::parse) != null }
+    // An AWS bucket (spec §5.2 item 10) S3 refused a change in: S3's reason; nothing is made, dropped, renamed, moved or deleted there.
+    val awsAccounts by vm.awsUi.accounts.collectAsState()
+    val bucketReadOnly = vm.hostOf(listing.path)?.takeIf { AwsMounts.parse(it) != null }?.let { awsAccounts.readOnlyBuckets[it] }
+    val readOnlyBucket = bucketReadOnly != null
     // Archives other than RAR take new, pasted, dropped, renamed and deleted entries (todo §14.12).
     val archiveWritable by produceState(false, listing.path) { if (inArchive) value = withContext(Dispatchers.IO) { Archives.isWritable(listing.path) } }
     // Where files can be made and dropped: any local folder, or an archive that can be written.
-    val writable = (!remote || archiveWritable) && !inBucket
+    val writable = (!remote || archiveWritable) && !readOnlyBucket
     // Recent files (todo §12.1): real files from many folders, so nothing is made or dropped here.
     val inRecent = RecentPaths.isRecent(listing.path)
     // Settings → Performance: Off everywhere, or Auto on a drive or SSH host that reads slowly (HeavyWork).
@@ -299,7 +302,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
     val makeIn = when {
-        inTrash || inBucket -> null
+        inTrash || readOnlyBucket -> null
         inArchive -> listing.path.takeIf { archiveWritable }
         inRecent -> realFolder
         else -> listing.path
@@ -483,7 +486,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             when (folders) { 0 -> null; 1 -> "1 folder"; else -> "$folders folders" },
             when (files) { 0 -> null; 1 -> "1 file"; else -> "$files files" },
         ).joinToString(" and ")
-        val host = browser.host
+        val host = browser.host?.let(HostPaths::label)
         ConfirmDialog(
             title = if (list.size == 1) "Delete ${list[0].name}?" else "Delete $what?",
             text = "Deleted for good on $host: there is no trash and no Undo." + (if (folders > 0) " Everything in ${if (folders == 1) "the folder" else "the folders"} goes too." else ""),
@@ -732,7 +735,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         platform.copyFiles(browser.keyTargets())
                         true
                     }
-                    ctrl && ev.key == Key.X && (!remote || archiveWritable) && !inBucket && !inRecent -> vm.cut(browser.keyTargets()).let { true }
+                    ctrl && ev.key == Key.X && (!remote || archiveWritable) && !readOnlyBucket && !inRecent -> vm.cut(browser.keyTargets()).let { true }
                     ctrl && ev.key == Key.V && writable && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     ev.key == Key.Delete && inTrash -> { browser.confirmPurge = browser.keyTargets().ifEmpty { null }; true }
@@ -905,7 +908,8 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         // How much room the drive has left, beside what this folder takes.
                         (if (usage != null) Volumes.rootOf(listing.path, volumes)?.let { v -> " · ${TextFormat.size(v.freeBytes)} free of ${TextFormat.size(v.totalBytes)}" }.orEmpty() else "") +
                         // The tiles carry no git marks: the counts say what the details view (Ctrl+2) would mark.
-                        GitMarks.summary(entries.mapNotNull { gitMarks[it.name] }).let { if (it.isEmpty()) "" else " · $it" },
+                        GitMarks.summary(entries.mapNotNull { gitMarks[it.name] }).let { if (it.isEmpty()) "" else " · $it" } +
+                        (bucketReadOnly?.let { " · Read-only: $it" } ?: ""),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -980,7 +984,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                     else Volumes.rootOf(listing.path, volumes),
                     settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent, realFolder = realFolder,
                     trash = inTrash,
-                    bucket = inBucket,
+                    bucket = readOnlyBucket,
                     onEmptyTrash = { browser.confirmPurge = listed.ifEmpty { null } },
                     writableArchive = archiveWritable,
                     play = if (canPlay) ({ listen(false) }) else null,
@@ -1326,7 +1330,7 @@ private fun TopBar(
     panelButton: Boolean = false,
     /** The system trash: its own crumb, and *Empty trash* ([onEmptyTrash]) instead of New. */
     trash: Boolean = false,
-    /** An AWS bucket, read-only: nothing new can be made in it. */
+    /** An AWS bucket S3 refused a change in: nothing new can be made in it. */
     bucket: Boolean = false,
     onEmptyTrash: () -> Unit = {},
     /** The disk usage view's button, on or off; null where nothing can be counted (devices, archives, recent files). */
