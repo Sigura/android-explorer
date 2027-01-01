@@ -80,6 +80,7 @@ import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.editor.EditorScreen
 import com.mediaviewer.ui.search.SearchScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
+import com.mediaviewer.ui.browser.LocalWindowShown
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.root.HostKeyDialog
@@ -266,6 +267,7 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
                 LocalUiPlatform provides w.platform,
                 LocalSlideshowPlatform provides slideshow,
                 LocalPdfPlatform provides DesktopPdfPlatform,
+                LocalWindowShown provides { !windowState.isMinimized },
             ) {
                 DesktopRoot(vm, w.platform)
                 w.apps.choice.collectAsState().value?.let { AppChooser(it) }

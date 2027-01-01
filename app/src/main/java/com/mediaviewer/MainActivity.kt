@@ -81,6 +81,7 @@ import com.mediaviewer.ui.Screen
 import com.mediaviewer.ui.browser.FileDrop
 import com.mediaviewer.ui.browser.FolderScreen
 import com.mediaviewer.ui.browser.LocalThumbnails
+import com.mediaviewer.ui.browser.LocalWindowShown
 import com.mediaviewer.domain.PlayerReturn
 import com.mediaviewer.ui.common.AndroidOtherApps
 import com.mediaviewer.ui.common.CodeFonts
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
                     LocalUiPlatform provides platform,
                     LocalSlideshowPlatform provides slideshow,
                     LocalPdfPlatform provides pdf,
+                    LocalWindowShown provides { started },
                 ) {
                     AppRoot(vm, onExit = ::finish)
                 }
@@ -225,14 +227,19 @@ class MainActivity : ComponentActivity() {
         dev?.let { vm.deviceAttached(it.deviceId) }
     }
 
+    /** Between onStart and onStop: thumbnail work pauses while the app is in the background ([LocalWindowShown]). */
+    private var started by mutableStateOf(false)
+
     override fun onStart() {
         super.onStart()
+        started = true
         // A remembered camera or phone plugged in now asks for access by itself (todo §11.4).
         vm.mtp.foreground = true
     }
 
     override fun onStop() {
         super.onStop()
+        started = false
         vm.mtp.foreground = false
     }
 
