@@ -59,7 +59,7 @@ fun LocationBar(
     modifier: Modifier = Modifier,
     toDisplay: (String) -> String = { it },
     toLocal: (String) -> String? = { it },
-    /** The host a missing path is on when that host isn't connected: the path may well be there. */
+    /** The host a path is on when that host isn't connected: Enter connects it, and the path may well be there. */
     notConnected: (String) -> String? = { null },
 ) {
     val home = remember { System.getProperty("user.home").orEmpty().ifEmpty { "/" } }
@@ -71,6 +71,8 @@ fun LocationBar(
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     var pick by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The host the typed folder is on when it isn't connected: nothing to complete there until Enter connects it.
+    var offline by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -86,9 +88,11 @@ fun LocationBar(
             val local = toLocal(text)
             if (local == null) {
                 suggestions = emptyList()
+                offline = null
                 return@collect
             }
             val (dir, prefix) = PathEntry.split(PathEntry.resolve(local, current, home))
+            offline = notConnected(dir)
             // A listing that failed (a host not answering) isn't kept: the next pause tries again.
             val names = listed?.takeIf { it.first == dir }?.second
                 ?: withContext(Dispatchers.IO) { File(dir).listFiles()?.filter { it.isDirectory }?.map { it.name } }?.also { listed = dir to it }
@@ -114,7 +118,9 @@ fun LocationBar(
         when {
             f.isDirectory -> onOpen(path, null)
             f.isFile -> onOpen(f.parent ?: "/", path)
-            else -> error = notConnected(path)?.let { "$it is not connected" } ?: "No such folder: ${toDisplay(path)}"
+            // Opening a folder on a host that isn't connected connects it first (AppViewModel.openFolder).
+            notConnected(path) != null -> onOpen(path, null)
+            else -> error = "No such folder: ${toDisplay(path)}"
         }
     }
 
@@ -128,7 +134,7 @@ fun LocationBar(
                 },
                 singleLine = true,
                 isError = error != null,
-                supportingText = error?.let { { Text(it) } },
+                supportingText = (error ?: offline?.let { "$it is not connected: Enter connects it" })?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { submit() }),
                 modifier = Modifier
