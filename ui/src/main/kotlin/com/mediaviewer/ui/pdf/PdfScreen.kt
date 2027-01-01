@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.pdf
 
+import com.mediaviewer.ui.common.dialogKeys
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animate
@@ -1343,6 +1344,7 @@ private fun GoToDialog(count: Int, current: Int, onGo: (Int) -> Unit, onDismiss:
     val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.dialogKeys(onDismiss),
         title = { Text("Go to page") },
         text = {
             OutlinedTextField(

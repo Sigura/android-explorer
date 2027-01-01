@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -92,6 +94,7 @@ fun FolderPicker(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.dialogKeys(onDismiss),
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,7 +131,8 @@ fun FolderPicker(
         confirmButton = {
             TextButton(onClick = { onPick(dir) }, enabled = dir != from) { Text(confirm) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        // Pick is off until another folder is chosen, so Cancel has the focus; ↑ reaches the folders.
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.initialFocus()) { Text("Cancel") } },
     )
 }
 

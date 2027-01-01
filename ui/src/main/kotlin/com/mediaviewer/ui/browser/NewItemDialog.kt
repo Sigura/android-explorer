@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.dialogKeys
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,6 +82,7 @@ fun NewItemDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.dialogKeys(onDismiss),
         title = { Text(if (renaming != null) "Rename ${renaming.name}" else if (kind == NewItem.FILE) "New text file" else "New folder") },
         text = {
             Column {
@@ -149,6 +151,7 @@ fun CompressDialog(sources: List<FileEntry>, entries: List<FileEntry>, onCreate:
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.dialogKeys(onDismiss),
         title = { Text(if (sources.size == 1) "Compress ${sources[0].name}" else "Compress ${sources.size} items") },
         text = {
             Column {

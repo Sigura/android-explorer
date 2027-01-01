@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.editor
 
+import com.mediaviewer.ui.common.dialogKeys
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -206,6 +207,7 @@ internal fun RenameDialog(state: EditorState) {
     }
     AlertDialog(
         onDismissRequest = close,
+        modifier = Modifier.dialogKeys(close),
         title = { Text("Rename") },
         text = {
             Column {

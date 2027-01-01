@@ -1,5 +1,7 @@
 package com.mediaviewer.ui.editor
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import androidx.compose.material.icons.rounded.Print
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.ui.browser.OperationsBar
@@ -733,8 +735,9 @@ private fun Dialogs(state: EditorState) {
     when (state.dialog) {
         EditorDialog.UNSAVED -> AlertDialog(
             onDismissRequest = state::dismissDialog,
+            modifier = Modifier.dialogKeys(state::dismissDialog),
             title = { Text("Save changes to $name?") },
-            confirmButton = { TextButton(onClick = state::saveAndClose) { Text("Save") } },
+            confirmButton = { TextButton(onClick = state::saveAndClose, modifier = Modifier.initialFocus()) { Text("Save") } },
             dismissButton = {
                 Row {
                     TextButton(onClick = state::discardAndClose) { Text("Discard") }
@@ -744,21 +747,23 @@ private fun Dialogs(state: EditorState) {
         )
         EditorDialog.CHANGED_ON_DISK -> AlertDialog(
             onDismissRequest = state::dismissDialog,
+            modifier = Modifier.dialogKeys(state::dismissDialog),
             title = { Text("$name changed on disk") },
             text = { Text("Another app changed the file after you opened it.") },
             confirmButton = { TextButton(onClick = state::overwrite) { Text("Overwrite") } },
             dismissButton = {
                 Row {
                     TextButton(onClick = state::reload) { Text("Reload") }
-                    TextButton(onClick = state::dismissDialog) { Text("Cancel") }
+                    TextButton(onClick = state::dismissDialog, modifier = Modifier.initialFocus()) { Text("Cancel") }
                 }
             },
         )
         EditorDialog.UNENCODABLE -> AlertDialog(
             onDismissRequest = state::dismissDialog,
+            modifier = Modifier.dialogKeys(state::dismissDialog),
             title = { Text("Can't save in ${state.doc.charset.name()}") },
             text = { Text("Some characters don't exist in this encoding. Save the file as UTF-8 instead?") },
-            confirmButton = { TextButton(onClick = state::saveAsUtf8) { Text("Save as UTF-8") } },
+            confirmButton = { TextButton(onClick = state::saveAsUtf8, modifier = Modifier.initialFocus()) { Text("Save as UTF-8") } },
             dismissButton = { TextButton(onClick = state::dismissDialog) { Text("Cancel") } },
         )
         null -> Unit

@@ -1,5 +1,7 @@
 package com.mediaviewer
 
+import com.mediaviewer.ui.common.dialogKeys
+import com.mediaviewer.ui.common.initialFocus
 import android.content.Intent
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
@@ -380,9 +382,10 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
         startOver?.let { so ->
             AlertDialog(
                 onDismissRequest = { vm.answerStartOver(false) },
+                modifier = Modifier.dialogKeys { vm.answerStartOver(false) },
                 title = { Text("Start over?") },
                 text = { Text("You heard ${java.io.File(so.folder).name} to the end.") },
-                confirmButton = { TextButton(onClick = { vm.answerStartOver(true) }) { Text("Start over") } },
+                confirmButton = { TextButton(onClick = { vm.answerStartOver(true) }, modifier = Modifier.initialFocus()) { Text("Start over") } },
                 dismissButton = { TextButton(onClick = { vm.answerStartOver(false) }) { Text("Cancel") } },
             )
         }
