@@ -345,10 +345,6 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        // Connecting to a host, mounting a drive and other waits with a Stop (README §2.1); Esc stops them too.
-        // Above the mini player and the folder's status line or the operations bar, which would cover it.
-        val busyBottom = (if (showMini && overlay == null) playerHeight else 0.dp) + BOTTOM_BARS_HEIGHT
-        if (overlay == null) BusyLine(busy, onStop = vm::stopBusy, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = busyBottom))
         when (overlay) {
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
@@ -356,6 +352,11 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
             // In the pane beside the side panel, or over the whole window: WithHomePanel.
             Overlay.SETTINGS, null -> Unit
         }
+        // Connecting to a host, mounting a drive and other waits with a Stop (README §2.1); Esc stops them too.
+        // Over the overlays as well, so Esc never stops an operation the user can't see. Above the mini player and
+        // the folder's status line or the operations bar, which would cover it.
+        val busyBottom = (if (showMini && overlay == null) playerHeight else 0.dp) + BOTTOM_BARS_HEIGHT
+        BusyLine(busy, onStop = vm::stopBusy, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = busyBottom))
         vm.startOver.collectAsState().value?.let { so ->
             AlertDialog(
                 onDismissRequest = { vm.answerStartOver(false) },
