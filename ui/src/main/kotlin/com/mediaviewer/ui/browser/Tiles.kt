@@ -837,7 +837,7 @@ private const val FOLDER_CYCLE_MS = 3000L
 
 /** The pictures of [folder]'s [group], loaded when they aren't in memory yet; the last ones stay while the next load. */
 @Composable
-private fun rememberFolderStills(entry: FileEntry, folder: Thumb.Folder?, group: Int): List<Still<ImageBitmap>> {
+private fun rememberFolderStills(entry: FileEntry, folder: Thumb.Folder<ImageBitmap>?, group: Int): List<Still<ImageBitmap>> {
     val thumbs = LocalThumbnails.current
     val size = LocalTileConfig.current.sizePx
     var stills by remember(entry.path) { mutableStateOf<List<Still<ImageBitmap>>>(emptyList()) }
