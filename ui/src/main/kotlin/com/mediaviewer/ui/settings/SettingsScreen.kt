@@ -443,17 +443,17 @@ fun ErrorLogScreen(vm: SettingsHost) {
     // Focus on this screen, so keys don't reach the folder grid under it.
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
-    LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).focusRequester(rootFocus).focusable(),
-        contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
-    ) {
-        item {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.showOverlay(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                Text("Error log", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { vm.errors.clear() }) { Text("Clear") }
-            }
+    // The title stays on top; only the log under it scrolls.
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = pad.calculateTopPadding()).focusRequester(rootFocus).focusable()) {
+        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.showOverlay(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+            Text("Error log", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vm.errors.clear() }) { Text("Clear") }
         }
+    LazyColumn(
+        Modifier.fillMaxWidth().weight(1f),
+        contentPadding = PaddingValues(bottom = pad.calculateBottomPadding() + 24.dp),
+    ) {
         if (log.isEmpty()) {
             item { Text("No errors", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -464,6 +464,7 @@ fun ErrorLogScreen(vm: SettingsHost) {
                 Text(fmt.format(Date(r.time)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
     }
 }
 
