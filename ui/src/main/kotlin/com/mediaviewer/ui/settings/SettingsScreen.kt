@@ -431,9 +431,9 @@ private fun InfoRow(title: String, subtitle: String) {
 private fun dockerStateText(h: DockerHost): String {
     if (h.state != DockerState.RUNNING) return h.state.text
     val n = h.containers.size
-    val closed = h.containers.filter { it.sftpServer == null }.map { it.name }
+    val closed = h.containers.filter { !it.browsable }.map { it.name }
     return (if (n == 1) "1 running container" else "$n running containers") +
-        if (closed.isEmpty()) "" else "; no SFTP server inside, so not shown: " + closed.joinToString(", ")
+        if (closed.isEmpty()) "" else "; no file tools inside the container, so not shown: " + closed.joinToString(", ")
 }
 
 /** README §2.1: path, reason and time of the last 200 ignored errors. */

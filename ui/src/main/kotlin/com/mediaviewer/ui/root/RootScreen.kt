@@ -481,7 +481,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     )
                 }
             }
-            // One group per Docker host, this computer first, one row per container with an SFTP server; a tap mounts it and opens its /.
+            // One group per Docker host, this computer first, one row per container with a shell, stat and dd; a tap mounts it and opens its /.
             HomeOrder.DOCKER -> if (shownDocker.isNotEmpty()) {
                 item(key = "t:$section") { Title(section) }
                 for (d in shownDocker) {
