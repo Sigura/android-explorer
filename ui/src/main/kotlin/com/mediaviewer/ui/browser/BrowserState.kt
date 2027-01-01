@@ -100,6 +100,8 @@ class BrowserState(
     private var dragAnchor = -1
     /** Where `Shift` + arrows start ([extendTo]): the last clicked item, or the focused one when the range began. */
     private var rangeAnchor: String? = null
+    /** The selection from before the range began: `Shift` + arrows add the range to it, never drop it. */
+    private var rangeBase: Set<String> = emptySet()
     private var dragSelecting = true
     private var dragBase: Set<String> = emptySet()
 
@@ -229,6 +231,7 @@ class BrowserState(
             else -> false
         }
         rangeAnchor = e.path
+        rangeBase = selection
         return acted
     }
 
@@ -246,16 +249,19 @@ class BrowserState(
     }
 
     /**
-     * `Shift` + arrows: the selection becomes the range from where it started (the last click, or the
-     * focused item when the range began) to [e], as in Dolphin.
+     * `Shift` + arrows: the range from where it started (the last click, or the focused item when the range
+     * began) to [e], added to what was selected before the range began (owner, 2027-01-01).
      */
     fun extendTo(e: FileEntry) {
         val idx = entries.indexOfFirst { it.path == e.path }
         if (idx < 0) return
-        val anchorPath = rangeAnchor?.takeIf { a -> entries.any { it.path == a } } ?: focused?.path ?: e.path
+        val anchorPath = rangeAnchor?.takeIf { a -> entries.any { it.path == a } } ?: run {
+            rangeBase = selection
+            focused?.path ?: e.path
+        }
         rangeAnchor = anchorPath
         val anchor = entries.indexOfFirst { it.path == anchorPath }.takeIf { it >= 0 } ?: idx
-        selection = (minOf(anchor, idx)..maxOf(anchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }.toSet()
+        selection = rangeBase + (minOf(anchor, idx)..maxOf(anchor, idx)).map { entries[it] }.filter(::selectable).map { it.path }
     }
 
     /** A plain arrow, Esc or a new selection: the next `Shift` + arrow starts from the focused item. */
@@ -373,6 +379,7 @@ class BrowserState(
     fun clearSelection() {
         selection = emptySet()
         rangeAnchor = null
+        rangeBase = emptySet()
         placing = false
     }
 
