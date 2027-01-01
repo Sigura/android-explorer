@@ -58,8 +58,8 @@ class TileInput {
 }
 
 /**
- * Whether the window is on screen: false while it is minimised (desktop) or the app is in the background (Android).
- * Read it in a snapshot: the providers back it with state.
+ * Whether the screen is in sight: false while the window is minimised (desktop), the app is in the background
+ * (Android) or an overlay covers the screen (WithHomePanel). Read it in a snapshot: the providers back it with state.
  */
 val LocalWindowShown = staticCompositionLocalOf<() -> Boolean> { { true } }
 
@@ -86,6 +86,12 @@ class ScrollGate(private val scrolling: () -> Boolean) {
             delay(150)
             if (!scrolling() && !dragging) return
         }
+    }
+
+    /** At once when nothing scrolls, else as [awaitIdle]: for a step that repeats on its own timer (a strip's frames). */
+    suspend fun awaitFree() {
+        if (!scrolling() && !dragging) return
+        awaitIdle()
     }
 }
 
