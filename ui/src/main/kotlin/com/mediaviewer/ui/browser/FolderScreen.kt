@@ -1105,6 +1105,8 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             InfoPanel(
                 (browser.focused ?: browser.current)?.takeIf { f -> entries.any { it.path == f.path } } ?: browser.selectedEntries().singleOrNull(),
                 listing.path, entries, gate, panelW,
+                previewDp = settings.infoPreviewDp,
+                onPreviewDp = { h -> vm.settingsStore.update { it.copy(infoPreviewDp = h) } },
                 onPlay = { e ->
                     if (e.isMedia) browser.openInApp(e) else vm.playAudio(e, orElse = { vm.errors.notify("Can't play ${e.name}", e.path, log = false) }, listed = entries.takeIf { inRecent })
                 },

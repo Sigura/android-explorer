@@ -115,6 +115,7 @@ class AndroidUiPlatform(
     override suspend fun fileInfo(path: String) = FileInfo.read(path)
 
     override val resizeCursor = PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)
+    override val resizeUpDownCursor = PointerIcon(android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW)
 
     override fun Modifier.noBackSwipe(): Modifier = systemGestureExclusion()
 

@@ -286,6 +286,7 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
     }
 
     override val resizeCursor = PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR))
+    override val resizeUpDownCursor = PointerIcon(Cursor(Cursor.S_RESIZE_CURSOR))
 
     override fun Modifier.noBackSwipe(): Modifier = this
 
