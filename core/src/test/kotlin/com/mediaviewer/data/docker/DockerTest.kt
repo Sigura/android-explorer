@@ -134,10 +134,11 @@ class DockerTest {
     }
 
     @Test
-    fun onlyRememberedReachableHostsAreCheckedInTheBackground() {
+    fun onlyRememberedReachableOrProxiedHostsAreCheckedInTheBackground() {
         fun h(alias: String, reachable: Boolean?, proxied: Boolean = false) = RemoteHost(alias, alias, mounted = false, responding = true, proxied = proxied, reachable = reachable)
-        val hosts = listOf(h("nas", true), h("pi", false), h("vps", null), h("inside", null, proxied = true), h("new", true))
-        assertEquals(listOf("nas"), DockerRules.toCheck(setOf("nas", "pi", "vps", "inside"), hosts))
+        val hosts = listOf(h("nas", true), h("pi", false), h("vps", null), h("inside", null, proxied = true), h("new", true), h("jumped", null, proxied = true))
+        // A proxied host is never probed (reachable stays null), so it is checked when remembered.
+        assertEquals(listOf("nas", "inside"), DockerRules.toCheck(setOf("nas", "pi", "vps", "inside"), hosts))
     }
 
     @Test

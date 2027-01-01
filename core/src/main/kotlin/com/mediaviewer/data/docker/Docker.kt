@@ -133,9 +133,12 @@ object DockerRules {
             .filter { it.containers.isNotEmpty() }
             .sortedBy { h -> h.alias?.let { a -> aliases.indexOf(a).let { if (it < 0) Int.MAX_VALUE else it } } ?: -1 }
 
-    /** The SSH hosts checked when the home screen opens: Docker was found on them before, and the probe reached them just now. */
+    /**
+     * The SSH hosts checked when the home screen opens: Docker was found on them before, and the probe reached them
+     * just now. A host behind ProxyJump or ProxyCommand can't be probed, so it is checked each time (BatchMode: no prompt).
+     */
     fun toCheck(remembered: Set<String>, hosts: List<RemoteHost>): List<String> =
-        hosts.filter { it.alias in remembered && it.reachable == true }.map { it.alias }
+        hosts.filter { it.alias in remembered && (it.reachable == true || it.proxied) }.map { it.alias }
 }
 
 /**
