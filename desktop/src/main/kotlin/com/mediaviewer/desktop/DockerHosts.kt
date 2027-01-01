@@ -21,7 +21,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 
 private const val TAG = "DockerHosts"
 
@@ -48,23 +47,8 @@ object ProcessDockerRunner : DockerRunner {
 
     override fun has(program: String): Boolean = ProcessSshRunner.has(program)
 
-    override fun watch(cmd: List<String>, onLine: (String) -> Unit, onEnd: () -> Unit): AutoCloseable? {
-        val p = try {
-            ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-        } catch (e: IOException) {
-            Log.w(TAG, "Can't run ${cmd.first()}", e)
-            return null
-        }
-        thread(isDaemon = true, name = "watch ${cmd.first()}") {
-            try {
-                p.inputStream.bufferedReader().forEachLine(onLine)
-            } catch (e: IOException) {
-                // Closed.
-            }
-            onEnd()
-        }
-        return AutoCloseable { p.destroy() }
-    }
+    override fun watch(cmd: List<String>, onLine: (String) -> Unit, onEnd: () -> Unit): AutoCloseable? =
+        ProcessSshRunner.stream(cmd, onLine, onEnd = { onEnd() }, mergeErrors = false)
 
     override fun spawn(cmd: List<String>): Process? = ProcessSshRunner.start(cmd)
 }

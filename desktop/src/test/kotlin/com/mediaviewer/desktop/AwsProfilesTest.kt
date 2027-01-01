@@ -63,7 +63,7 @@ class AwsProfilesTest {
 
         override fun installed() = installed
 
-        override fun start(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable? {
+        override fun watch(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable? {
             calls.add(args)
             return Started(args, onLine, onEnd).also { started = it }
         }

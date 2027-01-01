@@ -24,7 +24,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
 
 private const val TAG = "AwsProfiles"
 
@@ -42,7 +41,7 @@ interface AwsRunner {
      * Starts `aws` with [args] as [run] does, without a timeout: [onLine] gets each line it prints (standard output and
      * error), [onEnd] its exit code once it ends. Closing the handle kills it. Null when it can't be started.
      */
-    fun start(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable?
+    fun watch(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable?
 }
 
 object ProcessAwsRunner : AwsRunner {
@@ -58,24 +57,8 @@ object ProcessAwsRunner : AwsRunner {
 
     override fun installed(): Boolean = ProcessSshRunner.has("aws") && ProcessSshRunner.has("setsid")
 
-    override fun start(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable? {
-        val p = try {
-            ProcessBuilder(command(args)).redirectErrorStream(true).apply { environment().putAll(env) }.start()
-        } catch (e: IOException) {
-            Log.w(TAG, "Can't run aws", e)
-            return null
-        }
-        p.outputStream.close()
-        thread(isDaemon = true, name = "aws ${args.take(2).joinToString(" ")}") {
-            try {
-                p.inputStream.bufferedReader().forEachLine(onLine)
-            } catch (e: IOException) {
-                // Killed.
-            }
-            onEnd(p.waitFor())
-        }
-        return AutoCloseable { p.destroy() }
-    }
+    override fun watch(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable? =
+        ProcessSshRunner.stream(command(args), onLine, onEnd, env = env, closeInput = true)
 }
 
 /**
@@ -197,7 +180,7 @@ class AwsProfiles(
         val lines = java.util.Collections.synchronizedList(ArrayList<String>())
         val cancelled = AtomicBoolean(false)
         setSignIn(profile, AwsSignIn())
-        val handle = runner.start(AwsCommands.signIn(profile), onLine = { line ->
+        val handle = runner.watch(AwsCommands.signIn(profile), onLine = { line ->
             lines.add(line)
             val (url, code) = AwsParse.signInPrompt(lines.toList())
             setSignIn(profile, AwsSignIn(url, code))
