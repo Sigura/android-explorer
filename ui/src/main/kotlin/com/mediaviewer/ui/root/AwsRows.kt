@@ -42,6 +42,17 @@ internal fun AwsProfileTitle(text: String, tint: Color?) {
     )
 }
 
+/** While AWS profiles are checked with nothing earlier to show: a check takes some seconds per profile. */
+@Composable
+internal fun AwsCheckingHint() {
+    Text(
+        "Checking AWS profiles…",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 4.dp),
+    )
+}
+
 /** A running instance (spec §5.2 item 10): opened through its SSH entry when there is one, else its SSH command is copied ([copy]). */
 @Composable
 internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, copy: (String) -> Unit) {

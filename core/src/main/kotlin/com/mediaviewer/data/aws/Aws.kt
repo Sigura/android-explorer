@@ -242,6 +242,9 @@ object AwsRules {
     /** Profiles of the *Instances* section: valid credentials and at least one running instance, in the configuration's order. */
     fun withInstances(a: AwsAccounts): List<AwsProfile> = a.profiles.filter { it.error == null && it.instances.isNotEmpty() }
 
+    /** A profile is being checked with nothing earlier to show for it: the home screen says *checking…* meanwhile. */
+    fun checkingFirst(a: AwsAccounts): Boolean = a.profiles.any { it.checking && it.account == null && it.error == null }
+
     /** Profiles that get a *Sign in to <profile>* row. */
     fun toSignIn(a: AwsAccounts): List<String> = a.profiles.filter { it.error?.state == AwsState.SSO_EXPIRED }.map { it.name }
 
