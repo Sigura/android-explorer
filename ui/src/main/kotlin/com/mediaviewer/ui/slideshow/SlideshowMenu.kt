@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.slideshow
 
+import com.mediaviewer.ui.common.ConfirmDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,7 +34,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -71,18 +70,16 @@ fun SlideshowMenu(c: SlideshowController, vm: AppViewModel, modifier: Modifier =
     // A file on an SSH host (spec §5.2 item 8): deleted for good, so asked first.
     var askDelete by remember { mutableStateOf<String?>(null) }
     askDelete?.let { host ->
-        AlertDialog(
-            onDismissRequest = { askDelete = null },
-            title = { Text("Delete ${c.current?.name ?: "this file"}?") },
-            text = { Text("Deleted for good on $host: there is no trash and no Undo.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    askDelete = null
-                    c.closeMenu()
-                    c.deleteCurrent()
-                }) { Text("Delete") }
+        ConfirmDialog(
+            title = "Delete ${c.current?.name ?: "this file"}?",
+            text = "Deleted for good on $host: there is no trash and no Undo.",
+            confirm = "Delete",
+            onConfirm = {
+                askDelete = null
+                c.closeMenu()
+                c.deleteCurrent()
             },
-            dismissButton = { TextButton(onClick = { askDelete = null }) { Text("Cancel") } },
+            onDismiss = { askDelete = null },
         )
     }
     val e = c.current

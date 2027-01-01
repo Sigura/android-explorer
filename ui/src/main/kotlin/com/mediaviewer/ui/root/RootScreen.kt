@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.root
 
+import com.mediaviewer.ui.common.ConfirmDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
@@ -76,7 +77,6 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -767,16 +767,14 @@ private val PREVIEW_H = 40.dp
 @Composable
 fun HostKeyDialog(vm: AppViewModel) {
     val q = vm.hostKey.collectAsState().value ?: return
-    AlertDialog(
-        onDismissRequest = { vm.answerHostKey(false) },
-        title = { Text("Connect to ${q.alias}?") },
-        text = {
-            Text(
-                "This computer hasn't connected to ${q.address} before. Its ${q.type} host key fingerprint is\n\n${q.fingerprint}\n\n" +
-                    "Compare it with the one the host's owner gives you. Connecting adds the key to known_hosts, so this isn't asked again.",
-            )
-        },
-        confirmButton = { TextButton(onClick = { vm.answerHostKey(true) }) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = { vm.answerHostKey(false) }) { Text("Cancel") } },
+    // Cancel has the focus: a stray Enter mustn't trust a key nobody compared.
+    ConfirmDialog(
+        title = "Connect to ${q.alias}?",
+        text = "This computer hasn't connected to ${q.address} before. Its ${q.type} host key fingerprint is\n\n${q.fingerprint}\n\n" +
+            "Compare it with the one the host's owner gives you. Connecting adds the key to known_hosts, so this isn't asked again.",
+        confirm = "Connect",
+        onConfirm = { vm.answerHostKey(true) },
+        onDismiss = { vm.answerHostKey(false) },
+        focusConfirm = false,
     )
 }

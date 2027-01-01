@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.common.ConfirmDialog
 import com.mediaviewer.ui.theme.HostTint
 import com.mediaviewer.data.thumbs.Heavy
 import com.mediaviewer.domain.TextFormat
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -90,7 +90,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -479,17 +478,13 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             ""
         }
         val host = browser.host
-        AlertDialog(
-            onDismissRequest = { browser.confirmDelete = null },
-            title = { Text(if (list.size == 1) "Delete ${list[0].name}?" else "Delete $what?") },
-            text = {
-                Text(
-                    if (host != null) "Deleted for good on $host: there is no trash and no Undo." + (if (folders > 0) " Everything in ${if (folders == 1) "the folder" else "the folders"} goes too." else "")
-                    else "Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash.$sizeNote Undo stays for 5 seconds.",
-                )
-            },
-            confirmButton = { TextButton(onClick = { browser.delete(list, confirmed = true) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { browser.confirmDelete = null }) { Text("Cancel") } },
+        ConfirmDialog(
+            title = if (list.size == 1) "Delete ${list[0].name}?" else "Delete $what?",
+            text = if (host != null) "Deleted for good on $host: there is no trash and no Undo." + (if (folders > 0) " Everything in ${if (folders == 1) "the folder" else "the folders"} goes too." else "")
+            else "Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash.$sizeNote Undo stays for 5 seconds.",
+            confirm = "Delete",
+            onConfirm = { browser.delete(list, confirmed = true) },
+            onDismiss = { browser.confirmDelete = null },
         )
     }
     browser.confirmPurge?.let { list ->
