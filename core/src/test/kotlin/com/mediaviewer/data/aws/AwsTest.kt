@@ -236,11 +236,15 @@ class AwsTest {
         val p = listOf(
             AwsProfile("dev", "111111111111", instances = listOf(AwsInstance("i-1", "web\t1", "eu-central-1", publicIp = "3.1.2.3"), AwsInstance("i-2", "i-2", "us-east-1"))),
             AwsProfile("sso", error = AwsError(AwsState.SSO_EXPIRED)),
+            AwsProfile("empty", "222222222222"),
         )
         val back = AwsCache.read(AwsCache.write(p))
-        assertEquals(1, back.size)
+        assertEquals(listOf("dev", "empty"), back.map { it.name })
         assertEquals("111111111111", back[0].account)
         assertEquals(listOf(AwsInstance("i-1", "web 1", "eu-central-1", publicIp = "3.1.2.3"), AwsInstance("i-2", "i-2", "us-east-1")), back[0].instances)
+        // Checked with no instances: known in the next run, so its first check there shows no "checking…".
+        assertEquals(AwsProfile("empty", "222222222222"), back[1])
+        assertFalse(AwsRules.checkingFirst(AwsAccounts(profiles = listOf(back[1].copy(checking = true)))))
         assertEquals(emptyList<AwsProfile>(), AwsCache.read("garbage\n\n"))
     }
 }

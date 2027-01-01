@@ -300,12 +300,15 @@ object AwsSsh {
 
 /**
  * The last check's instances, kept between runs so the section shows at once: one tab-separated line per instance,
- * `profile account id name region publicIp privateIp publicDns privateDns` (empty for none). No credentials.
+ * `profile account id name region publicIp privateIp publicDns privateDns` (empty for none). A profile checked with
+ * no instances gets one line with only its name and account, so the next run doesn't take it for one never checked.
+ * No credentials.
  */
 object AwsCache {
     fun write(profiles: List<AwsProfile>): String = buildString {
         for (p in profiles) {
             if (p.error != null || p.account == null) continue
+            if (p.instances.isEmpty()) append(listOf(p.name, p.account).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }).append("\t".repeat(7)).append('\n')
             for (i in p.instances) {
                 val fields = listOf(p.name, p.account, i.id, i.name, i.region, i.publicIp, i.privateIp, i.publicDns, i.privateDns)
                 append(fields.joinToString("\t") { it.orEmpty().replace('\t', ' ').replace('\n', ' ') }).append('\n')
@@ -317,9 +320,10 @@ object AwsCache {
         val byProfile = LinkedHashMap<String, Pair<String, MutableList<AwsInstance>>>()
         for (line in text.lineSequence()) {
             val f = line.split('\t')
-            if (f.size != 9 || f[0].isEmpty() || f[2].isEmpty()) continue
+            if (f.size != 9 || f[0].isEmpty() || f[1].isEmpty()) continue
             fun o(k: Int) = f[k].takeIf { it.isNotEmpty() }
-            byProfile.getOrPut(f[0]) { f[1] to ArrayList() }.second.add(AwsInstance(f[2], f[3].ifEmpty { f[2] }, f[4], o(5), o(6), o(7), o(8)))
+            val list = byProfile.getOrPut(f[0]) { f[1] to ArrayList() }.second
+            if (f[2].isNotEmpty()) list.add(AwsInstance(f[2], f[3].ifEmpty { f[2] }, f[4], o(5), o(6), o(7), o(8)))
         }
         return byProfile.map { (name, v) -> AwsProfile(name, v.first, instances = v.second) }
     }
