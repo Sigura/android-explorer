@@ -153,6 +153,29 @@ class AwsTest {
         assertEquals("The config profile (gone) could not be found", other.text)
         assertEquals("boom", AwsReasons.of(1, "warning\nboom\n")!!.text)
         assertEquals("no answer within 30 s", AwsReasons.of(null, "", timeoutMs = 30_000)!!.text)
+        assertEquals(AwsState.NO_ANSWER, AwsReasons.of(null, "", timeoutMs = 30_000)!!.state)
+    }
+
+    @Test
+    fun offlineChecksKeepTheLastInstances() {
+        val web = AwsInstance("i-1", "web-1", "eu-central-1")
+        val old = AwsProfile("dev", "111111111111", instances = listOf(web), checking = true)
+        val offline = AwsProfile("dev", error = AwsError(AwsState.NO_NETWORK))
+        val kept = AwsRules.merge(old, offline)
+        assertEquals(listOf(web), kept.instances)
+        assertFalse(kept.checking)
+        assertEquals("account 111111111111; 1 running instance; not updated: no network", AwsRules.text(kept))
+        // Every region without an answer counts too.
+        val slow = AwsRules.merge(old, AwsProfile("dev", "111111111111", instancesError = AwsError(AwsState.NO_ANSWER, "no answer within 30 s")))
+        assertEquals(listOf(web), slow.instances)
+        assertEquals("not updated: no answer within 30 s", AwsRules.notUpdated(slow.notUpdated!!))
+        // A real answer replaces it, an expired session too; with nothing earlier, the failure shows.
+        val expired = AwsProfile("dev", error = AwsError(AwsState.SSO_EXPIRED))
+        assertEquals(expired, AwsRules.merge(kept, expired))
+        val fresh = AwsProfile("dev", "111111111111")
+        assertEquals(fresh, AwsRules.merge(kept, fresh))
+        assertEquals(offline, AwsRules.merge(AwsProfile("dev", checking = true), offline))
+        assertEquals(offline, AwsRules.merge(null, offline))
     }
 
     @Test

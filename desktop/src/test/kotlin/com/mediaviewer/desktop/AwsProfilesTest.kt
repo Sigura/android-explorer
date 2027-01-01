@@ -240,6 +240,33 @@ class AwsProfilesTest {
     }
 
     @Test
+    fun withoutANetworkTheLastInstancesAndTheCacheStay() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "dev\nslow\n", "")
+        r.staticProfile("dev", "111111111111")
+        r.answers[r.key("ec2 describe-regions", "dev", "eu-central-1")] = regions("eu-central-1")
+        r.answers[r.key("ec2 describe-instances", "dev", "eu-central-1")] = instances("i-1" to "web-1")
+        r.staticProfile("slow", "222222222222")
+        r.answers[r.key("ec2 describe-regions", "slow", "eu-central-1")] = regions("eu-central-1")
+        r.answers[r.key("ec2 describe-instances", "slow", "eu-central-1")] = instances("i-2" to "api")
+        val aws = profiles(r)
+        aws.refresh(false)
+        r.answers[r.key("sts get-caller-identity", "dev")] =
+            SshRunner.Result(255, "", "\naws: [ERROR]: Could not connect to the endpoint URL: \"https://sts.amazonaws.com/\"\n")
+        // "slow": no answer at all (the fake's null is a timeout).
+        r.answers.remove(r.key("sts get-caller-identity", "slow"))
+        aws.refresh(true)
+        val by = aws.accounts.value.profiles.associateBy { it.name }
+        assertEquals(listOf("web-1 (eu-central-1)"), by["dev"]!!.instances.map { it.label })
+        assertEquals(AwsState.NO_NETWORK, by["dev"]!!.notUpdated?.state)
+        assertEquals(listOf("api (eu-central-1)"), by["slow"]!!.instances.map { it.label })
+        assertEquals(AwsState.NO_ANSWER, by["slow"]!!.notUpdated?.state)
+        assertEquals(2, com.mediaviewer.data.aws.AwsRules.withInstances(aws.accounts.value).size)
+        // The cache still holds them for the next run.
+        assertEquals(listOf("web-1", "api"), profiles(FakeRunner()).accounts.value.profiles.flatMap { p -> p.instances.map { it.name } })
+    }
+
+    @Test
     fun signInShowsThePageAndChecksTheProfileAgain() {
         val r = FakeRunner()
         r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "sso\n", "")

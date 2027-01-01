@@ -28,11 +28,14 @@ import com.mediaviewer.ui.theme.hostColor
 @Composable
 internal fun accountTint(account: String?, hues: Map<String, Int?>): Color? = account?.let { hostColor(hues[it]) }
 
-/** A profile's name over its instances, in its account's colour, when the home screen shows several profiles. */
+/**
+ * A profile's name over its instances, in its account's colour, when the home screen shows several profiles, and
+ * whether its list is an earlier check's.
+ */
 @Composable
-internal fun AwsProfileTitle(name: String, tint: Color?) {
+internal fun AwsProfileTitle(text: String, tint: Color?) {
     Text(
-        name,
+        text,
         style = MaterialTheme.typography.labelLarge,
         color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 24.dp, top = 4.dp),
