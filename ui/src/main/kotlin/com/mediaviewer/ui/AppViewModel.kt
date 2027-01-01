@@ -17,7 +17,9 @@ import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
+import com.mediaviewer.data.ssh.HostColors
 import com.mediaviewer.data.ssh.HostKeyQuestion
+import com.mediaviewer.data.ssh.SshMounts
 import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.data.fs.FolderSizes
 import com.mediaviewer.data.history.FileHistory
@@ -69,6 +71,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1510,8 +1514,35 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** Reads the SSH hosts again, off the main thread (spec §5.2 item 8). */
     fun refreshHosts() {
         val hosts = remoteHosts ?: return
-        viewModelScope.launch(Dispatchers.IO) { hosts.reload() }
+        viewModelScope.launch(Dispatchers.IO) {
+            hosts.reload()
+            updateHostKeys()
+            hosts.probe()
+        }
     }
+
+    /** The fingerprint each host's colour comes from, by alias; null for a host whose key isn't accepted yet. */
+    private val hostFingerprints = MutableStateFlow<Map<String, String?>>(emptyMap())
+
+    /** A hue index per SSH host (`HostColors`), null for neutral grey (spec §5.2 item 8). */
+    val hostHues: StateFlow<Map<String, Int?>> = combine(hostFingerprints, settings.map { it.hostHues }.distinctUntilChanged()) { fps, chosen ->
+        HostColors.assign(fps, chosen)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** The hue of the SSH host [path] is on; null for local paths and hosts without a known key. */
+    fun hostHueOf(hues: Map<String, Int?>, path: String?): Int? = hostOf(path)?.let { hues[it] }
+
+    /** Reads known_hosts for every host and keeps the fingerprint its colour comes from ([SshMounts.chooseKey]). Blocking. */
+    private fun updateHostKeys() {
+        val hosts = remoteHosts ?: return
+        val saved = settings.value.hostKeys
+        val chosen = hosts.hosts.value.associate { h -> h.alias to SshMounts.chooseKey(saved[h.alias], hosts.hostKeys(h.alias)) }
+        val picked = chosen.mapNotNull { (a, fp) -> fp?.let { a to it } }.toMap()
+        if (picked.any { (a, fp) -> saved[a] != fp }) settingsStore.update { it.copy(hostKeys = it.hostKeys + picked) }
+        hostFingerprints.value = chosen
+    }
+
+    override fun sshHostAliases(): List<String> = remoteHosts?.hosts?.value?.map { it.alias }.orEmpty()
 
     /**
      * A tap on an SSH host, or on a remembered folder of one: mounted (asking about an unknown host key first),
@@ -1526,6 +1557,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             job = viewModelScope.launch {
                 try {
                     val home = hosts.mount(alias, ::askHostKey)
+                    // A key accepted just now gives the host its colour.
+                    withContext(Dispatchers.IO) { updateHostKeys() }
                     refreshVolumes()
                     openFolder(path ?: home, focus)
                 } catch (e: HostKeyDeclined) {

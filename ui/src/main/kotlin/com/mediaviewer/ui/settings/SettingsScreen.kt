@@ -1,5 +1,11 @@
 package com.mediaviewer.ui.settings
 
+import com.mediaviewer.data.ssh.HostColors
+import com.mediaviewer.ui.theme.hostColor
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import com.mediaviewer.data.thumbs.Heavy
 import com.mediaviewer.data.thumbs.HeavyMode
 import com.mediaviewer.ui.root.homeSectionName
@@ -251,6 +257,17 @@ fun SettingsScreen(vm: SettingsHost) {
         item {
             SliderRow("Recent folders", s.recentCount, 1..SettingsStorage.MAX_RECENT, "${s.recentCount}") { v -> up { it.copy(recentCount = v) } }
         }
+        if (HomeOrder.SSH in vm.homeSections) {
+            item {
+                SwitchRow("Show unavailable hosts", "SSH hosts that don't answer, dimmed; off: hidden", s.showUnavailableHosts) { v -> up { it.copy(showUnavailableHosts = v) } }
+            }
+            // Each host's colour (spec §5.2 item 8): Auto comes from its host key; grey until the key is accepted.
+            items(vm.sshHostAliases()) { alias ->
+                HostColorRow(alias, s.hostHues[alias]) { hue ->
+                    up { it.copy(hostHues = if (hue == null) it.hostHues - alias else it.hostHues + (alias to hue)) }
+                }
+            }
+        }
         if (HomeOrder.RECENT_FILES in vm.homeSections) item {
             SwitchRow("Recent files", "Files added or changed lately, in Mine and From apps", s.recentFiles) { v -> up { it.copy(recentFiles = v) } }
         }
@@ -460,4 +477,25 @@ private fun RecentSourcesDialog(current: String, onSave: (String) -> Unit, onDis
             }
         },
     )
+}
+
+/** An SSH host's colour: Auto (from its host key) or one of the palette's hues. */
+@Composable
+private fun HostColorRow(alias: String, chosen: Int?, onSelect: (Int?) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Colour of $alias")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = chosen == null, onClick = { onSelect(null) }, label = { Text("Auto") })
+            for (hue in 0 until HostColors.HUES) {
+                val selected = chosen == hue
+                Box(
+                    Modifier
+                        .size(if (selected) 32.dp else 26.dp)
+                        .background(hostColor(hue), CircleShape)
+                        .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onBackground, CircleShape) else Modifier)
+                        .clickable { onSelect(hue) },
+                )
+            }
+        }
+    }
 }

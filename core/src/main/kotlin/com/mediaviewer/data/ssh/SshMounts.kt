@@ -43,4 +43,43 @@ object SshMounts {
     /** The first of Ed25519, ECDSA and RSA among [keys]; another type only when there is none of them. */
     fun preferred(keys: List<Key>): Key? =
         preference.firstNotNullOfOrNull { t -> keys.firstOrNull { it.type == t } } ?: keys.firstOrNull()
+
+    /** The fingerprint a host's colour comes from: the [saved] one while known_hosts still has it, else the [preferred] key's. */
+    fun chooseKey(saved: String?, keys: List<Key>): String? =
+        saved?.takeIf { s -> keys.any { it.fingerprint == s } } ?: preferred(keys)?.fingerprint
+}
+
+/** A colour per SSH host (spec §5.2 item 8): one of [HUES] hues, from its host key fingerprint. */
+object HostColors {
+    const val HUES = 10
+
+    /** The hue a fingerprint asks for; String.hashCode is the same on every run and platform. */
+    fun hueOf(fingerprint: String): Int = Math.floorMod(fingerprint.hashCode(), HUES)
+
+    /**
+     * A hue for each alias of [fingerprints], in their order: the one chosen in Settings ([overrides]) first, then
+     * the fingerprint's hue, or the next free one when an earlier host has it (once all are taken, hues repeat).
+     * Null, neutral grey, for a host whose key isn't known yet.
+     */
+    fun assign(fingerprints: Map<String, String?>, overrides: Map<String, Int>): Map<String, Int?> {
+        val out = LinkedHashMap<String, Int?>()
+        val taken = HashSet<Int>()
+        for ((alias, fp) in fingerprints) {
+            val chosen = overrides[alias]?.takeIf { fp != null && it in 0 until HUES } ?: continue
+            out[alias] = chosen
+            taken.add(chosen)
+        }
+        for ((alias, fp) in fingerprints) {
+            if (alias in out) continue
+            if (fp == null) {
+                out[alias] = null
+                continue
+            }
+            val want = hueOf(fp)
+            val hue = (0 until HUES).map { (want + it) % HUES }.firstOrNull { it !in taken } ?: want
+            out[alias] = hue
+            taken.add(hue)
+        }
+        return fingerprints.keys.associateWith { out[it] }
+    }
 }

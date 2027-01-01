@@ -21,6 +21,9 @@ interface SettingsHost {
     val homeSections: List<String>
     fun showOverlay(o: Overlay?)
     fun toggleFavourite(path: String)
+
+    /** The SSH hosts of the home screen (Linux), for their colours in Settings; none elsewhere. */
+    fun sshHostAliases(): List<String> = emptyList()
 }
 
 /** The editor's font for code: JetBrains Mono when `bundled`, else the system monospace. */
