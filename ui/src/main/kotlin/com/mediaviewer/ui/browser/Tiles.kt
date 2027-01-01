@@ -776,7 +776,7 @@ private fun BoxScope.StripContent(entry: FileEntry, input: TileInput, gate: Scro
         val step = 400L + min(400L, (strip.durationMs ?: 0L) / 300)
         while (true) {
             delay(step)
-            gate.awaitIdle()
+            gate.awaitFree()
             cycleIdx = (cycleIdx + 1) % n
         }
     }
@@ -863,7 +863,7 @@ private fun FolderCycle(entry: FileEntry, gate: ScrollGate, key: Any?, enabled: 
         delay((entry.path.hashCode() and 0x7fff) % FOLDER_CYCLE_MS)
         while (true) {
             delay(FOLDER_CYCLE_MS)
-            gate.awaitIdle()
+            gate.awaitFree()
             current()
         }
     }
