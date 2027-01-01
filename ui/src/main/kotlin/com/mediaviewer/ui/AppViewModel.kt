@@ -624,13 +624,17 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         parentOf(l.path)?.let { openFolder(it, focus = l.path) } ?: goRoot()
     }
 
-    /** The folder Up opens from [path]; null at the top of a storage, a device or the recent files, where Up goes home. */
+    /**
+     * The folder Up opens from [path]; null at the top of a device or the recent files, where Up goes home. At the
+     * top of a storage too, unless *Up past the top of a storage* is on: then up to `/`, as far as folders can be read.
+     */
     fun parentOf(path: String): String? {
         if (MtpPaths.isMtp(path)) return MtpPaths.parent(path)
         if (RecentPaths.isRecent(path)) return RecentPaths.parent(path)
         val vols = _volumes.value
-        val parent = File(path).parentFile
-        if (vols.any { it.path == path } || parent == null || (Volumes.rootOf(path, vols) == null && !parent.canRead())) return null
+        val parent = File(path).parentFile ?: return null
+        val top = vols.any { it.path == path } && !settings.value.upPastRoots
+        if (top || (Volumes.rootOf(path, vols) == null || settings.value.upPastRoots) && !parent.canRead()) return null
         return parent.path
     }
 

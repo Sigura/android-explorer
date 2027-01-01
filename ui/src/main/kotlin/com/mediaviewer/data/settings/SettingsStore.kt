@@ -85,6 +85,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         val sortDesc = booleanPreferencesKey("sort_desc")
         val foldersFirst = booleanPreferencesKey("folders_first")
         val showHidden = booleanPreferencesKey("show_hidden")
+        val upPastRoots = booleanPreferencesKey("up_past_roots")
         val homePanel = booleanPreferencesKey("home_panel")
         val homePanelDp = intPreferencesKey("home_panel_dp")
         val homeHidden = stringSetPreferencesKey("home_hidden")
@@ -303,6 +304,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
                 p[K.foldersFirst] ?: true,
             ),
             showHidden = p[K.showHidden] ?: d.showHidden,
+            upPastRoots = p[K.upPastRoots] ?: d.upPastRoots,
             homePanel = p[K.homePanel] ?: d.homePanel,
             homePanelDp = (p[K.homePanelDp] ?: d.homePanelDp).coerceIn(HOME_PANEL_MIN_DP, HOME_PANEL_MAX_DP),
             homeHidden = p[K.homeHidden] ?: d.homeHidden,
@@ -360,6 +362,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         p[K.sortDesc] = s.sort.descending
         p[K.foldersFirst] = s.sort.foldersFirst
         p[K.showHidden] = s.showHidden
+        p[K.upPastRoots] = s.upPastRoots
         p[K.homePanel] = s.homePanel
         p[K.homePanelDp] = s.homePanelDp
         p[K.homeHidden] = s.homeHidden

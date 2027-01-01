@@ -329,7 +329,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     }
     browser.entries = entries
     // A top folder has no "..": Up would only go home, which the toolbar's Home button does (owner, 2026-12-29).
-    val hasUp = remember(listing.path, volumes) { vm.parentOf(listing.path) != null }
+    val hasUp = remember(listing.path, volumes, settings.upPastRoots) { vm.parentOf(listing.path) != null }
     val lead = if (hasUp) 1 else 0
     browser.lead = lead
     // Arrows and Page keys count the back tile as 0 and the entries from 1; without it they start at 1.
