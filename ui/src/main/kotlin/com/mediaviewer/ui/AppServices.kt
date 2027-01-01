@@ -10,6 +10,7 @@ import com.mediaviewer.data.fs.ThermalSource
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.VolumeSource
+import com.mediaviewer.data.aws.AwsSource
 import com.mediaviewer.data.docker.DockerSource
 import com.mediaviewer.data.history.HistoryStorage
 import com.mediaviewer.data.mtp.MtpDeviceAccess
@@ -56,6 +57,9 @@ interface AppServices {
 
     /** Docker containers of this computer and the SSH hosts (Linux); null where there are none (Android). */
     val docker: DockerSource? get() = null
+
+    /** AWS profiles through the AWS CLI (Linux); null where there are none (Android). */
+    val aws: AwsSource? get() = null
 
     /** How many folders of a drive the disk usage view reads at once. */
     val driveReaders: DriveReaders get() = DriveReaders { 1 }

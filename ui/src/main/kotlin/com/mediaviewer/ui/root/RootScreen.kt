@@ -73,6 +73,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Folder
@@ -109,9 +113,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.aws.AwsAccounts
+import com.mediaviewer.data.aws.AwsRules
+import com.mediaviewer.data.aws.AwsSignIn
+import com.mediaviewer.data.aws.AwsSsh
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.docker.DockerRules
@@ -158,6 +167,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val hosts by (vm.remoteHosts?.hosts ?: remember { MutableStateFlow(emptyList<RemoteHost>()) }).collectAsState()
     val hostHues by vm.hostHues.collectAsState()
     val dockerHosts by (vm.docker?.hosts ?: remember { MutableStateFlow(emptyList<DockerHost>()) }).collectAsState()
+    val aws by (vm.aws?.accounts ?: remember { MutableStateFlow(AwsAccounts()) }).collectAsState()
+    val awsHues by vm.awsHues.collectAsState()
     // Mounted and answering: SSH hosts by alias, containers by their DockerMounts name.
     val connected by (vm.remoteHosts?.connected ?: remember { MutableStateFlow(emptySet<String>()) }).collectAsState()
     val homeOrders by vm.settingsStore.homeOrders.collectAsState()
@@ -183,6 +194,9 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val shownHosts = hosts.map { it to HostRows.of(it, settings.showUnavailableHosts) }.filter { it.second != HostRow.HIDDEN }
     // Docker hosts with running containers (spec §5.2 item 9); why the others aren't here is in Settings.
     val shownDocker = DockerRules.shown(dockerHosts, hosts.map { it.alias })
+    // Profiles with valid credentials and running instances, and SSO profiles to sign in to (spec §5.2 item 10); the rest is in Settings.
+    val awsShown = AwsRules.withInstances(aws)
+    val awsSignIns = AwsRules.toSignIn(aws)
     // A section with nothing in it is left out everywhere: the list, Arrange sections, Move up / down and Show …
     fun hasContent(id: String): Boolean = when (id) {
         HomeOrder.DEVICES -> devices.isNotEmpty()
@@ -193,6 +207,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         HomeOrder.STORAGE -> volumes.any { !it.remoteHost }
         HomeOrder.SSH -> shownHosts.isNotEmpty()
         HomeOrder.DOCKER -> shownDocker.isNotEmpty()
+        HomeOrder.INSTANCES -> awsShown.isNotEmpty() || awsSignIns.isNotEmpty()
         else -> true
     }
     val withContent = sectionOrder.filter(::hasContent)
@@ -226,6 +241,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         vm.mtp.refresh()
         vm.refreshHosts()
         vm.refreshDocker()
+        vm.refreshAws(false)
     }
     // docker events keep the containers current while the home screen shows, here or as the panel beside a folder.
     DisposableEffect(Unit) {
@@ -516,6 +532,44 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     }
                 }
             }
+            // Sign-in rows for expired SSO sessions, then one group per profile (when there are several), one row per running instance.
+            HomeOrder.INSTANCES -> if (awsShown.isNotEmpty() || awsSignIns.isNotEmpty()) {
+                item(key = "t:$section") { Title(section) }
+                items(awsSignIns, key = { "as:$it" }) { profile -> AwsSignInRow(vm, profile, aws.signIns[profile]) }
+                for (p in awsShown) {
+                    val tint = p.account?.let { hostColor(awsHues[it]) }
+                    if (awsShown.size > 1) item(key = "ap:${p.name}") {
+                        Text(
+                            p.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 24.dp, top = 4.dp),
+                        )
+                    }
+                    items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i ->
+                        val entry = vm.sshEntryFor(i)
+                        val cmd = AwsSsh.command(i)
+                        val copyCommand: (() -> Unit)? = cmd?.let { c ->
+                            {
+                                platform.copyPath(c)
+                                vm.errors.message(UiMessage("Copied: $c"))
+                            }
+                        }
+                        val refresh = { vm.refreshAws(true) }
+                        RootRow(
+                            Icons.Rounded.Cloud, i.label,
+                            if (entry != null) "${i.id} · SSH: $entry" else listOfNotNull(i.id, i.publicIp ?: i.privateIp).joinToString(" · "),
+                            onClick = { if (entry != null) vm.openInstance(i) else copyCommand?.invoke() },
+                            leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
+                            menu = if (entry != null) listOf("Open" to { vm.openInstance(i) }, "Refresh" to refresh)
+                            else listOfNotNull(copyCommand?.let { "Copy SSH command" to it }, "Refresh" to refresh),
+                            action = if (entry == null && copyCommand != null) ({
+                                TipIconButton("Copy SSH command", onClick = copyCommand) { Icon(Icons.Rounded.Terminal, contentDescription = null) }
+                            }) else null,
+                        )
+                    }
+                }
+            }
         }
         if (vm.services.trashPlace != null && arranging == null) {
             item(key = "trash") {
@@ -536,6 +590,41 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     }
 }
 
+/**
+ * *Sign in to <profile>* for an SSO profile whose session expired (spec §5.2 item 10): a tap runs `aws sso login`, which opens
+ * the AWS sign-in page in the browser; while it runs the row shows the page and the code, to open by hand, and Cancel.
+ */
+@Composable
+private fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
+    val platform = LocalUiPlatform.current
+    val uri = LocalUriHandler.current
+    val subtitle = when {
+        s == null -> "SSO session expired: opens the AWS sign-in page in the browser"
+        s.error != null -> "Sign-in failed: ${s.error}"
+        s.url == null -> "Starting the sign-in…"
+        else -> "Confirm in the browser: ${s.url}" + (s.code?.let { " · code $it" } ?: "")
+    }
+    val running = s != null && s.error == null
+    RootRow(
+        Icons.Rounded.Lock, "Sign in to $profile", subtitle,
+        onClick = { if (running) s?.url?.let { uri.openUri(it) } else vm.signInAws(profile) },
+        menu = listOfNotNull(
+            if (running) null else "Sign in" to { vm.signInAws(profile) },
+            s?.url?.let { u -> "Copy link" to { platform.copyPath(u) } },
+            s?.code?.let { c -> "Copy code" to { platform.copyPath(c) } },
+            if (running) "Cancel" to { vm.cancelAwsSignIn(profile) } else null,
+        ),
+        action = if (running) ({
+            Row {
+                s?.url?.let { u ->
+                    TipIconButton("Copy link", onClick = { platform.copyPath(u) }) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) }
+                }
+                TipIconButton("Cancel", onClick = { vm.cancelAwsSignIn(profile) }) { Icon(Icons.Rounded.Close, contentDescription = null) }
+            }
+        }) else null,
+    )
+}
+
 /** A home screen section's title, here and in Settings. */
 fun homeSectionName(id: String): String = when (id) {
     HomeOrder.DEVICES -> "Devices"
@@ -546,6 +635,7 @@ fun homeSectionName(id: String): String = when (id) {
     HomeOrder.STORAGE -> "Storage"
     HomeOrder.SSH -> "SSH"
     HomeOrder.DOCKER -> "Docker"
+    HomeOrder.INSTANCES -> "Instances"
     else -> id
 }
 
@@ -557,6 +647,7 @@ private fun homeSectionIcon(id: String): ImageVector = when (id) {
     HomeOrder.FAVOURITES -> Icons.Rounded.Star
     HomeOrder.SSH -> Icons.Rounded.Dns
     HomeOrder.DOCKER -> Icons.Rounded.Inventory2
+    HomeOrder.INSTANCES -> Icons.Rounded.Cloud
     else -> Icons.Rounded.Storage
 }
 

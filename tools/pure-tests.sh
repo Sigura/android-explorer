@@ -2,7 +2,7 @@
 # The pure-Kotlin unit tests without Gradle or the Android SDK (docs/RESEARCH_2026-10.md §0):
 # domain/*, the tag, duration and preview readers, the Search files walk, APNG / WebP containers, file types, the MTP
 # connection, mirror and transfers against a fake device (data/mtp), SSH hosts, and Docker containers' files and the
-# SFTP server (data/docker, data/sftp).
+# SFTP server (data/docker, data/sftp), and AWS (data/aws).
 # Downloads (kotlinc, JUnit, coroutines, and the archive libraries TextFile reaches through Archives) go to
 # $TYPECHECK_WORK, shared with tools/typecheck/run.sh.
 set -euo pipefail
@@ -44,9 +44,9 @@ rm -rf "$OUT"
   "$CM/data/mtp/MtpPaths.kt" "$CM/data/mtp/MtpDriver.kt" "$CM/data/mtp/MtpConnection.kt" "$CM/data/mtp/MtpMirror.kt" "$CM/data/mtp/MtpTransfer.kt" "$CM/data/mtp/MtpStream.kt" \
   "$CM/data/ssh/SshConfig.kt" "$CM/data/ssh/SshMounts.kt" "$CM/data/ssh/RemoteHosts.kt" "$CM/data/fs/FolderPoll.kt" "$CM/data/fs/FolderWatcher.kt" "$CM/data/thumbs/HeavyWork.kt" "$CM/data/thumbs/PriorityGate.kt" \
   "$CM/data/fs/FileOperations.kt" "$CM/data/fs/FolderSizes.kt" "$CM/data/fs/Thermal.kt" "$CM/data/fs/Volumes.kt" "$CM/data/fs/Archives.kt" \
-  "$CM"/data/docker/*.kt "$CM"/data/sftp/*.kt \
+  "$CM"/data/docker/*.kt "$CM"/data/sftp/*.kt "$CM"/data/aws/*.kt \
   "$CT"/domain/*.kt "$CT/data/MediaTagsTest.kt" "$CT/data/MediaDurationTest.kt" "$CT/data/BlockSourceTest.kt" "$CT/data/PreviewTest.kt" "$CT/data/ApngAnimTest.kt" "$CT/data/WebpAnimTest.kt" "$CT/data/FileTypesTest.kt" "$CT/data/FileFinderTest.kt" "$CT/data/FileOpsTest.kt" "$CT/data/ArchiveTest.kt" \
   "$CT/data/MtpPathsTest.kt" "$CT"/data/mtp/*.kt "$CT"/data/ssh/*.kt "$CT/data/thumbs/HeavyWorkTest.kt" \
-  "$CT"/data/docker/*.kt "$CT"/data/sftp/*.kt
+  "$CT"/data/docker/*.kt "$CT"/data/sftp/*.kt "$CT"/data/aws/*.kt
 CLASSES=$(cd "$OUT" && find . -name '*Test.class' ! -name '*$*' | sed 's|^\./||; s|\.class$||; s|/|.|g')
 java -cp "$OUT$LIBS:$KOTLINC/lib/kotlin-stdlib.jar" org.junit.runner.JUnitCore $CLASSES

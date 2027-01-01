@@ -3,6 +3,7 @@ package com.mediaviewer.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontFamily
 import com.mediaviewer.data.ErrorReporter
+import com.mediaviewer.data.aws.AwsAccounts
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.settings.AppSettings
 import com.mediaviewer.data.settings.SettingsStorage
@@ -28,6 +29,12 @@ interface SettingsHost {
 
     /** The Docker hosts checked in this run (Linux), for the reasons in Settings; null elsewhere. */
     val dockerHosts: StateFlow<List<DockerHost>>? get() = null
+
+    /** The AWS profiles and what their last check found (Linux), for the reasons in Settings; null elsewhere. */
+    val awsAccounts: StateFlow<AwsAccounts>? get() = null
+
+    /** Settings → AWS: Refresh. */
+    fun refreshAws(force: Boolean) {}
 }
 
 /** The editor's font for code: JetBrains Mono when `bundled`, else the system monospace. */

@@ -40,6 +40,9 @@ interface RemoteHosts {
     /** *Copy SSH command*: [SshConfig.command] of the host as `ssh -G` resolved it; `ssh <alias>` until it did. */
     fun sshCommand(alias: String): String
 
+    /** The HostName `ssh -G` resolved [alias] to; null until it did. */
+    fun hostName(alias: String): String?
+
     /** False once a call into the mount timed out, until one answers again. */
     fun isResponding(alias: String): Boolean
 
