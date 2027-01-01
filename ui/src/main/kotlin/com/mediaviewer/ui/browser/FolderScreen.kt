@@ -117,6 +117,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -577,6 +578,17 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             .weight(1f)
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.background)
+            // Before the grid: its own Page Up / Down scroll a page and leave the focus behind (owner, 2027-01-01).
+            .onPreviewKeyEvent { ev ->
+                val page = when (ev.key) {
+                    Key.PageDown -> 1
+                    Key.PageUp -> -1
+                    else -> 0
+                }
+                if (page == 0 || ev.type != KeyEventType.KeyDown || !gridHasFocus || ev.isCtrlPressed || ev.isAltPressed) return@onPreviewKeyEvent false
+                focusBy(page, extend = ev.isShiftPressed)
+                true
+            }
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val ctrl = ev.isCtrlPressed
