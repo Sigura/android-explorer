@@ -18,7 +18,7 @@ Each section's title has a ⋮ menu: **Move up**, **Move down**, **Arrange secti
 
 In wide windows (840 dp and up) the home screen is a panel at the left of the folder. Drag its edge to make it wider or narrower (240 dp to half the window); the width is kept. In the panel, *Recent* is a column of rows instead of a row of tiles.
 
-On Linux, **Trash** under *Storage* lists what is in the system trash, whichever app deleted it (this app, Files, Dolphin), on the home drive and on mounted drives, newest first. Each item can be put back where it was (its folder is made again if it is gone; an item whose name is taken stays in the trash and says so) or deleted for good, and *Empty trash* deletes all of them; deleting asks first.
+On Linux, **Trash** under *Storage* opens the system trash as a folder, in tiles or the details view like any other: what is in it, whichever app deleted it (this app, Files, Dolphin), on the home drive and on mounted drives, newest deletion first. Nothing can be made, pasted or dropped there. Each item (the right-click menu, or ⋮ for the selection) can be put back where it was (its folder is made again if it is gone; an item whose name is taken stays in the trash and says so) or deleted for good, and *Empty trash* in the top bar deletes all of them; Delete deletes the focused or selected ones for good; deleting asks first.
 
 On launch the app opens the first recent folder that is still available, at its saved scroll position. If the app was stopped during a slideshow, it goes straight back into it, with a 3 s *"Resumed slideshow — tap to go to folder"* message. This is configurable (§2.5).
 

@@ -31,6 +31,12 @@ import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.domain.FolderSort
 import com.mediaviewer.domain.HomeOrder
 import com.mediaviewer.domain.RecentPaths
+import com.mediaviewer.data.fs.FolderScanner
+import com.mediaviewer.data.fs.TrashPaths
+import com.mediaviewer.data.fs.TrashPlace
+import com.mediaviewer.data.fs.TrashedFile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.domain.SortSpec
 import com.mediaviewer.domain.Sorting
@@ -539,7 +545,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** A recent files folder is newest first until the user picks another order for it. */
     private fun ownSort(path: String, own: FolderSort?): FolderSort? =
-        own ?: if (RecentPaths.isRecent(path)) FolderSort(SortBy.DATE, descending = true) else null
+        own ?: if (RecentPaths.isRecent(path) || TrashPaths.isTrash(path)) FolderSort(SortBy.DATE, descending = true) else null
 
     /** Off the main thread, with a short timeout so a slow USB drive can't block startup. */
     private suspend fun isAvailable(path: String): Boolean =
@@ -573,17 +579,19 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 .copy(favourites = settings.value.favouriteFiles, favouriteOrder = settingsStore.favouriteOrders.value[path].orEmpty())
             val remote = MtpPaths.isMtp(path)
             val recent = RecentPaths.isRecent(path)
+            val trash = TrashPaths.isTrash(path)
             // A folder in an archive (todo §14.1); the check reads the disk only for a path that isn't a folder.
-            val archive = !remote && !recent && Archives.split(path) != null
+            val archive = !remote && !recent && !trash && Archives.split(path) != null
             FolderListing(
                 path, viewModelScope, Sorting.comparator(spec), settings.value.showHidden,
                 scanner = when {
                     remote -> mtp::scan
                     recent -> { p, _ -> recentFiles.scan(p) }
+                    trash -> { _, _ -> scanTrash() }
                     archive -> Archives::scan
                     else -> com.mediaviewer.data.fs.FolderScanner::scan
                 },
-                watcher = if (!remote && !recent && !archive) mv.folderWatcher else null,
+                watcher = if (!remote && !recent && !trash && !archive) mv.folderWatcher else null,
                 live = when {
                     remote -> mtp.watch(path, settings.value.showHidden)
                     recent -> recentFiles.watch(path)
@@ -601,7 +609,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         _focusTarget.value = focus
         _screen.value = Screen.Folder(path)
         // Device paths are recent only when they stay valid after unplugging (todo §11.4).
-        if (!RecentPaths.isRecent(path) && (!MtpPaths.isMtp(path) || MtpPaths.isRememberedPath(path))) touchRecent(path)
+        if (!RecentPaths.isRecent(path) && !TrashPaths.isTrash(path) && (!MtpPaths.isMtp(path) || MtpPaths.isRememberedPath(path))) touchRecent(path)
         settingsStore.saveLastRecentFolder(path.takeIf { RecentPaths.isRecent(it) })
         if (showBusy) {
             setBusy("Reading folder…", onStop = { listing.stop() }) { listing.started.first { it } }
@@ -658,6 +666,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun parentOf(path: String): String? {
         if (MtpPaths.isMtp(path)) return MtpPaths.parent(path)
         if (RecentPaths.isRecent(path)) return RecentPaths.parent(path)
+        if (TrashPaths.isTrash(path)) return null
         val vols = _volumes.value
         val parent = File(path).parentFile ?: return null
         val top = vols.any { it.path == path } && !settings.value.upPastRoots
@@ -1068,6 +1077,57 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** *Move to trash* where the trash is [AppServices.systemTrash]: with Undo, and restorable from other apps afterwards. */
     val hasSystemTrash: Boolean get() = mv.systemTrash != null
+
+    /** What the trash folder lists, by the path of the file in the trash. */
+    private val trashed = java.util.concurrent.ConcurrentHashMap<String, TrashedFile>()
+
+    /** The system trash (Linux) as a folder: tiles or rows as any folder, newest deletion first (owner, 2027-01-01). */
+    fun openTrash() = openFolder(TrashPaths.PATH)
+
+    /** Every trashed file as an entry of the trash folder: its file in the trash, its own name, its deletion time. */
+    private fun scanTrash(): Flow<FolderScanner.Event> = flow {
+        val place = mv.trashPlace ?: return@flow emit(FolderScanner.Event.Batch(emptyList()))
+        val list = withContext(Dispatchers.IO) { place.list() }
+        trashed.clear()
+        list.forEach { trashed[it.trashed] = it }
+        val entries = withContext(Dispatchers.IO) {
+            list.mapNotNull { f ->
+                FolderScanner.entryFor(File(f.trashed), showHidden = true)?.let { e -> e.copy(name = f.name, mtime = f.deletedAt.takeIf { it > 0 } ?: e.mtime) }
+            }
+        }
+        emit(FolderScanner.Event.Batch(entries))
+    }
+
+    /** *Put back*: each to where it was deleted from. */
+    fun restoreFromTrash(list: List<FileEntry>) = trashAction(list, "Put back") { place, f -> place.restore(f) }
+
+    /** *Delete for good* and *Empty trash*, after the user's yes. */
+    fun deleteFromTrash(list: List<FileEntry>) = trashAction(list, "Deleted for good") { place, f -> if (place.delete(f)) null else "couldn't be deleted" }
+
+    private fun trashAction(list: List<FileEntry>, done: String, act: (TrashPlace, TrashedFile) -> String?) {
+        val place = mv.trashPlace ?: return
+        val listing = _listing.value
+        viewModelScope.launch {
+            val (problems, gone) = withContext(Dispatchers.IO) {
+                val problems = list.mapNotNull { e ->
+                    val f = trashed[e.path] ?: return@mapNotNull "${e.name}: no longer in the trash"
+                    act(place, f)?.let { "${e.name}: $it" }
+                }
+                problems to list.filter { e -> trashed[e.path]?.let { File(it.trashed).exists() } != true }
+            }
+            gone.forEach { listing?.remove(it.path) }
+            val ok = list.size - problems.size
+            val message = listOfNotNull(
+                when {
+                    ok == 0 -> null
+                    list.size == 1 -> "$done: ${list[0].name}"
+                    else -> "$done: $ok items"
+                },
+                problems.firstOrNull()?.let { if (problems.size == 1) it else "$it, and ${problems.size - 1} more" },
+            ).joinToString(". ")
+            if (message.isNotEmpty()) errors.notify(message, log = false, important = problems.isNotEmpty())
+        }
+    }
 
     fun moveToTrash(all: List<FileEntry>) {
         val bin = mv.systemTrash ?: return

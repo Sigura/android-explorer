@@ -25,6 +25,7 @@ import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.UiPlatform
 import kotlinx.coroutines.launch
 import com.mediaviewer.data.fs.Archives
+import com.mediaviewer.data.fs.TrashPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -84,7 +85,28 @@ class BrowserState(
      * and editing are left out, and files are fetched before they open. Delete, move, copy and
      * new folders work (todo §9.8 items 1, 2).
      */
-    val remote: Boolean get() = MtpPaths.isMtp(vm.listing.value?.path) || inArchive
+    val remote: Boolean get() = MtpPaths.isMtp(vm.listing.value?.path) || inArchive || inTrash
+
+    /** The system trash as a folder (owner, 2027-01-01): nothing is made or dropped there; items go back or go for good. */
+    val inTrash: Boolean get() = TrashPaths.isTrash(vm.listing.value?.path)
+
+    /** *Delete for good* or *Empty trash*, waiting for the user's yes. */
+    var confirmPurge by mutableStateOf<List<FileEntry>?>(null)
+
+    fun restoreFromTrash(list: List<FileEntry>) {
+        if (list.isEmpty()) return
+        clearSelection()
+        focusAfter(list)
+        vm.restoreFromTrash(list)
+    }
+
+    fun deleteFromTrash(list: List<FileEntry>) {
+        confirmPurge = null
+        if (list.isEmpty()) return
+        clearSelection()
+        focusAfter(list)
+        vm.deleteFromTrash(list)
+    }
 
     /**
      * A folder inside an archive (todo §14.1): read-only, so nothing is made, pasted, dropped, renamed, moved
@@ -321,7 +343,7 @@ class BrowserState(
     var archiveWritable by mutableStateOf(false)
 
     /** Delete in the menus and the Delete key: not in an archive that can't be changed (RAR). */
-    val canDelete: Boolean get() = !inArchive || archiveWritable
+    val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash
 
     /** A Delete with folders in it, waiting for the user's yes; files alone go without asking (owner, 2026-12-29). */
     var confirmDelete by mutableStateOf<List<FileEntry>?>(null)

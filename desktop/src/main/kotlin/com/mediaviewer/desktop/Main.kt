@@ -79,7 +79,6 @@ import com.mediaviewer.ui.browser.LocalThumbnails
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.settings.ErrorLogScreen
 import com.mediaviewer.ui.root.RootScreen
-import com.mediaviewer.ui.root.TrashScreen
 import com.mediaviewer.ui.pdf.LocalPdfPlatform
 import com.mediaviewer.ui.pdf.PdfScreen
 import com.mediaviewer.ui.root.WithHomePanel
@@ -325,7 +324,6 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
         when (overlay) {
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
-            Overlay.TRASH -> TrashScreen(vm)
             Overlay.PLAYER -> PlayerScreen(vm)
             // In the pane beside the side panel, or over the whole window: WithHomePanel.
             Overlay.SETTINGS, null -> Unit

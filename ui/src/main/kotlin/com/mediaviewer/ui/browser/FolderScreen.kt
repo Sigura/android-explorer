@@ -198,6 +198,8 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.draggable
 import com.mediaviewer.data.fs.Archives
+import com.mediaviewer.data.fs.TrashPaths
+import androidx.compose.material.icons.rounded.DeleteForever
 
 const val BACK_KEY = ".."
 
@@ -268,7 +270,9 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val devices by vm.devices.collectAsState()
     // In an archive (todo §14.1) files are unpacked before they open, as device files are fetched, and nothing can be made there.
     val inArchive = remember(listing.path) { Archives.isKnown(listing.path) }
-    val remote = MtpPaths.isMtp(listing.path) || inArchive
+    // The system trash (owner, 2027-01-01): read-only as a device folder is; items go back or go for good.
+    val inTrash = TrashPaths.isTrash(listing.path)
+    val remote = MtpPaths.isMtp(listing.path) || inArchive || inTrash
     // Archives other than RAR take new, pasted, dropped, renamed and deleted entries (todo §14.12).
     val archiveWritable by produceState(false, listing.path) { if (inArchive) value = withContext(Dispatchers.IO) { Archives.isWritable(listing.path) } }
     // Where files can be made and dropped: any local folder, or an archive that can be written.
@@ -279,11 +283,12 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
     val makeIn = when {
+        inTrash -> null
         inArchive -> listing.path.takeIf { archiveWritable }
         inRecent -> realFolder
         else -> listing.path
     }
-    val bookFolder = if (!inRecent) listing.path else remember(realFolder, found) { realFolder?.takeIf { r -> found.all { File(it.path).parent == r } } }
+    val bookFolder = if (inTrash) null else if (!inRecent) listing.path else remember(realFolder, found) { realFolder?.takeIf { r -> found.all { File(it.path).parent == r } } }
     val folderSort by vm.folderSort.collectAsState()
     // Disk usage (owner, 2026-12-29): only where there are real folders to count.
     val disk = vm.diskUsage && !remote && !inRecent
@@ -468,6 +473,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
             text = { Text("Everything in ${if (folders == 1) "the folder" else "the folders"} goes too, not to the trash.$sizeNote Undo stays for 5 seconds.") },
             confirmButton = { TextButton(onClick = { browser.delete(list, confirmed = true) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { browser.confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
+    browser.confirmPurge?.let { list ->
+        AlertDialog(
+            onDismissRequest = { browser.confirmPurge = null },
+            title = { Text(if (list.size == 1) "Delete ${list[0].name} for good?" else "Delete ${list.size} items for good?") },
+            text = { Text("They leave the trash and can't be put back.") },
+            confirmButton = { TextButton(onClick = { browser.deleteFromTrash(list) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { browser.confirmPurge = null }) { Text("Cancel") } },
         )
     }
     browser.pendingTransfer?.let { t ->
@@ -704,6 +718,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ctrl && ev.key == Key.X && (!remote || archiveWritable) && !inRecent -> vm.cut(browser.keyTargets()).let { true }
                     ctrl && ev.key == Key.V && writable && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
+                    ev.key == Key.Delete && inTrash -> { browser.confirmPurge = browser.keyTargets().ifEmpty { null }; true }
                     // Shift + Delete too: Delete already removes for good, with Undo instead of a question.
                     ev.key == Key.Delete -> browser.delete(browser.keyTargets()).let { true }
                     // Shift + Tab in selection mode: as Shift + click on the focused item.
@@ -940,6 +955,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     if (remote) devices.firstNotNullOfOrNull { d -> d.storages.firstOrNull { it.path == MtpPaths.rootOf(listing.path) } }
                     else Volumes.rootOf(listing.path, volumes),
                     settings.favourites, tileDp, compact = maxWidth < 600.dp, remote = remote, recent = inRecent, realFolder = realFolder,
+                    trash = inTrash,
+                    onEmptyTrash = { browser.confirmPurge = listed.ifEmpty { null } },
                     writableArchive = archiveWritable,
                     play = if (canPlay) ({ listen(false) }) else null,
                     playAndShow = if (canPlay && bookKind != null) ({ listen(true) }) else null,
@@ -1273,12 +1290,15 @@ private fun TopBar(
     details: Boolean? = null,
     /** Windows wide enough for the home panel: its show / hide button. */
     panelButton: Boolean = false,
+    /** The system trash: its own crumb, and *Empty trash* ([onEmptyTrash]) instead of New. */
+    trash: Boolean = false,
+    onEmptyTrash: () -> Unit = {},
     /** The disk usage view's button, on or off; null where nothing can be counted (devices, archives, recent files). */
     diskUsage: Boolean? = null,
 ) {
     val statusTop = topInset()
     // Inside an archive (todo §14.1) that can't be changed: RAR (todo §14.12).
-    val readOnly = remember(path) { Archives.isKnown(path) } && !writableArchive
+    val readOnly = remember(path) { Archives.isKnown(path) } && !writableArchive || trash
     // Breadcrumbs below the volume root (or the file-system root); the root itself is an icon, since
     // a volume name like "Internal storage" can take half a phone's width in some languages.
     val base = volume?.path ?: "/"
@@ -1286,6 +1306,7 @@ private fun TopBar(
         if (recent) {
             return@remember listOfNotNull(RecentPaths.parent(path), path).map { it to vm.recentFiles.titleOf(it) }
         }
+        if (trash) return@remember listOf(path to "Trash")
         val list = ArrayList<Pair<String, String>>()
         val rest = path.removePrefix(base).trim('/')
         var cur = base.trimEnd('/')
@@ -1310,7 +1331,7 @@ private fun TopBar(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
             TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Devices, contentDescription = "Storage") }
-            if (!recent) {
+            if (!recent && !trash) {
                 val rootLabel = volume?.label ?: "/"
                 TipIconButton(rootLabel, onClick = { if (base != path) vm.openFolder(base, focus = path) }) {
                     Icon(volumeIcon(volume), contentDescription = rootLabel)
@@ -1451,6 +1472,9 @@ private fun TopBar(
                 }
                 TipIconButton("Settings (Ctrl+Shift+,)", onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             } else {
+                if (trash) {
+                    TipIconButton("Empty trash", onClick = onEmptyTrash) { Icon(Icons.Rounded.DeleteForever, contentDescription = "Empty trash") }
+                }
                 // Device folders (todo §9.8 item 2): only folders can be made there; nothing in a RAR.
                 if (writableArchive) {
                     TipIconButton("New text file (Ctrl+Alt+N)", onClick = { onNew(NewItem.FILE) }) {
@@ -1639,6 +1663,10 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
                         DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; browser.trash(browser.selectedEntries(), platform) })
                     }
                     if (browser.canDelete) DropdownMenuItem(text = { Text("Delete (Del)") }, onClick = { menu = false; browser.delete(browser.selectedEntries()) })
+                    if (browser.inTrash) {
+                        DropdownMenuItem(text = { Text("Put back") }, onClick = { menu = false; browser.restoreFromTrash(browser.selectedEntries()) })
+                        DropdownMenuItem(text = { Text("Delete for good (Del)") }, onClick = { menu = false; browser.confirmPurge = browser.selectedEntries() })
+                    }
                 }
             }
         }

@@ -437,6 +437,10 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
             }
             return@DropdownMenu
         }
+        if (browser.inTrash) {
+            Item(if (many) "Put back ${targets.size} items" else "Put back") { browser.restoreFromTrash(targets) }
+            Item(if (many) "Delete ${targets.size} items for good" else "Delete for good") { browser.confirmPurge = targets }
+        }
         if (!many && browser.inRecent && !entry.isFolder) Item("Open folder") { browser.openFolderOf(entry) }
         if (!many && !browser.selectionMode && browser.offersEdit(entry)) Item("Edit") { browser.edit(entry) }
         // One file or several: the same chooser, and several go to the app picked together (todo §14.9).
