@@ -350,7 +350,7 @@ class BrowserState(
 
     /**
      * A Delete on an SSH host, waiting for the user's yes: nothing can be undone there. Everywhere else files and
-     * folders go without asking, with Undo (owner, 2027-01-01).
+     * folders go without asking, with Undo; a Delete without Undo asks (owner, 2027-01-01).
      */
     var confirmDelete by mutableStateOf<List<FileEntry>?>(null)
 
