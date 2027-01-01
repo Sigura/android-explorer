@@ -4,6 +4,7 @@ import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
 import com.mediaviewer.ui.common.canPrint
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -911,9 +912,11 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         }
 
         if (details) {
+            // The header rides with the top bar: up into its place while the bar is hidden, no gap above it (owner, 2027-01-01).
+            val barH by animateDpAsState(if (barVisible || browser.selectionMode) TOP_BAR_HEIGHT else 0.dp, label = "header")
             DetailsHeader(
                 sort, detailsColumns, onSort = vm::setFolderSort,
-                Modifier.align(Alignment.TopCenter).padding(top = statusTop + TOP_BAR_HEIGHT),
+                Modifier.align(Alignment.TopCenter).padding(top = statusTop + barH),
             )
         }
 
