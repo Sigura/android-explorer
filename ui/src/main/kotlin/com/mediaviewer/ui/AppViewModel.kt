@@ -15,6 +15,7 @@ import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
+import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
 import com.mediaviewer.data.ssh.HostKeyQuestion
 import com.mediaviewer.data.fs.FileOperations
@@ -1515,6 +1516,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
      */
     fun openHost(alias: String, path: String? = null, focus: String? = null) {
         val hosts = remoteHosts ?: return
+        // A second tap while it connects: the first one carries on, with its own Stop.
+        if (!connecting.add(alias)) return
         var job: Job? = null
         setBusy("Connecting to $alias…", onStop = { job?.cancel() }) {
             job = viewModelScope.launch {
@@ -1524,13 +1527,20 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     openFolder(path ?: home, focus)
                 } catch (e: HostKeyDeclined) {
                     // The user said no: nothing to report.
+                } catch (e: AlreadyConnecting) {
+                    // Another window is connecting to it; that one opens its folder.
                 } catch (e: java.io.IOException) {
                     errors.notify("Couldn't connect to $alias: ${e.message}", log = false)
+                } finally {
+                    connecting.remove(alias)
                 }
             }
             job?.join()
         }
     }
+
+    /** Hosts [openHost] is connecting to from this window. */
+    private val connecting = HashSet<String>()
 
     private suspend fun askHostKey(q: HostKeyQuestion): Boolean {
         val answer = CompletableDeferred<Boolean>()

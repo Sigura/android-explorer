@@ -30,7 +30,8 @@ interface RemoteHosts {
 
     /**
      * Mounts [alias] and returns [folderOf] it. A host key not in known_hosts goes to [askHostKey] first.
-     * Throws [java.io.IOException] with the reason; [HostKeyDeclined] when the key was refused.
+     * Throws [java.io.IOException] with the reason; [HostKeyDeclined] when the key was refused, [AlreadyConnecting]
+     * while an earlier call for [alias] still runs.
      */
     suspend fun mount(alias: String, askHostKey: suspend (HostKeyQuestion) -> Boolean): String
 
@@ -56,3 +57,6 @@ data class RemoteHost(
 data class HostKeyQuestion(val alias: String, val address: String, val type: String, val fingerprint: String)
 
 class HostKeyDeclined(alias: String) : java.io.IOException("the host key of $alias wasn't accepted")
+
+/** A second tap while the host is still connecting: the first one carries on. */
+class AlreadyConnecting : java.io.IOException("already connecting")

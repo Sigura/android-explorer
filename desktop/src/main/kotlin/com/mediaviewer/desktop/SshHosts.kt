@@ -4,6 +4,7 @@ import com.mediaviewer.data.fs.FolderPoll
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
 import com.mediaviewer.data.ssh.HostKeyQuestion
 import com.mediaviewer.data.ssh.RemoteHost
@@ -210,7 +211,7 @@ class SshHosts(
             lastUse[alias] = clock()
             return dir.path
         }
-        if (!mounting.add(alias)) throw IOException("already connecting")
+        if (!mounting.add(alias)) throw AlreadyConnecting()
         try {
             val host = resolved[alias] ?: runInterruptible(Dispatchers.IO) { resolve(alias) }
             var strict = "yes"
