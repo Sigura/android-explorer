@@ -1362,6 +1362,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                 l.close()
                 _listing.value = null
                 _screen.value = Screen.Root
+                viewModelScope.launch { openFirstStorage(except = v.path) }
             }
         }
         var job: Job? = null
@@ -1405,8 +1406,19 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             var p: File? = File(path).parentFile
             while (p != null && abandonable(500) { p!!.isDirectory } != true) p = p.parentFile
             val vols = withContext(Dispatchers.IO) { mv.volumes.list() }
-            if (p == null || Volumes.rootOf(p.path, vols) == null) goRoot() else openFolder(p.path, showBusy = false)
+            if (p == null || Volumes.rootOf(p.path, vols) == null) openFirstStorage(except = path) else openFolder(p.path, showBusy = false)
         }
+    }
+
+    /**
+     * A drive unmounted or pulled out: the first storage the side panel lists that is still there opens (owner,
+     * 2027-01-01), as `Alt` + Home would; the home screen only when there is none.
+     */
+    private suspend fun openFirstStorage(except: String) {
+        val vols = withContext(Dispatchers.IO) { mv.volumes.list() }
+        val dead = Volumes.rootOf(except, vols)?.path ?: except
+        val next = vols.firstOrNull { it.mounted && !it.device && it.path != dead && isAvailable(it.path) }
+        if (next != null) openFolder(next.path, showBusy = false) else goRoot()
     }
 
     // ------------------------------------------------------------------ MTP devices (todo §9)
