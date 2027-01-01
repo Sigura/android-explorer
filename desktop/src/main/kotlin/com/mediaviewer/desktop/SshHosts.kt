@@ -562,7 +562,7 @@ class SshHosts(
     override fun scan(dir: String, showHidden: Boolean): Flow<FolderScanner.Event> {
         val alias = hostOf(dir) ?: return FolderScanner.scan(dir, showHidden)
         return channelFlow {
-            val inside = if (alias in notResponding) null else guarded(alias) { HostPaths.staysInside(folderOf(alias), dir) }
+            val inside = if (alias in notResponding) null else staysInMount(alias, dir)
             if (inside == null) {
                 send(FolderScanner.Event.Failed("$alias is not responding"))
                 return@channelFlow
@@ -573,6 +573,8 @@ class SshHosts(
                 send(FolderScanner.Event.Failed("a link to this computer's own files, outside ${DockerMounts.label(alias)}: not opened"))
                 return@channelFlow
             }
+            // A link changed on the host since: the folder is the host's again, and its poll lists it.
+            escaped.remove(dir)
             scanning.merge(dir, 1, Int::plus)
             try {
                 // In a scope of its own: a listing stuck in the kernel can't be cancelled, and the flow mustn't wait for it.
@@ -606,8 +608,11 @@ class SshHosts(
         val alias = hostOf(path) ?: return false
         if (!isMounted(alias) || alias in notResponding) return false
         val parent = File(path).parent ?: return false
-        return guarded(alias) { HostPaths.staysInside(folderOf(alias), parent) } == true
+        return staysInMount(alias, parent) == true
     }
+
+    /** [HostPaths.staysInside] for [alias]'s mount; null when the host doesn't answer in time. */
+    private fun staysInMount(alias: String, path: String): Boolean? = guarded(alias) { HostPaths.staysInside(folderOf(alias), path) }
 
     /** Folders [scan] is listing, with how many listings: their polls wait, so a slow link lists each folder once at a time. */
     private val scanning = ConcurrentHashMap<String, Int>()
