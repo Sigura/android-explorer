@@ -189,41 +189,61 @@ class AwsProfiles(
         return AwsProfile(profile, account, instances = AwsRules.sortInstances(instances), instancesError = error)
     }
 
-    private val signIns = ConcurrentHashMap<String, AutoCloseable>()
+    /** A running `aws sso login`; its place is taken before the process starts, so one that ends at once still frees it. */
+    private class Running {
+        val cancelled = AtomicBoolean(false)
+        @Volatile var handle: AutoCloseable? = null
+
+        fun close() {
+            cancelled.set(true)
+            handle?.close()
+        }
+    }
+
+    private val signIns = ConcurrentHashMap<String, Running>()
 
     override fun signIn(profile: String) {
-        if (signIns.containsKey(profile)) return
+        val run = Running()
+        if (signIns.putIfAbsent(profile, run) != null) return
         val lines = java.util.Collections.synchronizedList(ArrayList<String>())
-        val cancelled = AtomicBoolean(false)
         setSignIn(profile, AwsSignIn())
         val handle = runner.watch(AwsCommands.signIn(profile), onLine = { line ->
             lines.add(line)
             val (url, code) = AwsParse.signInPrompt(lines.toList())
             setSignIn(profile, AwsSignIn(url, code))
         }, onEnd = { exit ->
-            signIns.remove(profile)
+            signIns.remove(profile, run)
             when {
-                cancelled.get() -> setSignIn(profile, null)
+                run.cancelled.get() -> setSignIn(profile, null)
                 exit == 0 -> {
                     setSignIn(profile, null)
-                    pool.execute { put(check(profile)).also { writeCache(_accounts.value.profiles) } }
+                    pool.execute {
+                        put(check(profile))
+                        writeCache(_accounts.value.profiles)
+                    }
                 }
                 else -> setSignIn(profile, AwsSignIn(error = AwsReasons.lastLine(lines.joinToString("\n"))))
             }
         })
         if (handle == null) {
+            signIns.remove(profile, run)
             setSignIn(profile, AwsSignIn(error = "can't run the AWS CLI"))
             return
         }
-        signIns[profile] = AutoCloseable {
-            cancelled.set(true)
-            handle.close()
-        }
+        run.handle = handle
+        // Cancelled while it was starting.
+        if (run.cancelled.get()) handle.close()
     }
 
     override fun cancelSignIn(profile: String) {
-        val h = signIns.remove(profile)
-        if (h != null) h.close() else setSignIn(profile, null)
+        val r = signIns.remove(profile)
+        if (r != null) r.close() else setSignIn(profile, null)
+    }
+
+    /** Ends every sign-in still waiting for the browser: on quitting, `aws sso login` would wait on after the app. */
+    fun close() {
+        signIns.values.forEach { it.close() }
+        signIns.clear()
     }
 
     private fun setSignIn(profile: String, s: AwsSignIn?) {

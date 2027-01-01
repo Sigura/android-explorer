@@ -38,6 +38,8 @@ class AwsProfilesTest {
         /** Called before answering; tests block in it. */
         @Volatile var before: (List<String>) -> Unit = {}
         var started: Started? = null
+        /** An exit code `aws` ends with before [watch] returns. */
+        @Volatile var endAtOnce: Int? = null
 
         inner class Started(val args: List<String>, val onLine: (String) -> Unit, val onEnd: (Int) -> Unit) : AutoCloseable {
             @Volatile var closed = false
@@ -65,6 +67,7 @@ class AwsProfilesTest {
 
         override fun watch(args: List<String>, onLine: (String) -> Unit, onEnd: (Int) -> Unit): AutoCloseable? {
             calls.add(args)
+            endAtOnce?.let(onEnd)
             return Started(args, onLine, onEnd).also { started = it }
         }
     }
@@ -161,6 +164,25 @@ class AwsProfilesTest {
     }
 
     @Test
+    fun aSignInThatEndsAtOnceCanBeStartedAgain() {
+        val r = FakeRunner().apply { endAtOnce = 1 }
+        val aws = profiles(r)
+        aws.signIn("sso")
+        aws.signIn("sso")
+        assertEquals(2, r.calls.count { it.take(2) == listOf("sso", "login") })
+    }
+
+    @Test
+    fun quittingEndsASignIn() {
+        val r = FakeRunner()
+        val aws = profiles(r)
+        aws.signIn("sso")
+        aws.close()
+        assertTrue(r.started!!.closed)
+        assertNull(aws.accounts.value.signIns["sso"])
+    }
+
+    @Test
     fun atMostEightAwsAtOnce() {
         val r = FakeRunner()
         val names = (1..3).map { "p$it" }
@@ -174,7 +196,7 @@ class AwsProfilesTest {
         val running = java.util.concurrent.atomic.AtomicInteger()
         val most = java.util.concurrent.atomic.AtomicInteger()
         r.before = {
-            most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+            most.accumulateAndGet(running.incrementAndGet()) { x, y -> maxOf(x, y) }
             Thread.sleep(20)
             running.decrementAndGet()
         }

@@ -166,6 +166,7 @@ fun main(args: Array<String>) {
                         // Deleted files whose Undo still shows.
                         services.trash.purgePending()
                         services.ssh.unmountAll()
+                        services.aws.close()
                         exitApplication()
                     }
                 }
