@@ -189,6 +189,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import com.mediaviewer.data.settings.SettingsStorage
+import com.mediaviewer.data.settings.PinnedFilter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.Orientation
@@ -225,9 +226,19 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
     val settings by vm.settings.collectAsState()
     val listed by listing.entries.collectAsState()
     // Dolphin's filter bar (Ctrl + I, or typing): plain text or a regular expression, matched off the UI thread.
-    var filter by remember(listing.path) { mutableStateOf("") }
+    // A filter pinned here (owner, 2027-01-01) is back whenever the folder opens, for a day or until unpinned.
+    val pin = remember(listing.path) { settings.pinnedFilter?.takeIf { it.appliesTo(listing.path, System.currentTimeMillis()) } }
+    var filter by remember(listing.path) { mutableStateOf(pin?.text.orEmpty()) }
     var filterRegex by remember { mutableStateOf(false) }
-    var filterBar by remember(listing.path) { mutableStateOf(false) }
+    LaunchedEffect(listing.path) { if (pin != null) filterRegex = pin.regex }
+    var filterBar by remember(listing.path) { mutableStateOf(pin != null) }
+    val pinnedHere = settings.pinnedFilter?.folder == listing.path
+    // A pinned filter follows its edits; the pin keeps its end.
+    LaunchedEffect(filter, filterRegex) {
+        val p = vm.settings.value.pinnedFilter ?: return@LaunchedEffect
+        if (p.folder != listing.path || filter.isEmpty() || (p.text == filter && p.regex == filterRegex)) return@LaunchedEffect
+        vm.settingsStore.update { it.copy(pinnedFilter = p.copy(text = filter, regex = filterRegex)) }
+    }
     var filterFocus by remember { mutableIntStateOf(0) }
     // Typing in the grid filters and leaves the focus there, so its keys (Ctrl + A, Del, Esc) keep working
     // (owner, 2027-01-01); only Ctrl + I, the filter button and a click put it in the field.
@@ -377,6 +388,7 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
         filter = ""
         filterBar = false
         filterFieldAsked = false
+        if (pinnedHere) vm.settingsStore.update { it.copy(pinnedFilter = null) }
         try {
             rootFocus.requestFocus()
         } catch (e: IllegalStateException) {
@@ -996,6 +1008,15 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                 filter, filterRegex, filterError, entries.size, listed.size, if (filterFieldAsked) filterFocus else -1,
                 onText = { filter = it },
                 onRegex = { filterRegex = it },
+                pinned = pinnedHere,
+                onPin = {
+                    vm.settingsStore.update {
+                        it.copy(
+                            pinnedFilter = if (pinnedHere) null
+                            else PinnedFilter(listing.path, filter, filterRegex, System.currentTimeMillis() + PinnedFilter.DURATION_MS),
+                        )
+                    }
+                }.takeIf { filtering || pinnedHere },
                 onToGrid = {
                     try {
                         rootFocus.requestFocus()

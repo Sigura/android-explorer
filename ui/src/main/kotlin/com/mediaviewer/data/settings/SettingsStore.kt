@@ -124,6 +124,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         val recentDays = intPreferencesKey("recent_files_days")
         val recentPerGroup = intPreferencesKey("recent_files_per_group")
         val recentRules = stringPreferencesKey("recent_files_rules")
+        val pinnedFilter = stringPreferencesKey("pinned_filter")
         val recent = stringPreferencesKey("recent")
         val session = stringPreferencesKey("session")
         val lastRecentFolder = stringPreferencesKey("last_recent_files_folder")
@@ -336,6 +337,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
             recentDays = (p[K.recentDays] ?: d.recentDays).coerceIn(1, 365),
             recentPerGroup = (p[K.recentPerGroup] ?: d.recentPerGroup).coerceIn(10, MAX_RECENT_FILES),
             recentRules = p[K.recentRules] ?: d.recentRules,
+            pinnedFilter = p[K.pinnedFilter]?.let(::parsePinnedFilter),
         )
     }
 
@@ -392,6 +394,12 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         p[K.recentDays] = s.recentDays
         p[K.recentPerGroup] = s.recentPerGroup
         p[K.recentRules] = s.recentRules
+        val pin = s.pinnedFilter
+        if (pin == null) {
+            p.remove(K.pinnedFilter)
+        } else {
+            p[K.pinnedFilter] = JSONObject().put("folder", pin.folder).put("text", pin.text).put("regex", pin.regex).put("until", pin.untilMs).toString()
+        }
     }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
@@ -436,6 +444,13 @@ class SettingsStore(private val store: DataStore<Preferences>, private val scope
         out
     } catch (e: Exception) {
         emptyMap()
+    }
+
+    private fun parsePinnedFilter(json: String): PinnedFilter? = try {
+        val o = JSONObject(json)
+        PinnedFilter(o.getString("folder"), o.getString("text"), o.optBoolean("regex"), o.getLong("until"))
+    } catch (e: Exception) {
+        null
     }
 
     private fun parseSession(json: String): SlideshowSession? = try {
