@@ -21,6 +21,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 class FileOpsTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -60,6 +62,42 @@ class FileOpsTest {
         }
         assertFalse(seenMidway)
         assertTrue(dir.list()!!.isEmpty())
+    }
+
+    private fun link(at: java.io.File, to: java.io.File) = Files.createSymbolicLink(at.toPath(), to.toPath())
+
+    private fun gone(f: java.io.File) = !Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+
+    @Test
+    fun `a deleted folder takes its links with it, and what they point to stays`() {
+        val outside = tmp.newFolder("outside").apply { java.io.File(this, "keep.txt").writeText("k") }
+        val outsideFile = tmp.newFile("outside.txt").apply { writeText("f") }
+        val victim = tmp.newFolder("victim")
+        java.io.File(victim, "sub").mkdir()
+        java.io.File(victim, "sub/a.txt").writeText("a")
+        link(java.io.File(victim, "to-folder"), outside)
+        link(java.io.File(victim, "sub/to-file"), outsideFile)
+        link(java.io.File(victim, "dangling"), java.io.File(tmp.root, "missing"))
+        link(java.io.File(victim, "sub/loop"), victim)
+        assertTrue(FileOps.deleteTree(victim))
+        assertTrue(gone(victim))
+        assertEquals("k", java.io.File(outside, "keep.txt").readText())
+        assertEquals("f", outsideFile.readText())
+    }
+
+    @Test
+    fun `a link given itself is removed, its folder stays whole`() {
+        val outside = tmp.newFolder("outside").apply { java.io.File(this, "keep.txt").writeText("k") }
+        val l = java.io.File(tmp.root, "l")
+        link(l, outside)
+        assertTrue(FileOps.deleteTree(l))
+        assertTrue(gone(l))
+        assertEquals("k", java.io.File(outside, "keep.txt").readText())
+        val dangling = java.io.File(tmp.root, "d")
+        link(dangling, java.io.File(tmp.root, "missing"))
+        assertTrue(FileOps.deleteTree(dangling))
+        assertTrue(gone(dangling))
+        assertTrue(FileOps.deleteTree(java.io.File(tmp.root, "never-there")))
     }
 
     @Test

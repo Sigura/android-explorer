@@ -135,7 +135,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
                     val backup = Archives.add(destDir, files, archiveCheck(op)) { n -> op.addBytes(n) }
                     if (move) {
                         Archives.discard(backup)
-                        files.forEach { it.deleteRecursively() }
+                        files.forEach { FileOps.deleteTree(it) }
                         FileChanges.changed(*files.map { it.path }.toTypedArray())
                     }
                     withContext(Dispatchers.Main) {

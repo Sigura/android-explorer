@@ -24,6 +24,7 @@ import com.mediaviewer.data.ssh.HostColors
 import com.mediaviewer.data.ssh.HostKeyQuestion
 import com.mediaviewer.data.ssh.SshMounts
 import com.mediaviewer.data.fs.FileOperations
+import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderSizes
 import com.mediaviewer.data.history.FileHistory
 import com.mediaviewer.data.history.FolderHistory
@@ -1131,7 +1132,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         viewModelScope.launch {
             val failed = ArrayList<FileEntry>()
             for (e in entries) {
-                val ok = abandonable(HOST_DELETE_TIMEOUT_MS) { File(e.path).deleteRecursively() } == true
+                val ok = abandonable(HOST_DELETE_TIMEOUT_MS) { FileOps.deleteTree(File(e.path)) } == true
                 if (ok) listing?.remove(e.path) else failed.add(e)
             }
             val done = entries.size - failed.size
