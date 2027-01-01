@@ -32,6 +32,8 @@ data class AppSettings(
     val cropThresholdPct: Int = 10,
     val sort: SortSpec = SortSpec(),
     val showHidden: Boolean = false,
+    /** Up goes on past a storage's top folder (Home, a drive) to the folders above it (owner, 2027-01-01). */
+    val upPastRoots: Boolean = true,
     /** The home view as a panel beside the folder in wide windows (F9 hides it). */
     val homePanel: Boolean = true,
     /** Its width in dp, dragged by its edge: from `SettingsStorage.HOME_PANEL_MIN_DP` to half the window. */

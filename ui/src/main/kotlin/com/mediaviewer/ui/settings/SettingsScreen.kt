@@ -174,6 +174,7 @@ fun SettingsScreen(vm: SettingsHost) {
         item { SwitchRow("Descending", null, s.sort.descending) { v -> up { it.copy(sort = it.sort.copy(descending = v)) } } }
         item { SwitchRow("Folders first", null, s.sort.foldersFirst) { v -> up { it.copy(sort = it.sort.copy(foldersFirst = v)) } } }
         item { SwitchRow("Show hidden files", "Dot files and folders with .nomedia", s.showHidden) { v -> up { it.copy(showHidden = v) } } }
+        item { SwitchRow("Up past the top of a storage", "From Home or a drive's top folder, Up goes to the folder above", s.upPastRoots) { v -> up { it.copy(upPastRoots = v) } } }
         item {
             Choice("Mouse clicks", MouseMode.entries, s.mouseMode, {
                 when (it) {
