@@ -93,6 +93,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -571,8 +572,9 @@ internal fun PreviewScrollBar(list: LazyListState, total: Float, show: Boolean, 
                         when (ev.type) {
                             PointerEventType.Enter -> hovered = true
                             PointerEventType.Exit -> hovered = false
-                            PointerEventType.Press -> dragging = true
-                            PointerEventType.Release -> dragging = false
+                            // The left button or a finger; a right click or the wheel button leaves the view where it is.
+                            PointerEventType.Press -> dragging = ev.changes.firstOrNull()?.type != PointerType.Mouse || ev.buttons.isPrimaryPressed
+                            PointerEventType.Release -> if (!ev.buttons.isPrimaryPressed) dragging = false
                         }
                         val c = ev.changes.firstOrNull() ?: continue
                         if (dragging && c.pressed && size.height > 0) {
@@ -717,7 +719,8 @@ private const val NUMBER_MAX_SP = 10f
 private const val GUTTER_DP = 14f
 private const val BARS_LINGER_MS = 1200L
 private const val BAR_DP = 4f
-private const val BAR_GRIP_DP = 18f
+// Over the text preview it reaches 2 dp into the box, short of the text inside its 8 dp padding.
+private const val BAR_GRIP_DP = 12f
 
 @Composable
 private fun Rows(rows: List<Pair<String, String>>) {
