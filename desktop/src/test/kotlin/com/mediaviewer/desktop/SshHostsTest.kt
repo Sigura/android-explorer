@@ -428,6 +428,17 @@ class SshHostsTest {
         assertTrue(h.insideMount(File(home, "etc").path))
         assertTrue(com.mediaviewer.data.fs.FileOps.deleteTree(File(home, "etc")))
         assertTrue(precious.isFile)
+        // Replaced on the host by a folder of its own: it opens, and its poll lists it again.
+        File(home, "etc").mkdirs()
+        assertTrue(h.scan(File(home, "etc").path, showHidden = false).toList().none { it is FolderScanner.Event.Failed })
+        val again = h.watcher.watch(File(home, "etc").path) { }
+        try {
+            h.pollNow()
+            Thread.sleep(300)
+            assertTrue(listings.any { it == File(home, "etc").path })
+        } finally {
+            again.close()
+        }
         // Paths that aren't on a host, and a host that isn't mounted: nothing.
         assertFalse(h.insideMount(precious.path))
         h.unmount("nas")
