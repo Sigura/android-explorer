@@ -116,8 +116,11 @@ class AwsProfiles(
         if (!running.compareAndSet(false, true)) return
         try {
             lastCheck = clock()
+            // Shown at once: listing the profiles may take a while before each is marked as checked.
+            _accounts.update { a -> a.copy(checking = true, profiles = a.profiles.map { it.copy(checking = true) }) }
             checkAll()
         } finally {
+            _accounts.update { it.copy(checking = false) }
             running.set(false)
         }
     }
