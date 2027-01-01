@@ -1,5 +1,6 @@
 package com.mediaviewer.ui.browser
 
+import com.mediaviewer.ui.theme.HostTint
 import com.mediaviewer.data.thumbs.Heavy
 import com.mediaviewer.domain.TextFormat
 import com.mediaviewer.ui.common.LocalOtherApps
@@ -225,9 +226,16 @@ fun autoTileDp(width: Dp, tv: Boolean): Int {
     return TILE_STEPS.minBy { abs(it - w / columns) }
 }
 
-@OptIn(FlowPreview::class, ExperimentalFoundationApi::class)
+/** The folder view; a folder on an SSH host is tinted with the host's colour (spec §5.2 item 8), local ones stay neutral. */
 @Composable
 fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
+    val hues by vm.hostHues.collectAsState()
+    HostTint(vm.hostOf(listing.path) != null, vm.hostHueOf(hues, listing.path)) { FolderView(vm, listing) }
+}
+
+@OptIn(FlowPreview::class, ExperimentalFoundationApi::class)
+@Composable
+private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     val settings by vm.settings.collectAsState()
     val listed by listing.entries.collectAsState()
     // Dolphin's filter bar (Ctrl + I, or typing): plain text or a regular expression, matched off the UI thread.

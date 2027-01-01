@@ -65,19 +65,33 @@ class SshHostsTest {
         }
 
         override fun has(program: String) = program in installed
+
+        /** The `ip monitor` handler, to send it a network change. */
+        var network: ((String) -> Unit)? = null
+
+        override fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable {
+            calls.add(cmd)
+            network = onLine
+            return AutoCloseable { network = null }
+        }
     }
 
     private val root get() = File(tmp.root, "run/ssh")
     private var now = 0L
+
+    /** Host names the fake network answers; each connect is logged. */
+    private val up = Collections.synchronizedSet(HashSet<String>())
+    private val connects: MutableList<String> = Collections.synchronizedList(ArrayList())
 
     private fun hosts(runner: FakeRunner, config: String = "Host nas inside\nHost *\n"): SshHosts {
         val file = File(tmp.root, "config").apply { writeText(config) }
         return SshHosts(
             runner, root, file,
             mountTable = { runner.mounts.joinToString("\n") { "x: $it fuse.sshfs rw 0 0" } },
-            timeouts = SshHosts.Timeouts(probe = 300, tick = 60_000, poll = 60_000, idle = 10 * 60_000L),
+            timeouts = SshHosts.Timeouts(probe = 300, tick = 60_000, poll = 60_000, idle = 10 * 60_000L, settle = 20),
             clock = { now },
             env = { if (it == "SSH_ASKPASS") "/usr/bin/ksshaskpass" else null },
+            connect = { host, port, _ -> connects.add("$host:$port"); host in up },
         )
     }
 
@@ -237,5 +251,44 @@ class SshHostsTest {
         // The root answers again: the next watchdog round clears it.
         h.tick()
         assertTrue(h.isResponding("nas"))
+    }
+
+    @Test
+    fun probeMarksReachableHostsAndSkipsProxiedOnes() {
+        val h = hosts(FakeRunner())
+        h.reload()
+        up.add("192.168.1.10")
+        h.probe()
+        assertEquals(listOf("192.168.1.10:22"), connects)
+        assertEquals(true, h.hosts.value.first { it.alias == "nas" }.reachable)
+        val inside = h.hosts.value.first { it.alias == "inside" }
+        assertTrue(inside.proxied)
+        assertNull(inside.reachable)
+        up.clear()
+        h.probe()
+        assertEquals(false, h.hosts.value.first { it.alias == "nas" }.reachable)
+    }
+
+    @Test
+    fun networkChangeProbesAgainOnceTheBurstSettles() {
+        val r = FakeRunner()
+        val h = hosts(r)
+        h.reload()
+        assertTrue(listOf("ip", "monitor", "address", "route") in r.calls)
+        repeat(5) { r.network!!("2: wlp2s0    inet 192.168.1.50/24") }
+        Thread.sleep(300)
+        assertEquals(1, connects.size)
+        // No loop: nothing more without a change.
+        Thread.sleep(200)
+        assertEquals(1, connects.size)
+    }
+
+    @Test
+    fun hostKeysFromKnownHosts() {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        h.reload()
+        assertEquals(listOf(com.mediaviewer.data.ssh.SshMounts.Key("ED25519", "SHA256:ed")), h.hostKeys("nas"))
+        assertEquals(emptyList<Any>(), h.hostKeys("unknown-alias"))
     }
 }

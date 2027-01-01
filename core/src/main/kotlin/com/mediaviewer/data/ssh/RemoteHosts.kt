@@ -17,6 +17,15 @@ interface RemoteHosts {
     /** Reads the SSH configuration again. Blocking. */
     fun reload()
 
+    /**
+     * A TCP connect to each host's resolved address and port, all at once, [PROBE_MS] each (hosts behind
+     * a proxy are left out). Blocking; the results go into [hosts].
+     */
+    fun probe()
+
+    /** The keys known_hosts has for [alias] (`ssh-keygen -l -F`); empty until its key was accepted. Blocking. */
+    fun hostKeys(alias: String): List<SshMounts.Key>
+
     /** The alias of the host whose mount folder holds [path]; null for every other path. */
     fun hostOf(path: String?): String?
 
@@ -51,7 +60,28 @@ data class RemoteHost(
     val address: String,
     val mounted: Boolean,
     val responding: Boolean,
+    /** Behind ProxyJump or ProxyCommand: can't be probed, so always listed. */
+    val proxied: Boolean = false,
+    /** The last probe's answer; null before the first one. */
+    val reachable: Boolean? = null,
 )
+
+/** How a host shows on the home screen (spec §5.2 item 8). */
+enum class HostRow { SHOWN, DIMMED, HIDDEN }
+
+object HostRows {
+    /**
+     * Mounted, proxied, reachable and not yet probed hosts show; an unreachable one is hidden, or dimmed and
+     * not tappable with *Show unavailable hosts*.
+     */
+    fun of(h: RemoteHost, showUnavailable: Boolean): HostRow = when {
+        h.mounted || h.proxied || h.reachable != false -> HostRow.SHOWN
+        showUnavailable -> HostRow.DIMMED
+        else -> HostRow.HIDDEN
+    }
+}
+
+const val PROBE_MS = 2_000
 
 /** An unknown host key, shown before the first connection. */
 data class HostKeyQuestion(val alias: String, val address: String, val type: String, val fingerprint: String)

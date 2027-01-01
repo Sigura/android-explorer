@@ -5,6 +5,7 @@ import com.mediaviewer.data.fs.FolderPoll.Stamp
 import com.mediaviewer.data.fs.FolderWatcher.Event
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SshMountsTest {
@@ -71,6 +72,50 @@ class SshMountsTest {
         assertEquals(rsa, SshMounts.preferred(listOf(sk, rsa)))
         assertEquals(sk, SshMounts.preferred(listOf(sk)))
         assertNull(SshMounts.preferred(emptyList()))
+    }
+
+    @Test
+    fun keyForTheColourStaysWhileKnown() {
+        val rsa = SshMounts.Key("RSA", "SHA256:r")
+        val ed = SshMounts.Key("ED25519", "SHA256:d")
+        // First time: the Ed25519 key.
+        assertEquals("SHA256:d", SshMounts.chooseKey(null, listOf(rsa, ed)))
+        // Saved RSA stays, though Ed25519 is preferred now.
+        assertEquals("SHA256:r", SshMounts.chooseKey("SHA256:r", listOf(rsa, ed)))
+        // Gone from known_hosts: picked again.
+        assertEquals("SHA256:d", SshMounts.chooseKey("SHA256:old", listOf(rsa, ed)))
+        // Not in known_hosts at all: grey.
+        assertNull(SshMounts.chooseKey("SHA256:r", emptyList()))
+    }
+
+    @Test
+    fun huesFromFingerprintsWithClashesAndChoices() {
+        val fp = "SHA256:abc"
+        val want = HostColors.hueOf(fp)
+        assertEquals(want, HostColors.hueOf(fp))
+        assertTrue(want in 0 until HostColors.HUES)
+        // Same fingerprint hue for two hosts: the second takes the next free one.
+        val two = HostColors.assign(linkedMapOf("a" to fp, "b" to fp, "new" to null), emptyMap())
+        assertEquals(mapOf("a" to want, "b" to (want + 1) % HostColors.HUES, "new" to null), two)
+        // A colour chosen in Settings wins and is taken first; a host without a known key stays grey.
+        val chosen = HostColors.assign(linkedMapOf("a" to fp, "b" to "SHA256:x", "new" to null), mapOf("b" to want, "new" to 3))
+        assertEquals(want, chosen["b"])
+        assertEquals((want + 1) % HostColors.HUES, chosen["a"])
+        assertNull(chosen["new"])
+        // More hosts than hues: they repeat instead of failing.
+        val many = (0..12).associate { "h$it" to fp }
+        assertEquals(HostColors.HUES, HostColors.assign(many, emptyMap()).values.toSet().size)
+    }
+
+    @Test
+    fun unreachableHostsHiddenUnlessAsked() {
+        val h = RemoteHost("nas", "nas", mounted = false, responding = true, proxied = false, reachable = false)
+        assertEquals(HostRow.HIDDEN, HostRows.of(h, showUnavailable = false))
+        assertEquals(HostRow.DIMMED, HostRows.of(h, showUnavailable = true))
+        assertEquals(HostRow.SHOWN, HostRows.of(h.copy(reachable = true), false))
+        assertEquals(HostRow.SHOWN, HostRows.of(h.copy(reachable = null), false))
+        assertEquals(HostRow.SHOWN, HostRows.of(h.copy(proxied = true), false))
+        assertEquals(HostRow.SHOWN, HostRows.of(h.copy(mounted = true), false))
     }
 
     @Test

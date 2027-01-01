@@ -7,6 +7,7 @@ import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
 import com.mediaviewer.data.ssh.HostKeyQuestion
+import com.mediaviewer.data.ssh.PROBE_MS
 import com.mediaviewer.data.ssh.RemoteHost
 import com.mediaviewer.data.ssh.RemoteHosts
 import com.mediaviewer.data.ssh.SshConfig
@@ -55,6 +56,9 @@ interface SshRunner {
 
     /** [program] is on PATH. */
     fun has(program: String): Boolean
+
+    /** Starts [cmd] and calls [onLine] for each line it prints, until closed; null when it can't be started. */
+    fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable?
 }
 
 object ProcessSshRunner : SshRunner {
@@ -106,6 +110,23 @@ object ProcessSshRunner : SshRunner {
 
     override fun has(program: String): Boolean =
         System.getenv("PATH").orEmpty().split(':').any { it.isNotEmpty() && File(it, program).canExecute() }
+
+    override fun watch(cmd: List<String>, onLine: (String) -> Unit): AutoCloseable? {
+        val p = try {
+            ProcessBuilder(cmd).redirectErrorStream(true).start()
+        } catch (e: IOException) {
+            Log.w(TAG, "Can't run ${cmd.first()}", e)
+            return null
+        }
+        thread(isDaemon = true, name = "watch ${cmd.first()}") {
+            try {
+                p.inputStream.bufferedReader().forEachLine(onLine)
+            } catch (e: IOException) {
+                // Closed.
+            }
+        }
+        return AutoCloseable { p.destroy() }
+    }
 }
 
 /**
@@ -128,6 +149,8 @@ class SshHosts(
     private val timeouts: Timeouts = Timeouts(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val env: (String) -> String? = System::getenv,
+    /** A TCP connect within the timeout (ms); true when it was accepted. */
+    private val connect: (host: String, port: Int, timeoutMs: Int) -> Boolean = ::tcpConnect,
 ) : RemoteHosts {
     /** In ms; tests shorten them. */
     data class Timeouts(
@@ -143,6 +166,8 @@ class SshHosts(
         val poll: Long = 3_000L,
         /** Unused this long, a host is unmounted. */
         val idle: Long = 10 * 60_000L,
+        /** A network change is probed once the changes stop for this long (a Wi-Fi switch comes as a burst). */
+        val settle: Long = 1_500L,
     )
 
     override val available: Boolean by lazy { runner.has("sshfs") && runner.has("ssh") }
@@ -164,6 +189,7 @@ class SshHosts(
 
     override fun reload() {
         if (!available) return
+        watchNetwork()
         aliases = SshConfig.aliases(config)
         for (a in aliases) {
             if (a in resolved) continue
@@ -176,8 +202,54 @@ class SshHosts(
     private fun publish() {
         val mounted = mountedNow()
         _hosts.value = aliases.map { a ->
-            RemoteHost(a, resolved[a]?.address ?: a, mounted = a in mounted, responding = a !in notResponding)
+            val h = resolved[a]
+            RemoteHost(a, h?.address ?: a, mounted = a in mounted, responding = a !in notResponding, proxied = h?.proxied == true, reachable = reach[a])
         }
+    }
+
+    /** The last probe's answer per alias. */
+    private val reach = ConcurrentHashMap<String, Boolean>()
+
+    override fun probe() {
+        if (!available) return
+        val targets = aliases.mapNotNull { resolved[it] }.filter { !it.proxied }
+        val answers = targets.map { h -> h.alias to calls.submit<Boolean> { connect(h.hostName, h.port, PROBE_MS) } }
+        for ((alias, f) in answers) {
+            reach[alias] = try {
+                f.get(PROBE_MS + 1_000L, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                f.cancel(true)
+                false
+            } catch (e: ExecutionException) {
+                false
+            }
+        }
+        publish()
+    }
+
+    override fun hostKeys(alias: String): List<SshMounts.Key> {
+        val host = resolved[alias] ?: return emptyList()
+        return SshMounts.keys(keygen(host))
+    }
+
+    private var network: AutoCloseable? = null
+    private val settler = Executors.newSingleThreadScheduledExecutor(com.mediaviewer.data.blockingThreads("ssh-network"))
+    private var pending: java.util.concurrent.ScheduledFuture<*>? = null
+
+    /**
+     * Probes again when the network changes: `ip monitor` prints a line for each address or route change, so
+     * nothing polls. Without `ip`, hosts are probed only when the home screen opens.
+     */
+    @Synchronized
+    private fun watchNetwork() {
+        if (network != null) return
+        network = runner.watch(listOf("ip", "monitor", "address", "route")) { networkChanged() } ?: AutoCloseable {}
+    }
+
+    @Synchronized
+    private fun networkChanged() {
+        pending?.cancel(false)
+        pending = settler.schedule(Runnable { probe() }, timeouts.settle, TimeUnit.MILLISECONDS)
     }
 
     /** Aliases whose folder is an sshfs mount now, made here or not. */
@@ -519,6 +591,14 @@ class SshHosts(
         fun defaultRoot(): File {
             val runtime = System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.startsWith("/") } ?: "/run/user/${uid()}"
             return File(runtime, "media-viewer/ssh")
+        }
+
+        /** A TCP connect to [host]:[port] within [timeoutMs]; false when refused, unreachable or too slow. */
+        fun tcpConnect(host: String, port: Int, timeoutMs: Int): Boolean = try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), timeoutMs) }
+            true
+        } catch (e: IOException) {
+            false
         }
 
         private fun uid(): String = try {

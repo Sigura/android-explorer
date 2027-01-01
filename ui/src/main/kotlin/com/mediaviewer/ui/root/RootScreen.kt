@@ -108,7 +108,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.ssh.HostRow
+import com.mediaviewer.data.ssh.HostRows
 import com.mediaviewer.data.ssh.RemoteHost
+import com.mediaviewer.ui.theme.hostColor
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.mediaviewer.data.history.FolderHistory
 import com.mediaviewer.data.mtp.MtpDeviceAccess
@@ -146,6 +149,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val settings by vm.settings.collectAsState()
     val devices by vm.devices.collectAsState()
     val hosts by (vm.remoteHosts?.hosts ?: remember { MutableStateFlow(emptyList<RemoteHost>()) }).collectAsState()
+    val hostHues by vm.hostHues.collectAsState()
     val homeOrders by vm.settingsStore.homeOrders.collectAsState()
     // What is being put in order (spec §5.2): FAVOURITES, STORAGE or the sections themselves, or none.
     var arranging by remember { mutableStateOf<String?>(null) }
@@ -391,16 +395,24 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                 }
             }
             // The Host entries of the SSH client configuration (spec §5.2 item 8); a tap mounts the host and opens its home folder.
-            HomeOrder.SSH -> if (hosts.isNotEmpty()) {
+            // Unreachable hosts are hidden, or dimmed and not tappable with *Show unavailable hosts*.
+            HomeOrder.SSH -> hosts.map { it to HostRows.of(it, settings.showUnavailableHosts) }.filter { it.second != HostRow.HIDDEN }.takeIf { it.isNotEmpty() }?.let { shownHosts ->
                 item(key = "t:$section") { Title(section) }
-                items(hosts, key = { "h:" + it.alias }) { h ->
+                items(shownHosts, key = { "h:" + it.first.alias }) { (h, row) ->
                     val state = when {
+                        row == HostRow.DIMMED -> "${h.address} · not reachable"
                         !h.mounted -> h.address
                         !h.responding -> "${h.address} · not responding"
                         else -> "${h.address} · connected"
                     }
+                    val tint = hostColor(hostHues[h.alias])
+                    if (row == HostRow.DIMMED) {
+                        RootRow(Icons.Rounded.Dns, h.alias, state, onClick = {}, dimmed = true, leading = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = tint) })
+                        return@items
+                    }
                     RootRow(
                         Icons.Rounded.Dns, h.alias, state, onClick = { vm.openHost(h.alias) },
+                        leading = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = tint) },
                         onDrop = if (h.mounted && h.responding) dropInto(vm, vm.remoteHosts!!.folderOf(h.alias)) else null,
                         menu = listOfNotNull(
                             "Open" to { vm.openHost(h.alias) },

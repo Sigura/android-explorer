@@ -46,6 +46,12 @@ data class AppSettings(
     val homeHidden: Set<String> = emptySet(),
     /** Settings → Performance: heavy work left to the read speed ([HeavyMode.AUTO], the default), or turned on or off. */
     val heavyModes: Map<Heavy, HeavyMode> = emptyMap(),
+    /** SSH hosts that don't answer the probe are listed dimmed instead of hidden (spec §5.2 item 8). */
+    val showUnavailableHosts: Boolean = false,
+    /** The host key fingerprint each SSH host's colour comes from, by alias; picked again only when known_hosts loses it. */
+    val hostKeys: Map<String, String> = emptyMap(),
+    /** Colours chosen in Settings for SSH hosts, by alias: a hue index (`HostColors.HUES`). */
+    val hostHues: Map<String, Int> = emptyMap(),
     /** The information panel at the right of the folder in wide windows (F11). */
     val infoPanel: Boolean = false,
     /** Its width in dp, dragged by its edge: from `SettingsStorage.INFO_PANEL_MIN_DP` to half the window. */

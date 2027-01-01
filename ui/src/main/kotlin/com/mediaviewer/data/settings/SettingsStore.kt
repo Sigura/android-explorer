@@ -99,6 +99,9 @@ class SettingsStore(
         val homePanelDp = intPreferencesKey("home_panel_dp")
         val homeHidden = stringSetPreferencesKey("home_hidden")
         val heavyModes = stringSetPreferencesKey("heavy_modes")
+        val showUnavailableHosts = booleanPreferencesKey("show_unavailable_hosts")
+        val hostKeys = stringSetPreferencesKey("host_keys")
+        val hostHues = stringSetPreferencesKey("host_hues")
         val infoPanel = booleanPreferencesKey("info_panel")
         val infoPanelDp = intPreferencesKey("info_panel_dp")
         val detailsHidden = stringSetPreferencesKey("details_hidden")
@@ -317,6 +320,9 @@ class SettingsStore(
             showHidden = p[K.showHidden] ?: d.showHidden,
             upPastRoots = p[K.upPastRoots] ?: d.upPastRoots,
             heavyModes = p[K.heavyModes]?.let(HeavyWork::parse) ?: d.heavyModes,
+            showUnavailableHosts = p[K.showUnavailableHosts] ?: d.showUnavailableHosts,
+            hostKeys = p[K.hostKeys]?.let(::pairs) ?: d.hostKeys,
+            hostHues = p[K.hostHues]?.let(::pairs)?.mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }?.toMap() ?: d.hostHues,
             homePanel = p[K.homePanel] ?: d.homePanel,
             homePanelDp = (p[K.homePanelDp] ?: d.homePanelDp).coerceIn(HOME_PANEL_MIN_DP, HOME_PANEL_MAX_DP),
             homeHidden = p[K.homeHidden] ?: d.homeHidden,
@@ -377,6 +383,9 @@ class SettingsStore(
         p[K.showHidden] = s.showHidden
         p[K.upPastRoots] = s.upPastRoots
         p[K.heavyModes] = HeavyWork.save(s.heavyModes)
+        p[K.showUnavailableHosts] = s.showUnavailableHosts
+        p[K.hostKeys] = s.hostKeys.map { (k, v) -> "$k\t$v" }.toSet()
+        p[K.hostHues] = s.hostHues.map { (k, v) -> "$k\t$v" }.toSet()
         p[K.homePanel] = s.homePanel
         p[K.homePanelDp] = s.homePanelDp
         p[K.homeHidden] = s.homeHidden
@@ -492,3 +501,7 @@ class SettingsStore(
         const val MAX_FOLDER_SORTS = 2000
     }
 }
+
+/** `key<TAB>value` entries of a string set, as saved for per-host settings; an SSH alias has no tab. */
+private fun pairs(saved: Set<String>): Map<String, String> =
+    saved.filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
