@@ -219,11 +219,14 @@ class AwsProfiles(
                     setSignIn(profile, null)
                 }
                 // Its place stays taken until the profile is checked again, so a click meanwhile starts no second sign-in.
+                // Every other expired profile is checked too: those of the same SSO session share the new token.
                 exit == 0 -> {
                     setSignIn(profile, AwsSignIn(signedIn = true))
+                    val names = (listOf(profile) + AwsRules.toSignIn(_accounts.value)).distinct()
+                    _accounts.update { a -> a.copy(profiles = a.profiles.map { if (it.name in names) it.copy(checking = true) else it }) }
                     pool.execute {
                         try {
-                            put(check(profile))
+                            names.map { n -> pool.submit(Callable { put(check(n)) }) }.forEach { it.get() }
                             writeCache(_accounts.value.profiles)
                         } finally {
                             signIns.remove(profile, run)

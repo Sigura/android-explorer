@@ -299,6 +299,27 @@ class AwsProfilesTest {
     }
 
     @Test
+    fun aSignInChecksEveryExpiredProfileAgain() {
+        val r = FakeRunner()
+        r.answers[r.key("configure list-profiles")] = SshRunner.Result(0, "a\nb\n", "")
+        r.answers[r.key("sts get-caller-identity", "a")] = ssoExpired
+        r.answers[r.key("sts get-caller-identity", "b")] = ssoExpired
+        val aws = profiles(r)
+        aws.refresh(false)
+        aws.signIn("a")
+        // Both use the same SSO session: one sign-in is enough for both.
+        for (n in listOf("a", "b")) {
+            r.staticProfile(n, "555555555555")
+            r.answers[r.key("ec2 describe-regions", n, "eu-central-1")] = regions()
+        }
+        r.started!!.onEnd(0)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (aws.accounts.value.signIns["a"] != null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(emptyList<String>(), com.mediaviewer.data.aws.AwsRules.toSignIn(aws.accounts.value))
+        assertEquals(listOf("555555555555", "555555555555"), aws.accounts.value.profiles.map { it.account })
+    }
+
+    @Test
     fun aFailedSignInSaysWhyAndCancelStopsIt() {
         val r = FakeRunner()
         val aws = profiles(r)
