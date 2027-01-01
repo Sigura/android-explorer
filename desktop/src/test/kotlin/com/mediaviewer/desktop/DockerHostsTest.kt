@@ -102,7 +102,11 @@ class DockerHostsTest {
         }
         val h = hosts(r).check(null)
         assertEquals(DockerState.RUNNING, h.state)
-        assertEquals(listOf("docker", "--context", "default", "ps", "--format", "{{json .}}"), r.calls.last())
+        assertEquals(listOf("docker", "--context", "default", "ps", "--format", "{{json .}}"), r.calls.single { r.verb(it) == "ps" })
+        // Every call to this computer's daemon, the containers' file tools check too, goes to the default context.
+        val calls = r.calls.filter { !r.verb(it).startsWith("context:") }
+        assertTrue(calls.any { r.verb(it) == "exec:a1b2c3d4e5f6" })
+        assertTrue(calls.all { it.take(3) == listOf("docker", "--context", "default") })
 
         // The current context is here (rootless, Docker Desktop): it is used as it is.
         val here = FakeRunner().apply {
@@ -110,7 +114,7 @@ class DockerHostsTest {
             running("", web)
         }
         hosts(here).check(null)
-        assertEquals(listOf("docker", "--context", "rootless", "ps", "--format", "{{json .}}"), here.calls.last())
+        assertEquals(listOf("docker", "--context", "rootless", "ps", "--format", "{{json .}}"), here.calls.single { here.verb(it) == "ps" })
         assertTrue(here.calls.none { here.verb(it) == "context:default" })
 
         // Every context leads away (DOCKER_HOST=ssh://anton): no host of this computer's, and nothing else asked.
@@ -123,6 +127,14 @@ class DockerHostsTest {
         assertEquals(DockerState.NOT_LOCAL, d.check(null).state)
         assertTrue(away.calls.none { away.verb(it) == "version" })
         assertEquals(emptyList<DockerHost>(), DockerRules.shown(d.hosts.value, emptyList()))
+        // A remembered folder of this computer's container doesn't open anton's container of the same name.
+        try {
+            runBlocking { d.mount(null, "web") }
+            fail("mounted through another host's daemon")
+        } catch (e: IOException) {
+            assertEquals(DockerState.NOT_LOCAL.text, e.message)
+        }
+        assertTrue(away.calls.none { it[0] == "docker" && !away.verb(it).startsWith("context:") })
     }
 
     @Test
