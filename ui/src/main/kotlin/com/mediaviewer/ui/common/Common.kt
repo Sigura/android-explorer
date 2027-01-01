@@ -89,19 +89,29 @@ import com.mediaviewer.ui.Busy
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+/** True once [busy] has lasted ~300 ms, so quick operations show no indicator. */
+@Composable
+private fun rememberShownAfterDelay(busy: Busy?): Boolean {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(busy?.id) {
+        visible = false
+        if (busy == null) return@LaunchedEffect
+        delay(300)
+        visible = true
+    }
+    return visible
+}
+
 /**
  * Non-modal wait indicator (README §2.1): appears after ~300 ms, shows the elapsed time after 3 s,
  * and has a Stop button. Back / Esc also stop it (handled by the caller).
  */
 @Composable
 fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier) {
-    var visible by remember { mutableStateOf(false) }
+    val visible = rememberShownAfterDelay(busy)
     var elapsed by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(busy?.id) {
-        visible = false
-        if (busy == null) return@LaunchedEffect
-        delay(300)
-        visible = true
+    LaunchedEffect(busy?.id, visible) {
+        if (busy == null || !visible) return@LaunchedEffect
         while (true) {
             elapsed = com.mediaviewer.platform.SystemClock.uptimeMillis() - busy.startedAt
             delay(500)
@@ -141,13 +151,7 @@ fun WaitIndicator(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier
  */
 @Composable
 fun BusyLine(busy: Busy?, onStop: () -> Unit, modifier: Modifier = Modifier) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(busy?.id) {
-        visible = false
-        if (busy == null) return@LaunchedEffect
-        delay(300)
-        visible = true
-    }
+    val visible = rememberShownAfterDelay(busy)
     if (!visible || busy == null) return
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Surface(shape = MaterialTheme.shapes.small, tonalElevation = 3.dp, modifier = Modifier.padding(8.dp)) {
