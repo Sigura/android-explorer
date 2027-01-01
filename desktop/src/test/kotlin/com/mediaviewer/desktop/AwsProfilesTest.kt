@@ -257,11 +257,18 @@ class AwsProfilesTest {
         r.answers[r.key("ec2 describe-regions", "sso", "eu-central-1")] = regions("eu-central-1")
         r.answers[r.key("ec2 describe-instances", "sso", "eu-central-1")] = instances("i-9" to "bastion")
         s.onLine("Successfully logged into Start URL: https://my-sso-portal.awsapps.com/start")
+        val checked = CountDownLatch(1)
+        r.before = { args -> if (args[0] == "sts") checked.await(5, TimeUnit.SECONDS) }
         s.onEnd(0)
+        assertEquals(AwsSignIn(signedIn = true), aws.accounts.value.signIns["sso"])
+        // A click while it is checked starts no second sign-in.
+        aws.signIn("sso")
+        assertEquals(1, r.calls.count { it.take(2) == listOf("sso", "login") })
+        checked.countDown()
         val deadline = System.currentTimeMillis() + 5_000
-        while (aws.accounts.value.profiles.single().account == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        assertEquals("444444444444", aws.accounts.value.profiles.single().account)
+        while (aws.accounts.value.signIns["sso"] != null && System.currentTimeMillis() < deadline) Thread.sleep(10)
         assertNull(aws.accounts.value.signIns["sso"])
+        assertEquals("444444444444", aws.accounts.value.profiles.single().account)
     }
 
     @Test

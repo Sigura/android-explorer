@@ -67,8 +67,11 @@ data class AwsInstance(
     val addresses: List<String> get() = listOfNotNull(publicIp, privateIp, publicDns, privateDns)
 }
 
-/** A running `aws sso login`: the page and code once printed, [error] once it failed. */
-data class AwsSignIn(val url: String? = null, val code: String? = null, val error: String? = null)
+/**
+ * A running `aws sso login`: the page and code once printed, [error] once it failed; [signedIn] once it succeeded,
+ * while the profile is checked again.
+ */
+data class AwsSignIn(val url: String? = null, val code: String? = null, val error: String? = null, val signedIn: Boolean = false)
 
 /** Why a call failed, in Settings' words. */
 enum class AwsState(val text: String) {
