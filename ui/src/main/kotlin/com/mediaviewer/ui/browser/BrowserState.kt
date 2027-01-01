@@ -323,7 +323,22 @@ class BrowserState(
         }
         confirmDelete = null
         clearSelection()
+        focusAfter(list)
         vm.delete(list)
+    }
+
+    /**
+     * Before [list] is deleted or trashed: the item after the focused one (or after the last of them) takes the
+     * focus, or the one before them at the end of the folder (owner, 2027-01-01).
+     */
+    private fun focusAfter(list: List<FileEntry>) {
+        val gone = list.mapTo(HashSet()) { it.path }
+        val at = focused?.path?.takeIf { it in gone }?.let { f -> entries.indexOfFirst { it.path == f } }
+            ?: entries.indexOfLast { it.path in gone }
+        if (at < 0) return
+        val next = entries.subList(at + 1, entries.size).firstOrNull { it.path !in gone }
+            ?: entries.subList(0, at).lastOrNull { it.path !in gone }
+        next?.let { vm.setFocusTarget(it.path) }
     }
 
     /** *Copy path* and *Compress* in the menus: files on this phone or computer, all in this folder. */
@@ -340,6 +355,7 @@ class BrowserState(
     fun trash(list: List<FileEntry>, platform: UiPlatform) {
         if (list.isEmpty()) return
         clearSelection()
+        focusAfter(list)
         if (vm.hasSystemTrash) return vm.moveToTrash(list)
         vm.viewModelScope.launch {
             val (moved, left) = platform.moveToTrash(list)
