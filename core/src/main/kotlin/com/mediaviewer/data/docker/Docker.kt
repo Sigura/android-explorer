@@ -1,5 +1,6 @@
 package com.mediaviewer.data.docker
 
+import com.mediaviewer.data.Json
 import com.mediaviewer.data.ssh.RemoteHost
 import com.mediaviewer.data.ssh.SshConfig
 import kotlinx.coroutines.flow.StateFlow
@@ -81,10 +82,10 @@ object DockerCommands {
 object DockerParse {
     /** `docker ps --format '{{json .}}'`: one object per line. A container with links has several names; the first is its own. */
     fun ps(output: String): List<DockerContainer> = output.lineSequence().mapNotNull { line ->
-        val o = FlatJson.parse(line.trim()) ?: return@mapNotNull null
-        val id = o["ID"]?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-        val name = o["Names"].orEmpty().substringBefore(',').ifEmpty { id.take(12) }
-        DockerContainer(id, name, o["Image"].orEmpty())
+        val o = Json.obj(Json.parse(line.trim())) ?: return@mapNotNull null
+        val id = Json.str(o["ID"])?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val name = Json.str(o["Names"]).orEmpty().substringBefore(',').ifEmpty { id.take(12) }
+        DockerContainer(id, name, Json.str(o["Image"]).orEmpty())
     }.sortedBy { it.name.lowercase() }.toList()
 
     /**
@@ -163,116 +164,4 @@ object DockerMounts {
 
     /** How the location bar and the home screen name a mount: `nas · web`, `web` on this computer, an SSH host by its alias. */
     fun label(name: String): String = parse(name)?.let { t -> t.host?.let { "$it · ${t.container}" } ?: t.container } ?: name
-}
-
-/**
- * The flat JSON objects `docker ps --format '{{json .}}'` prints: string keys, and string, number, boolean or null
- * values, all returned as strings. A nested object or array is skipped. Null for a line that isn't one.
- */
-object FlatJson {
-    fun parse(s: String): Map<String, String>? = try {
-        Reader(s).obj()
-    } catch (e: IllegalArgumentException) {
-        null
-    }
-
-    private class Reader(val s: String) {
-        var i = 0
-
-        fun obj(): Map<String, String> {
-            val out = LinkedHashMap<String, String>()
-            expect('{')
-            if (peek() == '}') {
-                i++
-                return out.also { end() }
-            }
-            while (true) {
-                val key = string()
-                expect(':')
-                value()?.let { out[key] = it }
-                when (next()) {
-                    ',' -> continue
-                    '}' -> return out.also { end() }
-                    else -> fail()
-                }
-            }
-        }
-
-        private fun end() {
-            if (peek() != null) fail()
-        }
-
-        private fun value(): String? = when (peek()) {
-            '"' -> string()
-            '{', '[' -> null.also { skipNested() }
-            else -> {
-                val start = i
-                while (i < s.length && s[i] !in ",}] \t") i++
-                val word = s.substring(start, i)
-                if (word.isEmpty()) fail()
-                word.takeIf { it != "null" }
-            }
-        }
-
-        private fun skipNested() {
-            var depth = 0
-            while (i < s.length) {
-                when (s[i]) {
-                    '"' -> {
-                        string()
-                        continue
-                    }
-                    '{', '[' -> depth++
-                    '}', ']' -> if (--depth == 0) {
-                        i++
-                        return
-                    }
-                }
-                i++
-            }
-            fail()
-        }
-
-        private fun string(): String {
-            expect('"')
-            val b = StringBuilder()
-            while (i < s.length) {
-                val c = s[i++]
-                when (c) {
-                    '"' -> return b.toString()
-                    '\\' -> {
-                        if (i >= s.length) fail()
-                        when (val e = s[i++]) {
-                            'n' -> b.append('\n')
-                            't' -> b.append('\t')
-                            'r' -> b.append('\r')
-                            'b' -> b.append('\b')
-                            'f' -> b.append('\u000C')
-                            'u' -> {
-                                if (i + 4 > s.length) fail()
-                                b.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: fail())
-                                i += 4
-                            }
-                            else -> b.append(e)
-                        }
-                    }
-                    else -> b.append(c)
-                }
-            }
-            fail()
-        }
-
-        private fun peek(): Char? {
-            while (i < s.length && s[i].isWhitespace()) i++
-            return s.getOrNull(i)
-        }
-
-        private fun next(): Char? = peek().also { i++ }
-
-        private fun expect(c: Char) {
-            if (next() != c) fail()
-        }
-
-        private fun fail(): Nothing = throw IllegalArgumentException("not a JSON object at $i")
-    }
 }

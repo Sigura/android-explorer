@@ -32,17 +32,6 @@ class DockerTest {
     }
 
     @Test
-    fun flatJson() {
-        assertEquals(mapOf("a" to "x\"y\\z\n", "b" to "12", "c" to "true"), FlatJson.parse("""{"a":"x\"y\\z\n","b":12,"c":true,"d":null}"""))
-        assertEquals(mapOf("a" to "→", "c" to "1"), FlatJson.parse("""{ "a" : "\u2192", "b": {"x": [1, "}"]}, "c": 1 }"""))
-        assertEquals(emptyMap<String, String>(), FlatJson.parse("{}"))
-        assertNull(FlatJson.parse("""{"a":"x"} trailing"""))
-        assertNull(FlatJson.parse("""{"a":}"""))
-        assertNull(FlatJson.parse("""{"a":"open"""))
-        assertNull(FlatJson.parse("not json"))
-    }
-
-    @Test
     fun onlyEventsThatChangeWhatRunsCount() {
         for (a in listOf("start", "die", "stop", "kill", "destroy", "rename", "pause", "unpause", "restart", "oom")) assertTrue(a, DockerParse.changesRunning(a))
         // Every docker exec (a folder listing, later) makes these; health checks run an exec too.

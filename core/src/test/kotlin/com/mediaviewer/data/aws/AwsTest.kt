@@ -1,5 +1,6 @@
 package com.mediaviewer.data.aws
 
+import com.mediaviewer.data.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -47,18 +48,6 @@ class AwsTest {
             ]
         }
     """.trimIndent()
-
-    @Test
-    fun json() {
-        assertEquals(mapOf("a" to listOf(1.0, "x\"\n", true, null), "b" to mapOf<String, Any?>()), Json.parse("""{"a": [1, "x\"\n", true, null], "b": {}}"""))
-        assertEquals("→", Json.parse("\"\\u2192\""))
-        assertEquals(-1.5e3, Json.parse(" -1.5e3 "))
-        assertNull(Json.parse("""{"a": 1} trailing"""))
-        assertNull(Json.parse("""{"a": }"""))
-        assertNull(Json.parse("""[1, 2"""))
-        assertNull(Json.parse("nul"))
-        assertNull(Json.parse(""))
-    }
 
     @Test
     fun profiles() {
