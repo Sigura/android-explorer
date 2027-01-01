@@ -7,6 +7,8 @@ import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.FolderListing
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.FolderWatcher
+import com.mediaviewer.data.fs.GitMarks
+import com.mediaviewer.data.fs.GitStatusSource
 import com.mediaviewer.data.fs.Heat
 import com.mediaviewer.data.fs.RecentFilesSource
 import com.mediaviewer.data.fs.TAG
@@ -95,6 +97,15 @@ class DesktopServices : AppServices {
 
     /** AWS profiles, their instances and buckets through the AWS CLI (spec §5.2 item 10). */
     override val aws = AwsProfiles(mounts = ssh.takeIf { it.available })
+
+    override val git: GitStatusSource? = if (!ProcessSshRunner.has("git")) null else GitStatusSource { dir ->
+        // GIT_OPTIONAL_LOCKS=0: looking must not write the index, or take its lock from a git the user runs meanwhile.
+        fun git(vararg args: String) =
+            ProcessSshRunner.run(listOf("git", "-C", dir) + args, 5_000, mapOf("GIT_OPTIONAL_LOCKS" to "0"))?.takeIf { it.exit == 0 }?.out
+        val prefix = git("rev-parse", "--show-prefix")?.removeSuffix("\n") ?: return@GitStatusSource emptyMap()
+        val status = git("status", "--porcelain", "-z", "--ignored", "--untracked-files=normal", "--", ".") ?: return@GitStatusSource emptyMap()
+        GitMarks.parse(status, prefix)
+    }
 
     /** Drives, and the mounted SSH hosts, so the location bar names the host and Up stops at its home folder. */
     override val volumes: VolumeSource = object : VolumeSource {

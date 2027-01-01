@@ -30,13 +30,18 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileTypes
+import com.mediaviewer.data.fs.GitMark
 import com.mediaviewer.data.thumbs.Thumb
 import com.mediaviewer.domain.SortBy
 import com.mediaviewer.domain.SortSpec
@@ -123,6 +128,20 @@ fun detailsNameWidth(entries: List<FileEntry>): Dp {
     }
 }
 
+/** Room at the name cell's end for a git letter. */
+private val GIT_W = 32.dp
+
+/** The colours of git marks: those of the usual code editors' (VS Code's), for the dark or the light theme. */
+@Composable
+private fun gitColor(m: GitMark): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when (m) {
+        GitMark.CHANGED -> if (dark) Color(0xFFE2C08D) else Color(0xFF895503)
+        GitMark.UNTRACKED -> if (dark) Color(0xFF73C991) else Color(0xFF007100)
+        GitMark.IGNORED -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
 /** Column headings; a click sorts by that column, a second click turns the order round. */
 @Composable
 fun DetailsHeader(sort: SortSpec, columns: DetailsColumns, onSort: (SortBy, descending: Boolean) -> Unit, modifier: Modifier = Modifier) {
@@ -167,6 +186,8 @@ fun DetailsRow(
     modifier: Modifier = Modifier,
     /** The disk usage view: a bar behind the name, and folders' sizes. */
     usage: DiskUsage? = null,
+    /** Its mark in the folder's git repository, if it has one. */
+    git: GitMark? = null,
 ) {
     val input = remember(entry.path) { TileInput() }
     // Read from the folder's clock ([agoClock]): the row draws again only when its own words change.
@@ -177,7 +198,8 @@ fun DetailsRow(
     val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
     val thumb = (st as? TileState.Ready)?.thumb
     TileFrame(entry, browser, input, scrubbable = false, requestFocus = requestFocus, modifier = modifier, focusScale = 1f) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Ignored by git: faded, as what git won't keep.
+        Row(Modifier.fillMaxSize().alpha(if (git == GitMark.IGNORED) 0.45f else 1f).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // Folders and archives: their icon as large as the thumbnail, with no box behind it (owner, 2027-01-01).
             when {
                 entry.isFolder -> Box(Modifier.size(THUMB_W, 36.dp)) { FolderIconPreview(entry, gate) }
@@ -193,13 +215,25 @@ fun DetailsRow(
             }
             Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
                 if (usage != null) UsageBar(usage.share(entry), usage.counting(entry))
+                val gitColor = git?.let { gitColor(it) }
                 Text(
                     middleEllipsis(entry.name, NAME_MAX),
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    color = gitColor.takeIf { git != GitMark.IGNORED } ?: Color.Unspecified,
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = if (git != null) GIT_W else 12.dp),
                 )
+                // At the name cell's end, so the letters make one column down the folder.
+                if (git != null && gitColor != null) {
+                    Text(
+                        git.letter,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = gitColor,
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
+                    )
+                }
             }
             if (columns.size) Cell(usage?.label(entry) ?: if (entry.isFolder) "" else TextFormat.size(entry.size), SIZE_W)
             if (columns.dimensions) Cell(dimensions(thumb), DIMENSIONS_W)
