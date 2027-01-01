@@ -67,19 +67,21 @@ internal fun AwsSignInRow(vm: AppViewModel, profile: String, s: AwsSignIn?) {
     val subtitle = when {
         s == null -> "SSO session expired: opens the AWS sign-in page in the browser"
         s.error != null -> "Sign-in failed: ${s.error}"
+        s.signedIn -> "Signed in, checking…"
         s.url == null -> "Starting the sign-in…"
         // The code first: the page's address is long and may be cut.
         s.code != null -> "Code ${s.code} · confirm in the browser: ${s.url}"
         else -> "Confirm in the browser: ${s.url}"
     }
-    val running = s != null && s.error == null
+    val running = s != null && s.error == null && !s.signedIn
+    val checking = s?.signedIn == true
     val copyLink = s?.url?.let { u -> { platform.copyPath(u) } }
     val cancel = { vm.awsUi.cancelSignIn(profile) }
     RootRow(
         Icons.Rounded.Lock, "Sign in to $profile", subtitle,
-        onClick = { if (running) s?.url?.let { uri.openUri(it) } else vm.awsUi.signIn(profile) },
+        onClick = { if (running) s?.url?.let { uri.openUri(it) } else if (!checking) vm.awsUi.signIn(profile) },
         menu = listOfNotNull(
-            if (running) null else "Sign in" to { vm.awsUi.signIn(profile) },
+            if (running || checking) null else "Sign in" to { vm.awsUi.signIn(profile) },
             copyLink?.let { "Copy link" to it },
             s?.code?.let { c -> "Copy code" to { platform.copyPath(c) } },
             if (running) "Cancel" to cancel else null,

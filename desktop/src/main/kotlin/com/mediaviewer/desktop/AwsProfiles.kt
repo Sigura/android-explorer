@@ -212,17 +212,28 @@ class AwsProfiles(
             val (url, code) = AwsParse.signInPrompt(lines.toList())
             setSignIn(profile, AwsSignIn(url, code))
         }, onEnd = { exit ->
-            signIns.remove(profile, run)
             when {
-                run.cancelled.get() -> setSignIn(profile, null)
-                exit == 0 -> {
+                run.cancelled.get() -> {
+                    signIns.remove(profile, run)
                     setSignIn(profile, null)
+                }
+                // Its place stays taken until the profile is checked again, so a click meanwhile starts no second sign-in.
+                exit == 0 -> {
+                    setSignIn(profile, AwsSignIn(signedIn = true))
                     pool.execute {
-                        put(check(profile))
-                        writeCache(_accounts.value.profiles)
+                        try {
+                            put(check(profile))
+                            writeCache(_accounts.value.profiles)
+                        } finally {
+                            signIns.remove(profile, run)
+                            setSignIn(profile, null)
+                        }
                     }
                 }
-                else -> setSignIn(profile, AwsSignIn(error = AwsReasons.lastLine(lines.joinToString("\n"))))
+                else -> {
+                    signIns.remove(profile, run)
+                    setSignIn(profile, AwsSignIn(error = AwsReasons.lastLine(lines.joinToString("\n"))))
+                }
             }
         })
         if (handle == null) {
