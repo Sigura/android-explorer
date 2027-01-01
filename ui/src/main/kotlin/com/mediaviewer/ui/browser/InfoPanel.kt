@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.FolderSizes
+import com.mediaviewer.data.thumbs.Heavy
 import com.mediaviewer.data.thumbs.Thumb
 import com.mediaviewer.domain.CropMode
 import com.mediaviewer.domain.TextFormat
@@ -279,8 +280,16 @@ private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
         ) {
             StillTileContent(entry, gate, name = false, thumb = st)
             val strip = (st as? TileState.Ready)?.thumb as? Thumb.Strip
-            // Not while the window is hidden: the video would go on decoding; VideoControls keep its position.
-            if (entry.type == MediaType.VIDEO && strip != null && LocalWindowShown.current()) {
+            // The picture waits on [gate] (150 ms of rest); the video opens its player once the selection has rested too.
+            var settled by remember(entry.path) { mutableStateOf(false) }
+            LaunchedEffect(entry.path) {
+                delay(PREVIEW_SETTLE_MS)
+                settled = true
+            }
+            // Not while the window is hidden (it would go on decoding; VideoControls keep its position), nor from a
+            // drive or SSH host too slow for live video, as in the tiles.
+            val live = settled && LocalWindowShown.current() && LocalThumbnails.current.allows(Heavy.LIVE_VIDEO, entry.path)
+            if (entry.type == MediaType.VIDEO && strip != null && live) {
                 with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight, controls) }
                 if (hovered) VideoBar(controls, Modifier.align(Alignment.BottomCenter))
             }
