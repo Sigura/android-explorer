@@ -30,8 +30,8 @@ object Sorting {
 
     /**
      * Folder view order (README §4): folders, then favourite files, then media, then other files, each
-     * group sorted by [spec]. With `foldersFirst = false`, favourites come first and folders are mixed
-     * with the media group.
+     * group sorted by [spec]. With `foldersFirst = false`, favourites come first and everything else,
+     * folders included, is sorted together.
      */
     fun comparator(spec: SortSpec): Comparator<FileEntry> {
         val byName = Comparator<FileEntry> { a, b -> NaturalOrder.compare(a.name, b.name) }
@@ -47,7 +47,7 @@ object Sorting {
                 spec.foldersFirst && it.isFolder -> 0
                 !it.isFolder && it.path in spec.favourites -> 1
                 spec.foldersFirst -> 1 + it.group
-                else -> 2 + minOf(it.group, 1)
+                else -> 2
             }
         }
         if (spec.favouriteOrder.isEmpty()) return group.then(directed)
