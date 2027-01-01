@@ -111,6 +111,7 @@ import com.mediaviewer.ui.FindAt
 import com.mediaviewer.ui.browser.FolderPicker
 import com.mediaviewer.ui.browser.LocalTileConfig
 import com.mediaviewer.ui.browser.ScrollGate
+import com.mediaviewer.ui.browser.rememberScrollGate
 import com.mediaviewer.ui.browser.StillTileContent
 import com.mediaviewer.ui.browser.TileConfig
 import com.mediaviewer.ui.LocalUiPlatform
@@ -166,7 +167,7 @@ fun SearchScreen(vm: AppViewModel) {
     }
 
     // Thumbnails as in the folder view; their work waits while the list scrolls.
-    val gate = remember { ScrollGate { st.list.isScrollInProgress } }
+    val gate = rememberScrollGate { st.list.isScrollInProgress }
     val settings by vm.settings.collectAsState()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
