@@ -65,7 +65,8 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, copy
         else listOfNotNull(i.id, i.publicIp ?: i.privateIp, copyCommand?.let { "click to copy the SSH command" }).joinToString(" · "),
         onClick = { if (entry != null) vm.awsUi.open(i) else copyCommand?.invoke() },
         leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
-        menu = if (entry != null) listOf("Open" to { vm.awsUi.open(i) }, "Refresh" to refresh)
+        // With an SSH entry, the entry's own command, as the SSH section copies it.
+        menu = if (entry != null) listOfNotNull("Open" to { vm.awsUi.open(i) }, vm.remoteHosts?.let { h -> "Copy SSH command" to { copy(h.sshCommand(entry)) } }, "Refresh" to refresh)
         else listOfNotNull(copyCommand?.let { "Copy SSH command" to it }, "Refresh" to refresh),
         action = if (entry == null && copyCommand != null) ({ CopySshButton(copyCommand) }) else null,
     )
