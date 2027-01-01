@@ -107,6 +107,10 @@ class SshHostsTest {
     private val up = Collections.synchronizedSet(HashSet<String>())
     private val connects: MutableList<String> = Collections.synchronizedList(ArrayList())
 
+    /** How long an open folder's poll listing takes, in ms; each listing is logged. */
+    @Volatile private var listingMs = 0L
+    private val listings: MutableList<String> = Collections.synchronizedList(ArrayList())
+
     private fun hosts(runner: FakeRunner, config: String = "Host nas inside\nHost *\n"): SshHosts {
         val file = File(tmp.root, "config").apply { writeText(config) }
         return SshHosts(
@@ -116,6 +120,7 @@ class SshHostsTest {
             clock = { now },
             env = { if (it == "SSH_ASKPASS") "/usr/bin/ksshaskpass" else null },
             connect = { host, port, _ -> connects.add("$host:$port"); host in up },
+            listFolder = { dir -> listings.add(dir.path); Thread.sleep(listingMs); dir.listFiles() },
         )
     }
 
@@ -387,6 +392,41 @@ class SshHostsTest {
         // The root answers again: the next watchdog round clears it.
         h.tick()
         assertTrue(h.isResponding("nas"))
+    }
+
+    @Test
+    fun aSlowFolderIsNoDeadHost() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        val dir = File(h.mount("nas", never), "photos").apply { mkdirs() }
+        File(dir, "a.jpg").createNewFile()
+        // Each poll listing takes three probe timeouts; the mount's root answers at once.
+        listingMs = 900
+        val events: MutableList<Any> = Collections.synchronizedList(ArrayList())
+        val watch = h.watcher.watch(dir.path) { events.add(it) }
+        try {
+            Thread.sleep(200)
+            // Nothing is listed until a round comes: the folder's own scan lists it first.
+            assertEquals(emptyList<String>(), listings.toList())
+            h.pollNow()
+            Thread.sleep(500)
+            assertTrue(h.isResponding("nas"))
+            val scanned = h.scan(dir.path, showHidden = false).toList()
+            assertTrue(scanned.toString(), scanned.none { it is FolderScanner.Event.Failed })
+            assertEquals(listOf("a.jpg"), scanned.filterIsInstance<FolderScanner.Event.Batch>().flatMap { b -> b.entries.map { it.name } })
+            // The slow listing is taken at a later round, not started again, and changes still arrive.
+            Thread.sleep(600)
+            File(dir, "b.jpg").createNewFile()
+            listingMs = 0
+            h.pollNow()
+            Thread.sleep(200)
+            h.pollNow()
+            Thread.sleep(200)
+            assertTrue(h.isResponding("nas"))
+            assertTrue(events.toString(), events.any { it is com.mediaviewer.data.fs.FolderWatcher.Event.Added && it.name == "b.jpg" })
+        } finally {
+            watch.stop()
+        }
     }
 
     @Test

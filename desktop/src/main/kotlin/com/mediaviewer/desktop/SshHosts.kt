@@ -165,6 +165,8 @@ class SshHosts(
     private val env: (String) -> String? = System::getenv,
     /** A TCP connect within the timeout (ms); true when it was accepted. */
     private val connect: (host: String, port: Int, timeoutMs: Int) -> Boolean = ::tcpConnect,
+    /** An open folder's listing for its poll; tests make it slow. */
+    private val listFolder: (File) -> Array<File>? = { it.listFiles() },
 ) : RemoteHosts {
     /** In ms; tests shorten them. */
     data class Timeouts(
@@ -542,24 +544,34 @@ class SshHosts(
                 send(FolderScanner.Event.Failed("$alias is not responding"))
                 return@channelFlow
             }
-            // In a scope of its own: a listing stuck in the kernel can't be cancelled, and the flow mustn't wait for it.
-            val producer = scope.launch {
-                try {
-                    FolderScanner.scan(dir, showHidden).collect { send(it) }
-                } catch (e: ClosedSendChannelException) {
-                    // The listing was closed.
+            scanning.merge(dir, 1, Int::plus)
+            try {
+                // In a scope of its own: a listing stuck in the kernel can't be cancelled, and the flow mustn't wait for it.
+                val producer = scope.launch {
+                    try {
+                        FolderScanner.scan(dir, showHidden).collect { send(it) }
+                    } catch (e: ClosedSendChannelException) {
+                        // The listing was closed.
+                    }
                 }
-            }
-            while (producer.isActive) {
-                if (alias in notResponding) {
-                    producer.cancel()
-                    send(FolderScanner.Event.Failed("$alias is not responding"))
-                    return@channelFlow
+                while (producer.isActive) {
+                    if (alias in notResponding) {
+                        producer.cancel()
+                        send(FolderScanner.Event.Failed("$alias is not responding"))
+                        return@channelFlow
+                    }
+                    delay(200)
                 }
-                delay(200)
+            } finally {
+                scanning.computeIfPresent(dir) { _, n -> (n - 1).takeIf { it > 0 } }
+                // The folder's poll takes its first listing now.
+                polls.filter { it.path == dir }.forEach { it.wake() }
             }
         }
     }
+
+    /** Folders [scan] is listing, with how many listings: their polls wait, so a slow link lists each folder once at a time. */
+    private val scanning = ConcurrentHashMap<String, Int>()
 
     private val polls = CopyOnWriteArraySet<Poll>()
 
@@ -572,12 +584,18 @@ class SshHosts(
     /** The window got the focus: every open folder on a host is listed again now. */
     fun pollNow() = polls.forEach { it.wake() }
 
+    /**
+     * An open folder on a host, listed each [Timeouts.poll] once the folder's own [scan] has finished. A listing that
+     * runs past [Timeouts.probe] (tens of thousands of files on a slow link) is left running and its answer taken at a
+     * later round; it never marks the host not responding, which only the watchdog's [probe] of the mount's root decides.
+     */
     private inner class Poll(val alias: String, val path: String, val onEvent: (FolderWatcher.Event) -> Unit) : FolderWatcher.Watch {
         private val wakes = LinkedBlockingQueue<Unit>()
         @Volatile private var stopped = false
 
         private val worker = thread(isDaemon = true, name = "poll $path") {
-            var before = stamps() ?: emptyMap()
+            var before: Map<String, FolderPoll.Stamp>? = null
+            var listing: Future<Map<String, FolderPoll.Stamp>?>? = null
             while (!stopped) {
                 try {
                     wakes.poll(timeouts.poll, TimeUnit.MILLISECONDS)
@@ -586,20 +604,50 @@ class SshHosts(
                 }
                 wakes.clear()
                 if (stopped) break
+                if (alias in notResponding || scanning.containsKey(path)) continue
                 touch(path)
                 val dir = File(path)
-                if (guarded(alias) { dir.isDirectory } == false) {
+                if (within { dir.isDirectory } == false) {
                     onEvent(FolderWatcher.Event.Gone)
                     break
                 }
-                val after = stamps() ?: continue
-                FolderPoll.diff(before, after).forEach(onEvent)
+                val f = listing ?: calls.submit<Map<String, FolderPoll.Stamp>?> { stamps() }.also { listing = it }
+                val after = try {
+                    f.get(timeouts.probe, TimeUnit.MILLISECONDS)
+                } catch (e: TimeoutException) {
+                    continue
+                } catch (e: ExecutionException) {
+                    null
+                } catch (e: InterruptedException) {
+                    break
+                }
+                listing = null
+                if (after == null) continue
+                before?.let { FolderPoll.diff(it, after).forEach(onEvent) }
                 before = after
             }
+            listing?.cancel(true)
         }
 
-        private fun stamps(): Map<String, FolderPoll.Stamp>? = guarded(alias) {
-            File(path).listFiles()?.associate { it.name to FolderPoll.Stamp(it.length(), it.lastModified(), it.isDirectory) }
+        private fun stamps(): Map<String, FolderPoll.Stamp>? =
+            listFolder(File(path))?.associate { it.name to FolderPoll.Stamp(it.length(), it.lastModified(), it.isDirectory) }
+
+        /** [block] on a call thread for up to [Timeouts.probe]; null when it takes longer, and the host isn't marked. */
+        private fun <T> within(block: () -> T): T? {
+            val f = calls.submit<T> { block() }
+            return try {
+                f.get(timeouts.probe, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                f.cancel(true)
+                null
+            } catch (e: ExecutionException) {
+                null
+            } catch (e: InterruptedException) {
+                // The poll stopped while waiting.
+                f.cancel(true)
+                Thread.currentThread().interrupt()
+                null
+            }
         }
 
         fun wake() {
