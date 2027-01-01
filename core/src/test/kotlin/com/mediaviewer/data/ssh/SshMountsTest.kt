@@ -195,9 +195,12 @@ class SshMountsTest {
 
     @Test
     fun typedHostPathsBecomeMountPaths() {
-        assertEquals("$root/anton/photos", HostPaths.local("anton:~/photos/", mounts))
+        // A trailing slash stays: the location bar's completion lists inside the folder then.
+        assertEquals("$root/anton/photos/", HostPaths.local("anton:~/photos/", mounts))
+        assertEquals("$root/anton/", HostPaths.local("anton:~/", mounts))
+        assertEquals("$root/docker+web/", HostPaths.local("docker:web:/", mounts))
         assertEquals("$root/anton", HostPaths.local("anton:~", mounts))
-        assertEquals("$root/anton/b", HostPaths.local("anton:~/a/../b/./", mounts))
+        assertEquals("$root/anton/b/", HostPaths.local("anton:~/a/../b/./", mounts))
         assertEquals("$root/docker+web/etc", HostPaths.local("docker:web:/etc", mounts))
         assertEquals("$root/docker+db+nas/var", HostPaths.local("nas:docker:db:/var", mounts))
         assertEquals("$root/nas/docs", HostPaths.local("nas:~/docs", mounts))
@@ -216,7 +219,7 @@ class SshMountsTest {
         // Round trip.
         for (path in listOf("$root/anton/a b/c", "$root/docker+web/etc", "$root/docker+db+nas/")) {
             val name = aliasOf(path)!!
-            assertEquals(path.trimEnd('/'), HostPaths.local(HostPaths.display(path, name, mounts.getValue(name)), mounts))
+            assertEquals(path.trimEnd('/'), HostPaths.local(HostPaths.display(path, name, mounts.getValue(name)), mounts)?.trimEnd('/'))
         }
     }
 
