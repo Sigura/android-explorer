@@ -151,6 +151,12 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** The folder, or the file in the editor, a search result opened: Back from it returns to the results. */
     private var searchReturn: String? = null
 
+    /** Folders left for another one, newest last: the top bar's Back and `Alt` + ← go through them (owner, 2027-01-01). */
+    private val history = ArrayList<String>()
+    private var goingBack = false
+    private val _canGoBack = MutableStateFlow(false)
+    val canGoBack: StateFlow<Boolean> = _canGoBack.asStateFlow()
+
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
 
@@ -550,6 +556,13 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun openFolder(path: String, focus: String? = null, showBusy: Boolean = true) {
         // Back returns to the search results only from the folder a result opened ([openSearchHit] sets it again).
         searchReturn = null
+        val from = _listing.value?.path
+        if (!goingBack && from != null && from != path) {
+            history.remove(from)
+            history.add(from)
+            if (history.size > MAX_HISTORY) history.removeAt(0)
+            _canGoBack.value = true
+        }
         _listing.value?.let { if (it.path != path) it.close() }
         val current = _listing.value
         val listing = if (current != null && current.path == path) {
@@ -614,6 +627,20 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (!MtpPaths.isMtp(path) || mtp.isReady(path)) return openFolder(path, focus)
         if (mtp.requestAccessFor(path)) return
         errors.notify("Plug in ${mtp.nameOf(path) ?: "the device"} to open ${path.substringAfterLast('/')}", path, log = false)
+    }
+
+    /** Back to the folder open before this one, focused on where it was left for this one when that is in it. */
+    fun goBack() {
+        val here = _listing.value?.path
+        val to = generateSequence { history.removeLastOrNull() }.firstOrNull { it != here }
+        _canGoBack.value = history.isNotEmpty()
+        if (to == null) return
+        goingBack = true
+        try {
+            if (MtpPaths.isMtp(to)) openRemembered(to, focus = here) else openFolder(to, focus = here)
+        } finally {
+            goingBack = false
+        }
     }
 
     fun goUp() {
@@ -1564,6 +1591,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     companion object {
         const val AVAILABILITY_TIMEOUT_MS = 400L
+
+        /** Folders Back remembers; the oldest go first. */
+        const val MAX_HISTORY = 100
 
         /** How long a plugged-in device may take to open before the home screen shows it instead. */
         private const val DEVICE_OPEN_WAIT_MS = 15_000L

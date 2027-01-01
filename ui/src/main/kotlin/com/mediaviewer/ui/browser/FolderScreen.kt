@@ -55,6 +55,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
@@ -644,7 +645,8 @@ fun FolderScreen(vm: AppViewModel, listing: FolderListing) {
                     ctrl && (ev.key == Key.Plus || ev.key == Key.Equals || ev.key == Key.NumPadAdd) -> zoom(1).let { true }
                     ctrl && (ev.key == Key.Minus || ev.key == Key.NumPadSubtract) -> zoom(-1).let { true }
                     ctrl && (ev.key == Key.Zero || ev.key == Key.NumPad0) -> vm.settingsStore.update { it.copy(tileAuto = true) }.let { true }
-                    ev.key == Key.Backspace || (alt && (ev.key == Key.DirectionLeft || ev.key == Key.DirectionUp)) -> vm.goUp().let { true }
+                    alt && ev.key == Key.DirectionLeft -> vm.goBack().let { true }
+                    ev.key == Key.Backspace || (alt && ev.key == Key.DirectionUp) -> vm.goUp().let { true }
                     alt && ev.key == Key.MoveHome -> volumes.firstOrNull()?.let { vm.openFolder(it.path) }.let { true }
                     ctrl && shift && ev.key == Key.Comma -> vm.showOverlay(Overlay.SETTINGS).let { true }
                     ctrl && ev.key == Key.F -> vm.showOverlay(Overlay.SEARCH).let { true }
@@ -1292,6 +1294,7 @@ private fun TopBar(
     }
     val rowState = rememberLazyListState()
     LaunchedEffect(crumbs.size) { rowState.scrollToItem(max(0, crumbs.size - 1)) }
+    val canGoBack by vm.canGoBack.collectAsState()
     Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), modifier = Modifier.fillMaxWidth()) {
         Row(
             Modifier.padding(top = statusTop).height(TOP_BAR_HEIGHT).padding(horizontal = 4.dp),
@@ -1299,6 +1302,9 @@ private fun TopBar(
         ) {
             if (panelButton) {
                 TipIconButton("Side panel (F9)", onClick = vm::toggleHomePanel) { Icon(Icons.Rounded.ViewSidebar, contentDescription = "Side panel") }
+            }
+            TipIconButton("Back (Alt+←)", onClick = vm::goBack, enabled = canGoBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
             TipIconButton("Storage", onClick = vm::goRoot) { Icon(Icons.Rounded.Devices, contentDescription = "Storage") }
             if (!recent) {
