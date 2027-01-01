@@ -1,17 +1,21 @@
 package com.mediaviewer.data.ssh
 
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.docker.DockerMounts
 import java.io.File
 
 /**
  * Paths on SSH hosts and in containers as the user reads and types them (owner, 2027-01-01), instead of the mount folder
  * under /run/user: `anton:~/photos` on an SSH host (mounted at its home folder), `docker:web:/etc` in a container of this
- * computer and `nas:docker:web:/etc` in one of an SSH host (mounted at the container's `/`).
+ * computer and `nas:docker:web:/etc` in one of an SSH host (mounted at the container's `/`), `s3://photos/2026` in
+ * an AWS bucket (mounted at its top).
  */
 object HostPaths {
     /** How paths under the mount named [name] (an alias, or a `DockerMounts` name) begin. */
     fun prefix(name: String): String =
-        DockerMounts.parse(name)?.let { t -> (t.host?.let { "$it:" } ?: "") + "docker:" + t.container + ":" } ?: "$name:~"
+        DockerMounts.parse(name)?.let { t -> (t.host?.let { "$it:" } ?: "") + "docker:" + t.container + ":" }
+            ?: AwsMounts.parse(name)?.let { AwsMounts.label(it.bucket) }
+            ?: "$name:~"
 
     /** The mount named [name] in the user's words: `anton`, `docker:web`, `nas:docker:web`. */
     fun label(name: String): String = prefix(name).removeSuffix(":~").removeSuffix(":")
@@ -20,8 +24,9 @@ object HostPaths {
     fun display(path: String, name: String, folder: String): String {
         if (!inside(folder, path)) return path
         val rest = path.substring(folder.trimEnd('/').length)
-        val container = DockerMounts.parse(name) != null
-        return prefix(name) + if (container) rest.ifEmpty { "/" } else rest
+        // A container's and a bucket's paths start at their top, `/`; a host's at its home folder, `~`.
+        val fromTop = DockerMounts.parse(name) != null || AwsMounts.parse(name) != null
+        return prefix(name) + if (fromTop) rest.ifEmpty { "/" } else rest
     }
 
     /**
