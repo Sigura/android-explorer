@@ -555,7 +555,8 @@ private fun TileName(name: String, style: TextStyle, modifier: Modifier = Modifi
     Box(modifier.clipToBounds(), contentAlignment = align) {
         Text(
             name, style = style, maxLines = 1,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1000, repeatDelayMillis = 1500),
+            // Still while the window is hidden or covered: 0 iterations stop the animation.
+            modifier = Modifier.basicMarquee(iterations = if (LocalWindowShown.current()) Int.MAX_VALUE else 0, initialDelayMillis = 1000, repeatDelayMillis = 1500),
         )
     }
 }
