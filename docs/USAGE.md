@@ -318,7 +318,7 @@ Other apps are opened only from the folder view: never from the slideshow, and n
 
 Settings are split into tabs: Slideshow, Folder view, Editor, Listening, Home screen and General.
 
-Slideshow: interval, transition, invert swipe direction, random order, video muted by default, restore on launch (off / folder only / folder and slideshow).
+Slideshow: interval, transition, invert swipe direction, random order, video muted by default, full-screen slideshow, start paused (off by default), restore on launch (off / folder only / folder and slideshow).
 Folder view: automatic thumbnail size or a fixed size, image tile mode (smart / crop / fit) and smart-crop threshold (0–30 %), large-GIF threshold, long videos resume where you stopped (off / 1–30 min), text files without encoding (auto by device language / a fixed code page), default sort (for folders with images and without their own sort), descending, folders first, show hidden files, Up past the top of a storage (on: from Home or a drive's top folder Up goes on to the folders above), mouse clicks (auto / gallery / desktop), always show file names, and which details view columns show (Size, Dimensions, Duration, Modified, Type).
 Editor: open text files in the app, text size (10–28 sp), wrap lines, JetBrains Mono for code, colour theme, line numbers, tabs and trailing spaces.
 Home screen: which sections are shown; number of recent folders shown (1–50); recent files on / off, days back (1–90), files per group (50–2000), the source table.

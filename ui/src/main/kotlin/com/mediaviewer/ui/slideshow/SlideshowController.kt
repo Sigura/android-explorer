@@ -63,7 +63,7 @@ class SlideshowController(
     /** +1 after "next", -1 after "previous": picks the slide direction. */
     var direction by mutableIntStateOf(1)
         private set
-    var paused by mutableStateOf(false)
+    var paused by mutableStateOf(vm.settings.value.slideshowStartPaused)
     var menuOpen by mutableStateOf(false)
         private set
     /** Menu bounds in slideshow coordinates, so taps on the menu don't reach the slide. */
