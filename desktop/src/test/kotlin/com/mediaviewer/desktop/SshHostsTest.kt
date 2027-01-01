@@ -446,6 +446,28 @@ class SshHostsTest {
     }
 
     @Test
+    fun noPollWhileEveryWindowIsMinimised() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        val photos = File(h.mount("nas", never), "photos").apply { mkdirs() }
+        val window = Any()
+        h.windowShown(window, false)
+        listings.clear()
+        val watch = h.watcher.watch(photos.path) { }
+        try {
+            h.pollNow()
+            Thread.sleep(300)
+            assertTrue(listings.none { it == photos.path })
+            h.windowShown(window, true)
+            h.pollNow()
+            Thread.sleep(300)
+            assertTrue(listings.any { it == photos.path })
+        } finally {
+            watch.close()
+        }
+    }
+
+    @Test
     fun aSlowFolderIsNoDeadHost() = runBlocking {
         val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
         val h = hosts(r)
