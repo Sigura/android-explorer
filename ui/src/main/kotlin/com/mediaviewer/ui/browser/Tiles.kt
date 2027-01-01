@@ -869,24 +869,17 @@ private fun FolderCycle(entry: FileEntry, gate: ScrollGate, key: Any?, enabled: 
 
 /**
  * A folder in the details view (owner, 2027-01-01): its icon as large as the row's thumbnail, with no box behind it, and
- * one picture from inside centred on it. The pictures take turns as in the tiles' collage, one at a time.
+ * one picture from inside centred on it. The first collage group's pictures take turns, one at a time.
  */
 @Composable
 internal fun BoxScope.FolderIconPreview(entry: FileEntry, gate: ScrollGate) {
     val st = rememberThumb(entry, gate)
     val folder = (st as? TileState.Ready)?.thumb as? Thumb.Folder
-    var group by remember(entry.path) { mutableIntStateOf(0) }
     var index by remember(entry.path) { mutableIntStateOf(0) }
-    val groupCount = folder?.groupCount ?: 0
-    val stills = rememberFolderStills(entry, folder, group)
-    FolderCycle(entry, gate, groupCount, enabled = groupCount > 0 && !LocalTileConfig.current.firstFrameOnly) {
-        // Each picture of a group, then the next group.
-        if (index + 1 < stills.size) {
-            index++
-        } else {
-            index = 0
-            if (groupCount > 1) group = (group + 1) % groupCount
-        }
+    // Only the first group, the one the collage scan loaded already: further groups would read more files for a 36 dp picture.
+    val stills = rememberFolderStills(entry, folder, 0)
+    FolderCycle(entry, gate, stills.size, enabled = stills.size > 1 && !LocalTileConfig.current.firstFrameOnly) {
+        index = (index + 1) % stills.size
     }
     Icon(
         Icons.Rounded.Folder,
