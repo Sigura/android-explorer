@@ -346,7 +346,9 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
             )
         }
         // Connecting to a host, mounting a drive and other waits with a Stop (README §2.1); Esc stops them too.
-        if (overlay == null) BusyLine(busy, onStop = vm::stopBusy, modifier = Modifier.align(Alignment.BottomCenter))
+        // Above the mini player and the folder's status line or the operations bar, which would cover it.
+        val busyBottom = (if (showMini && overlay == null) playerHeight else 0.dp) + BOTTOM_BARS_HEIGHT
+        if (overlay == null) BusyLine(busy, onStop = vm::stopBusy, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = busyBottom))
         when (overlay) {
             Overlay.ERROR_LOG -> ErrorLogScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
@@ -406,3 +408,6 @@ private fun keepDraft(vm: AppViewModel) {
 private val appIcon: Painter? by lazy {
     AppWindow::class.java.getResourceAsStream("/media-viewer.png")?.use { BitmapPainter(Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) }
 }
+
+/** The tallest bar at the bottom of a screen: the operations bar (32 dp), taller than the folder's status line (24 dp). */
+private val BOTTOM_BARS_HEIGHT = 32.dp
