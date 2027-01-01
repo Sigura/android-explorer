@@ -258,6 +258,12 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
     val scope = rememberCoroutineScope()
     var listH by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // The title and its buttons stay on top; only the sections under them scroll.
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Media Viewer", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        IconButton(onClick = { vm.showOverlay(Overlay.SEARCH) }) { Icon(Icons.Rounded.Search, contentDescription = "Search files") }
+        IconButton(onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
+    }
     LazyColumn(
         Modifier.weight(1f).fillMaxWidth().onSizeChanged {
             val shrunk = listH - it.height
@@ -265,16 +271,9 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
             if (shrunk > 0 && operations.isNotEmpty()) scope.launch { list.scrollBy(shrunk.toFloat()) }
         },
         state = list,
-        contentPadding = PaddingValues(top = pad.calculateTopPadding() + 8.dp, bottom = 16.dp + if (operations.isEmpty() || inPanel) pad.calculateBottomPadding() + LocalMiniPlayerHeight.current else 0.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp + if (operations.isEmpty() || inPanel) pad.calculateBottomPadding() + LocalMiniPlayerHeight.current else 0.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Media Viewer", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                IconButton(onClick = { vm.showOverlay(Overlay.SEARCH) }) { Icon(Icons.Rounded.Search, contentDescription = "Search files") }
-                IconButton(onClick = { vm.showOverlay(Overlay.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
-            }
-        }
         if (arranging == HomeOrder.SECTIONS_KEY) {
             item {
                 Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
