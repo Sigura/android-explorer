@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -223,6 +224,7 @@ fun stepIn(steps: IntArray, current: Int, dir: Int): Int {
 fun volumeIcon(v: Volume?): ImageVector = when {
     v == null -> Icons.Rounded.Storage
     v.device -> Icons.Rounded.PhotoCamera
+    v.remoteHost -> Icons.Rounded.Dns
     // Linux: the home folder and the file system; other fixed disks.
     !v.removable && v.path == System.getProperty("user.home") -> Icons.Rounded.Home
     !v.removable && v.path == "/" -> Icons.Rounded.Computer

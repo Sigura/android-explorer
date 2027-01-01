@@ -12,8 +12,11 @@ object HomeOrder {
     const val FAVOURITES = "favourites"
     const val STORAGE = "storage"
 
+    /** SSH hosts (Linux, spec §5.2 item 8). */
+    const val SSH = "ssh"
+
     /** The home screen's sections in their default order. */
-    val SECTIONS = listOf(DEVICES, LISTENING, RECENT_FILES, RECENT, FAVOURITES, STORAGE)
+    val SECTIONS = listOf(DEVICES, LISTENING, RECENT_FILES, RECENT, FAVOURITES, STORAGE, SSH)
 
     /** [items] with those in [saved] first, in that order; new ones follow in their own order, gone ones are dropped. */
     fun apply(saved: List<String>?, items: List<String>): List<String> {

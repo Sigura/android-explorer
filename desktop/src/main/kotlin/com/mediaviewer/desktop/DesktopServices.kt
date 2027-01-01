@@ -86,10 +86,31 @@ class DesktopServices : AppServices {
     override val trash: Trash by lazy { Trash(DesktopPaths.data) }
     override val systemTrash: TrashBin get() = freedesktopTrash
     override val trashPlace: TrashPlace get() = freedesktopTrash
-    override val volumes: VolumeSource = LinuxVolumes
-    override val folderWatcher: FolderWatcher = NioFolderWatcher
+    /** SSH hosts mounted with sshfs (spec §5.2 item 8). */
+    val ssh = SshHosts()
+    override val remoteHosts: SshHosts get() = ssh
+
+    /** Drives, and the mounted SSH hosts, so the location bar names the host and Up stops at its home folder. */
+    override val volumes: VolumeSource = object : VolumeSource {
+        override fun list(): List<Volume> = LinuxVolumes.list() + ssh.volumes()
+        override fun canUnmount(v: Volume): Boolean = v.remoteHost || LinuxVolumes.canUnmount(v)
+        override fun mount(v: Volume): String = LinuxVolumes.mount(v)
+        override fun unmount(v: Volume) = if (v.remoteHost) ssh.unmount(v.label) else LinuxVolumes.unmount(v)
+    }
+
+    /** inotify, except on SSH hosts, where folders are listed again instead. */
+    override val folderWatcher: FolderWatcher = ssh.watcher
     override val thermal: ThermalSource = HwmonThermal()
     override val driveReaders: DriveReaders = SysfsReaders()
+
+    init {
+        thumbnails.iconsOnly = { ssh.hostOf(it) != null && !settings.settings.value.sshPreviews }
+        if (ssh.available) {
+            thread(isDaemon = true, name = "ssh-stale") { ssh.cleanStale() }
+            // Also on a kill: the mounts would outlive the app otherwise.
+            Runtime.getRuntime().addShutdownHook(Thread(ssh::unmountAll, "ssh-unmount"))
+        }
+    }
 
     override fun hasStoragePermission(): Boolean = true
 

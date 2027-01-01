@@ -114,6 +114,9 @@ class BrowserState(
      */
     val inArchive: Boolean get() = vm.listing.value?.path?.let(Archives::isKnown) == true
 
+    /** The alias of the SSH host the folder is on (spec §5.2 item 8): Delete is for good and always asks. */
+    val host: String? get() = vm.hostOf(vm.listing.value?.path)
+
     /** A recent files folder (todo §12.1): its source folders open but can't be selected; files offer *Open folder*. */
     val inRecent: Boolean get() = RecentPaths.isRecent(vm.listing.value?.path)
 
@@ -345,12 +348,15 @@ class BrowserState(
     /** Delete in the menus and the Delete key: not in an archive that can't be changed (RAR). */
     val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash
 
-    /** A Delete with folders in it, waiting for the user's yes; files alone go without asking (owner, 2026-12-29). */
+    /**
+     * A Delete with folders in it, waiting for the user's yes; files alone go without asking (owner, 2026-12-29).
+     * On an SSH host every Delete asks, as nothing can be undone there.
+     */
     var confirmDelete by mutableStateOf<List<FileEntry>?>(null)
 
     fun delete(list: List<FileEntry>, confirmed: Boolean = false) {
         if (list.isEmpty() || !canDelete) return
-        if (!confirmed && list.any { it.isFolder }) {
+        if (!confirmed && (list.any { it.isFolder } || host != null)) {
             confirmDelete = list
             return
         }
@@ -383,7 +389,7 @@ class BrowserState(
 
     /** *Move to trash* in the menus: not on a device, where there is no trash. */
     fun canTrash(list: List<FileEntry>, platform: UiPlatform): Boolean =
-        list.isNotEmpty() && !remote && (vm.hasSystemTrash || platform.canTrash(list))
+        list.isNotEmpty() && !remote && host == null && (vm.hasSystemTrash || platform.canTrash(list))
 
     fun trash(list: List<FileEntry>, platform: UiPlatform) {
         if (list.isEmpty()) return

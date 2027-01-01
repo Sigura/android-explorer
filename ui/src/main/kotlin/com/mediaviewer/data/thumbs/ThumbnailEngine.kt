@@ -123,6 +123,9 @@ abstract class ThumbnailEngine<F>(
     /** The same for the `recent://` folders (todo §12); not cached, since they change all the time. */
     @Volatile var recentFolder: ((String) -> Pair<List<FileEntry>, Int>?)? = null
 
+    /** Paths where videos and folders keep their icon: folders on an SSH host unless Settings turns previews on (spec §5.2 item 8). */
+    @Volatile var iconsOnly: ((String) -> Boolean)? = null
+
     /** Files whose content turned out not to be text: no preview, no retry this session. */
     private val notText: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -214,8 +217,8 @@ abstract class ThumbnailEngine<F>(
                     if (mayAnimate(entry)) animatedStill(entry, width, height, full, firstOnly) { emit(it) }
                     else emit(cachePut(entry, width, Thumb.Image(still(entry.path, width, height))))
                 MediaType.ANIMATED -> gif(entry, width, height, full, firstOnly) { emit(it) }
-                MediaType.VIDEO -> video(entry, width, height, firstOnly) { emit(it) }
-                MediaType.FOLDER -> emit(cachePut(entry, width, folder(entry.path, width, height)))
+                MediaType.VIDEO -> if (iconsOnly?.invoke(entry.path) != true) video(entry, width, height, firstOnly) { emit(it) }
+                MediaType.FOLDER -> if (iconsOnly?.invoke(entry.path) != true) emit(cachePut(entry, width, folder(entry.path, width, height)))
                 MediaType.OTHER ->
                     if (Archives.isArchive(entry)) archiveFolder(entry.path, width, height)?.let { emit(cachePut(entry, width, it)) }
                     else other(entry, width, height)?.let { emit(cachePut(entry, width, it)) }

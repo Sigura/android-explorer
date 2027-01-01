@@ -97,6 +97,7 @@ class SettingsStore(
         val homePanel = booleanPreferencesKey("home_panel")
         val homePanelDp = intPreferencesKey("home_panel_dp")
         val homeHidden = stringSetPreferencesKey("home_hidden")
+        val sshPreviews = booleanPreferencesKey("ssh_previews")
         val infoPanel = booleanPreferencesKey("info_panel")
         val infoPanelDp = intPreferencesKey("info_panel_dp")
         val detailsHidden = stringSetPreferencesKey("details_hidden")
@@ -314,6 +315,7 @@ class SettingsStore(
             ),
             showHidden = p[K.showHidden] ?: d.showHidden,
             upPastRoots = p[K.upPastRoots] ?: d.upPastRoots,
+            sshPreviews = p[K.sshPreviews] ?: d.sshPreviews,
             homePanel = p[K.homePanel] ?: d.homePanel,
             homePanelDp = (p[K.homePanelDp] ?: d.homePanelDp).coerceIn(HOME_PANEL_MIN_DP, HOME_PANEL_MAX_DP),
             homeHidden = p[K.homeHidden] ?: d.homeHidden,
@@ -373,6 +375,7 @@ class SettingsStore(
         p[K.foldersFirst] = s.sort.foldersFirst
         p[K.showHidden] = s.showHidden
         p[K.upPastRoots] = s.upPastRoots
+        p[K.sshPreviews] = s.sshPreviews
         p[K.homePanel] = s.homePanel
         p[K.homePanelDp] = s.homePanelDp
         p[K.homeHidden] = s.homeHidden
