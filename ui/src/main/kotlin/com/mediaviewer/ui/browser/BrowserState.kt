@@ -347,10 +347,10 @@ class BrowserState(
     var archiveWritable by mutableStateOf(false)
 
     /** Delete in the menus and the Delete key: not in an archive that can't be changed (RAR). */
-    val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash && !inBucket
+    val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash && bucketReadOnly == null
 
-    /** A folder in an AWS bucket (spec §5.2 item 10): read-only, so nothing is moved or deleted there. */
-    val inBucket: Boolean get() = host?.let(AwsMounts::parse) != null
+    /** In an AWS bucket (spec §5.2 item 10) that S3 refused a change in: its reason; nothing is moved or deleted there. */
+    val bucketReadOnly: String? get() = host?.takeIf { AwsMounts.parse(it) != null }?.let { vm.awsUi.accounts.value.readOnlyBuckets[it] }
 
     /**
      * A Delete on an SSH host, waiting for the user's yes: nothing can be undone there. Everywhere else files and

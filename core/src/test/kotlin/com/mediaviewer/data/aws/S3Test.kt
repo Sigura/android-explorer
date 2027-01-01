@@ -8,10 +8,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 
 class S3Test {
+    @get:Rule val tmp = TemporaryFolder()
+
     // botocore's copy of the AWS SigV4 test suite (tests/unit/auth/aws4_testsuite, test_sigv4.py): its keys, date, region and service.
     private val suite = AwsCredentials("AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", null, null)
     private val date = "20150830T123600Z"
@@ -101,7 +109,7 @@ class S3Test {
     /** Answers by [answer]; every request is kept. */
     private class FakeHttp(val answer: (method: String, url: String, headers: Map<String, String>) -> S3Response) : S3Http {
         val sent = ArrayList<Triple<String, String, Map<String, String>>>()
-        override fun send(method: String, url: String, headers: Map<String, String>): S3Response {
+        override fun send(method: String, url: String, headers: Map<String, String>, body: S3Body?): S3Response {
             sent.add(Triple(method, url, headers))
             return answer(method, url, headers)
         }
@@ -175,7 +183,7 @@ class S3Test {
     private data class RemoteFilesAttrs(val size: Long, val mode: Int, val mtime: Long)
 
     @Test
-    fun readsARangeAndChangesNothing() {
+    fun readsARange() {
         val data = ByteArray(100) { it.toByte() }
         val http = FakeHttp { _, _, headers ->
             val (from, to) = headers["range"]!!.removePrefix("bytes=").split('-').map { it.toInt() }
@@ -185,14 +193,6 @@ class S3Test {
         assertArrayEquals(data.copyOfRange(10, 20), f.read("/a.bin", 10, 10))
         assertArrayEquals(data.copyOfRange(95, 100), f.read("/a.bin", 95, 10))
         assertEquals(0, f.read("/a.bin", 200, 10).size)
-        for (change in listOf<() -> Unit>({ f.remove("/a.bin") }, { f.mkdir("/new") }, { f.write("/a.bin", File("x")) }, { f.rename("/a.bin", "/b.bin", false) })) {
-            try {
-                change()
-                fail()
-            } catch (e: SftpException) {
-                assertEquals(SftpServer.PERMISSION_DENIED, e.status)
-            }
-        }
     }
 
     @Test
@@ -246,5 +246,165 @@ class S3Test {
         val kept = AwsRules.merge(p, AwsProfile("dev", "111111111111", bucketsError = AwsError(AwsState.NO_NETWORK)))
         assertEquals(p.buckets, kept.buckets)
         assertEquals(AwsState.NO_NETWORK, kept.notUpdated?.state)
+    }
+
+    private fun s3(fake: FakeS3, onReadOnly: (String) -> Unit = {}, sleeps: MutableList<Long> = ArrayList()) =
+        S3Files("photos", "eu-west-1", { keys }, fake, { 1_800_000_000_000L }, onReadOnly = onReadOnly, singlePutMax = 10, partSize = 4, sleep = { sleeps.add(it) })
+
+    private fun local(bytes: ByteArray): File = tmp.newFile().also { it.writeBytes(bytes) }
+
+    private fun assertFails(status: Int, block: () -> Unit) {
+        try {
+            block()
+            fail()
+        } catch (e: SftpException) {
+            assertEquals(e.message, status, e.status)
+        }
+    }
+
+    @Test
+    fun smallFilesInOnePutLargeOnesInParts() {
+        val fake = FakeS3()
+        val f = s3(fake)
+        f.write("/2026/a.jpg", local(ByteArray(10) { it.toByte() }))
+        assertArrayEquals(ByteArray(10) { it.toByte() }, fake.objects["2026/a.jpg"])
+        assertEquals("image/jpeg", fake.types["2026/a.jpg"])
+        assertEquals(listOf("PUT /2026/a.jpg"), fake.sent)
+        val big = ByteArray(11) { (it * 3).toByte() }
+        f.write("/big.bin", local(big))
+        assertArrayEquals(big, fake.objects["big.bin"])
+        // Parts of 4, 4 and 3 bytes, then the list of them.
+        assertEquals(listOf("POST /big.bin?uploads", "PUT /big.bin?partNumber&uploadId", "PUT /big.bin?partNumber&uploadId", "PUT /big.bin?partNumber&uploadId", "POST /big.bin?uploadId"), fake.sent.drop(1))
+        assertTrue(fake.uploads.isEmpty())
+    }
+
+    @Test
+    fun aFailedPartEndsTheUpload() {
+        val fake = FakeS3().apply { failPart = 2 }
+        val sleeps = ArrayList<Long>()
+        assertFails(SftpServer.FAILURE) { s3(fake, sleeps = sleeps).write("/big.bin", local(ByteArray(11))) }
+        // Tried once more after a second, then aborted: S3 keeps no parts.
+        assertEquals(listOf(1000L), sleeps)
+        assertEquals("DELETE /big.bin?uploadId", fake.sent.last())
+        assertTrue(fake.uploads.isEmpty())
+        assertNull(fake.objects["big.bin"])
+    }
+
+    @Test
+    fun foldersAreMarkers() {
+        val fake = FakeS3()
+        val f = s3(fake)
+        f.mkdir("/new")
+        assertArrayEquals(ByteArray(0), fake.objects["new/"])
+        assertTrue(f.list("/").single { it.name == "new" }.attrs.isDirectory)
+        assertFails(SftpServer.FAILURE) { f.mkdir("/new") }
+        f.write("/new/a.txt", local("hi".toByteArray()))
+        assertEquals(listOf("a.txt"), f.list("/new").map { it.name })
+        assertFails(SftpServer.FAILURE) { f.rmdir("/new") }
+        f.remove("/new/a.txt")
+        assertEquals(emptyList<String>(), f.list("/new").map { it.name })
+        f.rmdir("/new")
+        assertTrue(fake.objects.isEmpty())
+        assertFails(SftpServer.NO_SUCH_FILE) { f.stat("/new") }
+        assertFails(SftpServer.NO_SUCH_FILE) { f.rmdir("/new") }
+        assertFails(SftpServer.NO_SUCH_FILE) { f.remove("/gone.txt") }
+    }
+
+    @Test
+    fun theLastFileGoesAndItsFolderStays() {
+        val fake = FakeS3()
+        fake.objects["2026/a.jpg"] = ByteArray(3)
+        fake.objects["x/a"] = ByteArray(1)
+        fake.objects["x/b"] = ByteArray(1)
+        val f = s3(fake)
+        f.list("/2026")
+        f.remove("/2026/a.jpg")
+        // Without its marker the folder open in the app would vanish with its last key.
+        assertEquals(setOf("2026/", "x/a", "x/b"), fake.objects.keys)
+        assertTrue(f.stat("/2026").isDirectory)
+        f.list("/x")
+        fake.sent.clear()
+        f.remove("/x/a")
+        // Another file keeps the folder, as the kept listing says: no marker.
+        assertEquals(listOf("DELETE /x/a"), fake.sent)
+        assertFails(SftpServer.NO_SUCH_FILE) { f.stat("/x/a") }
+    }
+
+    @Test
+    fun renameCopiesAndDeletes() {
+        val fake = FakeS3(pageSize = 2)
+        fake.objects["a.txt"] = "a".toByteArray()
+        fake.objects["b.txt"] = "b".toByteArray()
+        val f = s3(fake)
+        assertFails(SftpServer.FAILURE) { f.rename("/a.txt", "/b.txt", overwrite = false) }
+        f.rename("/a.txt", "/c d.txt", overwrite = false)
+        assertEquals(setOf("b.txt", "c d.txt"), fake.objects.keys)
+        f.rename("/c d.txt", "/b.txt", overwrite = true)
+        assertArrayEquals("a".toByteArray(), fake.objects["b.txt"])
+        // A folder of more objects than a page: every page is copied, then deleted.
+        val old = listOf("trip/", "trip/1.jpg", "trip/2.jpg", "trip/day 2/3.jpg", "trip/day 2/4.jpg")
+        old.forEach { fake.objects[it] = it.toByteArray() }
+        assertFails(SftpServer.FAILURE) { f.rename("/trip", "/trip/inner", overwrite = false) }
+        f.rename("/trip", "/2026/trip", overwrite = false)
+        assertEquals(setOf("2026/trip/", "2026/trip/1.jpg", "2026/trip/2.jpg", "2026/trip/day 2/3.jpg", "2026/trip/day 2/4.jpg", "b.txt"), fake.objects.keys)
+        assertArrayEquals("trip/day 2/3.jpg".toByteArray(), fake.objects["2026/trip/day 2/3.jpg"])
+        assertEquals(3, fake.sent.count { it == "POST /?delete" })
+        assertTrue(f.list("/2026").single().attrs.isDirectory)
+    }
+
+    @Test
+    fun aRefusedChangeMakesTheBucketReadOnly() {
+        val fake = FakeS3()
+        fake.objects["a.txt"] = "a".toByteArray()
+        fake.deny = { method, _, _ -> method == "PUT" }
+        val said = ArrayList<String>()
+        val f = s3(fake, onReadOnly = { said.add(it) })
+        assertEquals(S3Files.FILE_MODE, f.stat("/a.txt").mode)
+        assertFails(SftpServer.PERMISSION_DENIED) { f.write("/b.txt", local("b".toByteArray())) }
+        assertEquals(listOf("Access Denied"), said)
+        assertEquals("Access Denied", f.readOnly)
+        assertEquals(S3Files.READ_ONLY_FILE_MODE, f.stat("/a.txt").mode)
+        assertEquals(S3Files.READ_ONLY_DIR_MODE, f.stat("/").mode)
+        // Refused here, without asking S3 again.
+        fake.sent.clear()
+        assertFails(SftpServer.PERMISSION_DENIED) { f.remove("/a.txt") }
+        assertEquals(emptyList<String>(), fake.sent)
+        assertEquals(listOf("Access Denied"), said)
+    }
+
+    @Test
+    fun truncateAndChmod() {
+        val fake = FakeS3()
+        fake.objects["a.txt"] = "hello".toByteArray()
+        val f = s3(fake)
+        f.truncate("/a.txt", 2)
+        assertArrayEquals("he".toByteArray(), fake.objects["a.txt"])
+        f.truncate("/a.txt", 0)
+        assertArrayEquals(ByteArray(0), fake.objects["a.txt"])
+        assertFails(SftpServer.FAILURE) { f.truncate("/a.txt", 11) }
+        f.chmod("/a.txt", 0x1ED)
+    }
+
+    @Test
+    fun sshfsWritesAFileThroughTheServer() {
+        val fake = FakeS3()
+        val server = SftpServer(s3(fake), tmp.newFolder())
+        var id = 0
+        fun packet(type: Int, body: DataOutputStream.() -> Unit): DataInputStream {
+            val b = ByteArrayOutputStream()
+            DataOutputStream(b).apply {
+                writeByte(type)
+                writeInt(++id)
+                body()
+            }
+            return DataInputStream(ByteArrayInputStream(server.answer(b.toByteArray()))).apply { skipBytes(4 + 1 + 4) }
+        }
+        fun DataOutputStream.str(s: String) = s.toByteArray().let { writeInt(it.size); write(it) }
+        fun DataInputStream.str() = String(ByteArray(readInt()).also { readFully(it) })
+        val handle = packet(SftpServer.OPEN) { str("/up/new.txt"); writeInt(SftpServer.FXF_WRITE or SftpServer.FXF_CREAT or SftpServer.FXF_TRUNC); writeInt(0) }.str()
+        assertEquals(SftpServer.OK, packet(SftpServer.WRITE) { str(handle); writeLong(0); "hello".toByteArray().let { writeInt(it.size); write(it) } }.readInt())
+        assertNull(fake.objects["up/new.txt"])
+        assertEquals(SftpServer.OK, packet(SftpServer.CLOSE) { str(handle) }.readInt())
+        assertArrayEquals("hello".toByteArray(), fake.objects["up/new.txt"])
     }
 }

@@ -535,7 +535,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     items(p.instances, key = { "ai:${p.name}:${it.id}" }) { i -> AwsInstanceRow(vm, i, accountTint(p.account, awsHues), hosts, checking = p.checking) { copyAndSay(it) } }
                 }
             }
-            // One group per profile (when there are several), one row per bucket; a tap mounts it read-only.
+            // One group per profile (when there are several), one row per bucket; a tap mounts it.
             HomeOrder.BUCKETS -> if (awsBuckets.isNotEmpty()) {
                 item(key = "t:$section") { Title(section) }
                 for (p in awsBuckets) {

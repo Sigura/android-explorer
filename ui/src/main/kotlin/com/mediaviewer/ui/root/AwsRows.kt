@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
@@ -100,18 +101,20 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, host
 }
 
 /**
- * A bucket (spec §5.2 item 10): a tap mounts it read-only beside the SSH hosts and opens its top; once mounted it says
- * so and has Disconnect, as a container does ([connected]: mount names). Dimmed while its profile is [checking].
+ * A bucket (spec §5.2 item 10): a tap mounts it beside the SSH hosts and opens its top; once mounted it says so and has
+ * Disconnect, as a container does ([connected]: mount names), and "read-only" after S3 refused a change in it. Dimmed
+ * while its profile is [checking].
  */
 @Composable
 internal fun AwsBucketRow(vm: AppViewModel, profile: String, b: AwsBucket, tint: Color?, connected: Set<String>, checking: Boolean, copy: (String) -> Unit) {
     val mount = AwsMounts.name(profile, b.name)
     val mounted = mount in connected
+    val readOnly = mount in vm.awsUi.accounts.collectAsState().value.readOnlyBuckets
     val open = { vm.openHost(mount) }
     val disconnect = { vm.disconnectHost(mount) }
     RootRow(
         Icons.Rounded.Storage, b.name,
-        listOfNotNull(b.region, "read-only", if (mounted) "connected" else null).joinToString(" · "),
+        listOfNotNull(b.region, if (mounted) "connected" else null, if (mounted && readOnly) "read-only" else null).joinToString(" · "),
         onClick = open,
         dimmed = checking,
         leading = { Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },

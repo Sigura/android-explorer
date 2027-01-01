@@ -27,8 +27,8 @@ interface AwsSource {
     fun cancelSignIn(profile: String)
 
     /**
-     * Mounts [bucket] of [profile] read-only beside the SSH hosts ([AwsMounts.name]) and returns its folder. Throws
-     * [java.io.IOException] with the reason.
+     * Mounts [bucket] of [profile] beside the SSH hosts ([AwsMounts.name]) and returns its folder: it takes changes
+     * until S3 refuses one ([AwsAccounts.readOnlyBuckets]). Throws [java.io.IOException] with the reason.
      */
     suspend fun mount(profile: String, bucket: String): String
 }
@@ -42,6 +42,8 @@ data class AwsAccounts(
     val signIns: Map<String, AwsSignIn> = emptyMap(),
     /** A check is running: Refresh would start nothing. */
     val checking: Boolean = false,
+    /** Mounted buckets ([AwsMounts.name]) S3 refused a change in, with its reason: read-only until mounted again. */
+    val readOnlyBuckets: Map<String, String> = emptyMap(),
 )
 
 /**
