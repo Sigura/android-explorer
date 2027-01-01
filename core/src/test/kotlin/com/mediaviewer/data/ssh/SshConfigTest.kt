@@ -81,6 +81,18 @@ class SshConfigTest {
     }
 
     @Test
+    fun knownHostsFilesAndCheckingFromSshG() {
+        // As OpenSSH 9.6 prints them (run): ~ expanded, `none` for no file, `false` for StrictHostKeyChecking no and off.
+        val vm = SshConfig.resolved("vm", "stricthostkeychecking false\nglobalknownhostsfile /etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2\nuserknownhostsfile /dev/null\n")
+        assertEquals(listOf("/dev/null", "/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"), vm.knownHostsFiles)
+        assertFalse(vm.checksHostKey)
+        val none = SshConfig.resolved("n", "stricthostkeychecking ask\nuserknownhostsfile none\nglobalknownhostsfile /etc/ssh/ssh_known_hosts\n")
+        assertEquals(listOf("/etc/ssh/ssh_known_hosts"), none.knownHostsFiles)
+        assertTrue(none.checksHostKey)
+        assertTrue(SshConfig.resolved("a", "stricthostkeychecking accept-new\n").checksHostKey)
+    }
+
+    @Test
     fun proxiedHostsAndDefaults() {
         assertTrue(SshConfig.resolved("in", "hostname 10.0.0.5\nproxyjump bastion\n").proxied)
         assertTrue(SshConfig.resolved("in", "hostname 10.0.0.5\nproxycommand nc %h %p\n").proxied)

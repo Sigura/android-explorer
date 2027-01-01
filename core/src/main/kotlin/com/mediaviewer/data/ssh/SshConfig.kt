@@ -15,9 +15,19 @@ data class SshHost(
     val proxied: Boolean,
     val proxyJump: String? = null,
     val proxyCommand: String? = null,
+    /** UserKnownHostsFile, then GlobalKnownHostsFile: the files ssh looks in for the host key. */
+    val knownHostsFiles: List<String> = USER_KNOWN_HOSTS + GLOBAL_KNOWN_HOSTS,
+    /** False when the configuration says StrictHostKeyChecking no or off: ssh connects without checking the key. */
+    val checksHostKey: Boolean = true,
 ) {
     /** `user@host:port`, with the port only when it isn't 22, for the home screen. */
     val address: String get() = (user?.let { "$it@" } ?: "") + hostName + (if (port != 22) ":$port" else "")
+
+    companion object {
+        /** OpenSSH's defaults, which `ssh -G` prints when the configuration sets nothing. */
+        val USER_KNOWN_HOSTS = listOf("known_hosts", "known_hosts2").map { System.getProperty("user.home") + "/.ssh/" + it }
+        val GLOBAL_KNOWN_HOSTS = listOf("/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2")
+    }
 }
 
 /** Reads the host list of an OpenSSH client configuration; never writes it (spec §5.2 item 8). */
@@ -99,6 +109,9 @@ object SshConfig {
             if (key.isNotEmpty() && key !in values) values[key] = line.substringAfter(' ', "").trim()
         }
         fun value(k: String) = values[k]?.takeIf { it.isNotEmpty() && !it.equals("none", ignoreCase = true) }
+        // ssh -G prints the files with ~ expanded, or `none` for no file (OpenSSH 9.6, checked).
+        fun files(k: String, default: List<String>) =
+            values[k]?.let { v -> if (v.equals("none", ignoreCase = true)) emptyList() else v.split(' ').filter { it.isNotEmpty() } } ?: default
         return SshHost(
             alias = alias,
             hostName = value("hostname") ?: alias,
@@ -108,6 +121,9 @@ object SshConfig {
             proxied = value("proxyjump") != null || value("proxycommand") != null,
             proxyJump = value("proxyjump"),
             proxyCommand = value("proxycommand"),
+            knownHostsFiles = files("userknownhostsfile", SshHost.USER_KNOWN_HOSTS) + files("globalknownhostsfile", SshHost.GLOBAL_KNOWN_HOSTS),
+            // ssh -G prints no and off as `false`.
+            checksHostKey = values["stricthostkeychecking"]?.lowercase() !in setOf("false", "no", "off"),
         )
     }
 

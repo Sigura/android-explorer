@@ -26,17 +26,30 @@ object SshMounts {
 
     /**
      * Keys from `ssh-keygen -l -F name` (`name ED25519 SHA256:…`) or `ssh-keygen -l -f -` (`256 SHA256:… host (ED25519)`).
-     * Comment lines (`# Host … found`) are skipped.
+     * Comment lines (`# Host … found: line 3`) are skipped, and so is the key under one that ends in `CA` or `REVOKED`
+     * (OpenSSH 9.6, checked): a certificate authority's key signs host keys and isn't the host's own. Repeats are dropped.
      */
-    fun keys(output: String): List<Key> = output.lineSequence().mapNotNull { line ->
-        if (line.startsWith("#")) return@mapNotNull null
+    fun keys(output: String): List<Key> {
+        val out = ArrayList<Key>()
+        var authority = false
+        for (line in output.lineSequence()) {
+            if (line.startsWith("#")) {
+                authority = line.trimEnd().let { it.endsWith(" CA") || it.endsWith(" REVOKED") }
+                continue
+            }
+            if (!authority) key(line)?.let(out::add)
+        }
+        return out.distinct()
+    }
+
+    private fun key(line: String): Key? {
         val words = line.trim().split(Regex("\\s+"))
         val at = words.indexOfFirst { it.startsWith("SHA256:") || it.startsWith("MD5:") }
-        if (at < 0) return@mapNotNull null
+        if (at < 0) return null
         val last = words.last()
-        val type = if (last.startsWith("(") && last.endsWith(")")) last.trim('(', ')') else words.getOrNull(at - 1) ?: return@mapNotNull null
-        Key(type.uppercase(), words[at])
-    }.toList()
+        val type = if (last.startsWith("(") && last.endsWith(")")) last.trim('(', ')') else words.getOrNull(at - 1) ?: return null
+        return Key(type.uppercase(), words[at])
+    }
 
     private val preference = listOf("ED25519", "ECDSA", "RSA")
 

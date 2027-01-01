@@ -306,9 +306,10 @@ class SshHosts(
 
     override suspend fun mount(alias: String, askHostKey: suspend (HostKeyQuestion) -> Boolean): String = mountAt(alias) { dir ->
         val host = resolved[alias] ?: runInterruptible(Dispatchers.IO) { resolve(alias) }
-        var strict = "yes"
+        // Null: the configuration turns the check off (StrictHostKeyChecking no), and the app doesn't override it.
+        var strict: String? = "yes".takeIf { host.checksHostKey }
         var expected: String? = null
-        if (!runInterruptible(Dispatchers.IO) { isKnown(host) }) {
+        if (strict != null && !runInterruptible(Dispatchers.IO) { isKnown(host) }) {
             if (host.proxied) {
                 // No key scan through a proxy: ssh shows the fingerprint itself, through askpass.
                 strict = "ask"
@@ -321,12 +322,14 @@ class SshHosts(
         }
         runInterruptible(Dispatchers.IO) {
             if (isMounted(alias)) fusermount(dir, lazy = true)
-            val options = listOf(
+            val options = listOfNotNull(
                 "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=10",
-                "StrictHostKeyChecking=$strict", "idmap=user",
+                strict?.let { "StrictHostKeyChecking=$it" }, "idmap=user",
             )
             sshfs("$alias:", dir, options, askpassEnv())
-            if (expected != null && SshMounts.keys(keygen(host)).none { it.fingerprint == expected }) {
+            // A key that is in none of the files (UserKnownHostsFile /dev/null) can't be compared: the host stays grey.
+            val now = SshMounts.keys(keygen(host))
+            if (expected != null && now.isNotEmpty() && now.none { it.fingerprint == expected }) {
                 fusermount(dir, lazy = true)
                 throw IOException("its host key changed while connecting; try again and compare the fingerprint")
             }
@@ -408,12 +411,19 @@ class SshHosts(
         return SshConfig.resolved(alias, r.out).also { resolved[alias] = it }
     }
 
-    private fun keygen(host: SshHost): String =
-        runner.run(listOf("ssh-keygen", "-l", "-F", SshConfig.knownHostsName(host)), timeouts.command)?.out.orEmpty()
+    /**
+     * `ssh-keygen [-l] -F <name> -f <file>` over each of the files ssh looks in for [host]'s key ([SshHost.knownHostsFiles]),
+     * not only ~/.ssh/known_hosts: the output of those that have the name (exit 0). A certificate authority's line
+     * counts, as ssh trusts the host's certificate.
+     */
+    private fun findKey(host: SshHost, fingerprints: Boolean): List<String> = host.knownHostsFiles.mapNotNull { file ->
+        val cmd = listOf("ssh-keygen") + (if (fingerprints) listOf("-l") else emptyList()) + listOf("-F", SshConfig.knownHostsName(host), "-f", file)
+        runner.run(cmd, timeouts.command)?.takeIf { it.exit == 0 }?.out
+    }
 
-    /** `ssh-keygen -F` exits 0 when known_hosts has a key for the name. */
-    private fun isKnown(host: SshHost): Boolean =
-        runner.run(listOf("ssh-keygen", "-F", SshConfig.knownHostsName(host)), timeouts.command)?.exit == 0
+    private fun keygen(host: SshHost): String = findKey(host, fingerprints = true).joinToString("")
+
+    private fun isKnown(host: SshHost): Boolean = findKey(host, fingerprints = false).isNotEmpty()
 
     private fun scanKey(host: SshHost): SshMounts.Key {
         val scan = runner.run(listOf("ssh-keyscan", "-T", "5", "-p", host.port.toString(), host.hostName), timeouts.command)
