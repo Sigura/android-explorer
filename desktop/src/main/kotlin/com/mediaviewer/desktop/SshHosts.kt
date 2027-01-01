@@ -632,7 +632,10 @@ class SshHosts(
     private val windowsShown = ConcurrentHashMap<Any, Boolean>()
 
     fun windowShown(window: Any, shown: Boolean?) {
+        val wasHidden = allWindowsHidden()
         if (shown == null) windowsShown.remove(window) else windowsShown[window] = shown
+        // Back on screen: the folders skipped while hidden are listed now, not at the next interval.
+        if (wasHidden && !allWindowsHidden()) pollNow()
     }
 
     private fun allWindowsHidden() = windowsShown.isNotEmpty() && windowsShown.values.none { it }
