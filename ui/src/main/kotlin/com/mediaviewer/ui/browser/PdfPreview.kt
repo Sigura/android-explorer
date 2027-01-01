@@ -191,24 +191,35 @@ private fun PdfPage(
                     Modifier
                 } else {
                     Modifier
-                        // A mouse selects by dragging; a finger scrolls, and selects after a long press.
+                        // A mouse selects by dragging, a word by a double click; a finger scrolls, and selects after a long press.
                         .pointerInput(page, shown) {
+                            // The last click that didn't drag: when it ended and where.
+                            var lastClick: Pair<Long, Offset>? = null
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 if (down.type != PointerType.Mouse) return@awaitEachGesture
                                 val from = point(down.position)
                                 var moved = false
+                                var upAt = down.uptimeMillis
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!c.pressed) break
+                                    if (!c.pressed) {
+                                        upAt = c.uptimeMillis
+                                        break
+                                    }
                                     if (moved || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                                         moved = true
                                         select(from, point(c.position))
                                         c.consume()
                                     }
                                 }
-                                if (!moved) onClick()
+                                val prev = lastClick
+                                val double = !moved && prev != null && down.uptimeMillis - prev.first <= viewConfiguration.doubleTapTimeoutMillis &&
+                                    (down.position - prev.second).getDistance() <= viewConfiguration.touchSlop
+                                lastClick = if (moved || double) null else upAt to down.position
+                                // The same point at both ends selects the word there (PdfDocument.select).
+                                if (double) select(from, from) else if (!moved) onClick()
                             }
                         }
                         .pointerInput(page, shown) {
