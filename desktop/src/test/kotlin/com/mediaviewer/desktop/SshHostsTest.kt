@@ -417,7 +417,7 @@ class SshHostsTest {
             Thread.sleep(300)
             assertTrue(listings.none { it.startsWith(File(home, "etc").path) })
         } finally {
-            watch.close()
+            watch.stop()
         }
 
         // A delete changes only the host's own files.
@@ -437,7 +437,7 @@ class SshHostsTest {
             Thread.sleep(300)
             assertTrue(listings.any { it == File(home, "etc").path })
         } finally {
-            again.close()
+            again.stop()
         }
         // Paths that aren't on a host, and a host that isn't mounted: nothing.
         assertFalse(h.insideMount(precious.path))
@@ -463,7 +463,7 @@ class SshHostsTest {
             Thread.sleep(300)
             assertTrue(listings.any { it == photos.path })
         } finally {
-            watch.close()
+            watch.stop()
         }
     }
 
