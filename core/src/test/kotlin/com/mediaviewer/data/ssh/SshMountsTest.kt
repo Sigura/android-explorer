@@ -62,6 +62,14 @@ class SshMountsTest {
     }
 
     @Test
+    fun aCertificateAuthorityKeyIsNoHostKey() {
+        // ssh-keygen -l -F 192.168.1.10 -f <file> of OpenSSH 9.6 (run): a CA line, then the host's own key, found in two files.
+        val out = "# Host 192.168.1.10 found: line 1 CA\n192.168.1.10 ED25519 SHA256:caFp\n# Host 192.168.1.10 found: line 2 \n192.168.1.10 ED25519 SHA256:own\n" +
+            "# Host 192.168.1.10 found: line 7 \n192.168.1.10 ED25519 SHA256:own\n"
+        assertEquals(listOf(SshMounts.Key("ED25519", "SHA256:own")), SshMounts.keys(out))
+    }
+
+    @Test
     fun preferredKey() {
         val rsa = SshMounts.Key("RSA", "SHA256:r")
         val ec = SshMounts.Key("ECDSA", "SHA256:e")

@@ -27,7 +27,11 @@ class SshHostsTest {
         val calls: MutableList<List<String>> = Collections.synchronizedList(ArrayList())
         val envs: MutableList<Map<String, String>> = Collections.synchronizedList(ArrayList())
         val mounts: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
-        var known = mutableMapOf<String, String>()
+        /** Known hosts files by path: a fingerprint per name; one after `CA ` is a certificate authority's line. */
+        val knownFiles = mutableMapOf<String, MutableMap<String, String>>()
+        val known: MutableMap<String, String> get() = knownFiles.getOrPut(userKnownHosts) { mutableMapOf() }
+        /** Where ssh writes a key it accepts: the first UserKnownHostsFile; null for /dev/null. */
+        var acceptInto: String? = userKnownHosts
         var scanned = "nas ssh-ed25519 AAAA\n"
         var scanFingerprints = "3072 SHA256:rsa nas (RSA)\n256 SHA256:ed nas (ED25519)\n"
         var sshfsExit = 0
@@ -42,17 +46,22 @@ class SshHostsTest {
             fun ok(out: String = "") = SshRunner.Result(0, out, "")
             return when (cmd[0]) {
                 "ssh" -> resolved[cmd[2]]?.let { ok(it) } ?: SshRunner.Result(255, "", "no such host")
-                "ssh-keygen" -> when {
-                    cmd[1] == "-F" -> if (cmd[2] in known) ok("# Host found\n${cmd[2]} ssh-ed25519 AAAA\n") else SshRunner.Result(1, "", "")
-                    cmd.take(3) == listOf("ssh-keygen", "-l", "-F") -> known[cmd[3]]?.let { ok("${cmd[3]} ED25519 $it\n") } ?: SshRunner.Result(1, "", "")
-                    else -> ok(scanFingerprints)
+                "ssh-keygen" -> if ("-F" in cmd) {
+                    // As OpenSSH 9.6 prints it: `# Host <name> found: line 1 CA` above a certificate authority's line.
+                    val name = cmd[cmd.indexOf("-F") + 1]
+                    val fp = knownFiles[cmd[cmd.indexOf("-f") + 1]]?.get(name) ?: return SshRunner.Result(1, "", "")
+                    val ca = fp.startsWith("CA ")
+                    val line = if ("-l" in cmd) "$name ED25519 ${fp.removePrefix("CA ")}" else (if (ca) "@cert-authority " else "") + "$name ssh-ed25519 AAAA"
+                    ok("# Host $name found: line 1 ${if (ca) "CA" else ""}\n$line\n")
+                } else {
+                    ok(scanFingerprints)
                 }
                 "ssh-keyscan" -> ok(scanned)
                 "sshfs" -> {
                     if (sshfsExit == 0) {
                         mounts.add(cmd[2])
-                        // ssh adds the accepted key to known_hosts.
-                        if ("StrictHostKeyChecking=accept-new" in cmd[4]) known["192.168.1.10"] = "SHA256:ed"
+                        // ssh adds the accepted key to its UserKnownHostsFile.
+                        if ("StrictHostKeyChecking=accept-new" in cmd[4]) acceptInto?.let { knownFiles.getOrPut(it) { mutableMapOf() }["192.168.1.10"] = "SHA256:ed" }
                         ok()
                     } else {
                         SshRunner.Result(sshfsExit, "", "read: Connection reset by peer\n")
@@ -88,6 +97,8 @@ class SshHostsTest {
             return AutoCloseable { network = null }
         }
     }
+
+    private val userKnownHosts = com.mediaviewer.data.ssh.SshHost.USER_KNOWN_HOSTS[0]
 
     private val root get() = File(tmp.root, "run/ssh")
     private var now = 0L
@@ -191,6 +202,90 @@ class SshHostsTest {
         // Known now: not asked again.
         h.mount("nas", never)
         assertTrue(h.isMounted("nas"))
+    }
+
+    /** `ssh -G nas` with these extra lines, as OpenSSH 9.6 prints them. */
+    private fun FakeRunner.nasWith(lines: String) {
+        resolved = resolved + ("nas" to resolved.getValue("nas") + lines)
+    }
+
+    private fun sshfsOptions(r: FakeRunner) = r.calls.single { it[0] == "sshfs" }[4].split(',')
+
+    @Test
+    fun hostSignedByACertificateAuthorityMountsWithoutAsking() = runBlocking {
+        val r = FakeRunner().apply { knownFiles["/etc/ssh/ssh_known_hosts"] = mutableMapOf("192.168.1.10" to "CA SHA256:ca") }
+        val h = hosts(r)
+        h.reload()
+        h.mount("nas", never)
+        assertTrue(h.isMounted("nas"))
+        assertTrue("StrictHostKeyChecking=yes" in sshfsOptions(r))
+        assertTrue(r.calls.none { it[0] == "ssh-keyscan" })
+        // The authority's key is no host's own: no colour from it.
+        assertEquals(emptyList<Any>(), h.hostKeys("nas"))
+    }
+
+    @Test
+    fun hostInTheGlobalFileOrAnotherUserFileIsKnown() = runBlocking {
+        val r = FakeRunner().apply {
+            nasWith("userknownhostsfile /home/me/.ssh/vms\nglobalknownhostsfile /etc/ssh/ssh_known_hosts\n")
+            knownFiles["/etc/ssh/ssh_known_hosts"] = mutableMapOf("192.168.1.10" to "SHA256:ed")
+        }
+        val h = hosts(r)
+        h.reload()
+        h.mount("nas", never)
+        assertTrue(h.isMounted("nas"))
+        assertTrue("StrictHostKeyChecking=yes" in sshfsOptions(r))
+        assertEquals(listOf(com.mediaviewer.data.ssh.SshMounts.Key("ED25519", "SHA256:ed")), h.hostKeys("nas"))
+        // Only the files ssh -G names are read.
+        assertEquals(setOf("/home/me/.ssh/vms", "/etc/ssh/ssh_known_hosts"), r.calls.filter { it[0] == "ssh-keygen" && "-F" in it }.map { it.last() }.toSet())
+    }
+
+    @Test
+    fun checkingTurnedOffInTheConfigIsLeftToSsh() = runBlocking {
+        val r = FakeRunner().apply {
+            nasWith("stricthostkeychecking false\nuserknownhostsfile /dev/null\n")
+            acceptInto = null
+        }
+        val h = hosts(r)
+        h.reload()
+        h.mount("nas", never)
+        assertTrue(h.isMounted("nas"))
+        assertTrue(sshfsOptions(r).none { it.startsWith("StrictHostKeyChecking") })
+        assertTrue(r.calls.none { it[0] == "ssh-keyscan" })
+        assertEquals(emptyList<Any>(), h.hostKeys("nas"))
+    }
+
+    @Test
+    fun aKeyAcceptedIntoDevNullStaysGreyAndIsNoError() = runBlocking {
+        val r = FakeRunner().apply {
+            nasWith("userknownhostsfile /dev/null\n")
+            acceptInto = null
+        }
+        val h = hosts(r)
+        h.reload()
+        var asked = false
+        h.mount("nas") { asked = true; true }
+        assertTrue(asked)
+        assertTrue(h.isMounted("nas"))
+        assertEquals(emptyList<Any>(), h.hostKeys("nas"))
+    }
+
+    @Test
+    fun plainUnknownHostWithItsFilesListedIsStillAsked() = runBlocking {
+        val r = FakeRunner().apply {
+            nasWith("userknownhostsfile /home/me/.ssh/vms\nglobalknownhostsfile /etc/ssh/ssh_known_hosts\n")
+            acceptInto = "/home/me/.ssh/vms"
+        }
+        val h = hosts(r)
+        h.reload()
+        var asked: HostKeyQuestion? = null
+        h.mount("nas") { q -> asked = q; true }
+        assertEquals("SHA256:ed", asked?.fingerprint)
+        assertTrue("StrictHostKeyChecking=accept-new" in sshfsOptions(r))
+        // ssh wrote the key into its own file, where the check after the mount finds it.
+        assertTrue(h.isMounted("nas"))
+        h.unmount("nas")
+        h.mount("nas", never)
     }
 
     @Test
