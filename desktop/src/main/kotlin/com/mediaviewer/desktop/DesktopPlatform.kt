@@ -70,7 +70,9 @@ import java.awt.dnd.DragGestureEvent
 import java.awt.dnd.DragGestureRecognizer
 import java.awt.dnd.DragSource
 import java.awt.dnd.InvalidDnDOperationException
-import java.awt.KeyboardFocusManager
+import java.awt.AWTEvent
+import java.awt.dnd.DragSourceAdapter
+import java.awt.dnd.DragSourceDropEvent
 import java.awt.MouseInfo
 import java.awt.Point
 import java.awt.event.InputEvent
@@ -86,11 +88,37 @@ import com.mediaviewer.ui.VideoControls
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 
+/** The last left-button press and drag AWT delivered to any window of the app, for [DesktopUiPlatform.startFileDrag]. */
+private object MouseTrail {
+    @Volatile var press: MouseEvent? = null
+    @Volatile var drag: MouseEvent? = null
+
+    init {
+        Toolkit.getDefaultToolkit().addAWTEventListener({ ev ->
+            val m = ev as? MouseEvent ?: return@addAWTEventListener
+            when {
+                m.id == MouseEvent.MOUSE_PRESSED && m.button == MouseEvent.BUTTON1 -> {
+                    press = m
+                    drag = null
+                }
+                m.id == MouseEvent.MOUSE_DRAGGED && m.modifiersEx and InputEvent.BUTTON1_DOWN_MASK != 0 -> drag = m
+            }
+        }, AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK)
+    }
+
+    /** Starts listening; call once before the first press that may become a drag. */
+    fun start() = Unit
+}
+
 /** [UiPlatform] of the Linux window: always mouse and keyboard, never a TV. */
 class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, private val onNewWindow: (String) -> Unit) : UiPlatform {
     private class BackEntry(var enabled: Boolean, val onBack: () -> Unit)
 
     private val backStack = ArrayList<BackEntry>()
+
+    init {
+        MouseTrail.start()
+    }
 
     override val isTelevision: Boolean = false
 
@@ -141,22 +169,37 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
 
     /**
      * Compose has no drag source for other apps, and AWT starts drags only from its own gesture events: so a
-     * recognizer that listens to nothing, and a made-up drag event where the mouse is. Folders go too;
-     * entries in archives, on devices and in recent folders' groups have no file here and are left out.
+     * recognizer that listens to nothing, and the press and drag AWT really delivered ([MouseTrail]) as its
+     * gesture: drags started from made-up events on the window were refused by Dolphin and by the app's other
+     * windows. Folders go too; entries in archives, on devices and in recent folders' groups have
+     * no file here and are left out.
      */
     override fun startFileDrag(entries: List<FileEntry>) {
         val files = entries.map { File(it.path) }.filter { it.exists() }
         if (files.isEmpty()) return
-        val window = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow ?: return
-        val screen = MouseInfo.getPointerInfo()?.location ?: return
-        val at = Point(screen).also { SwingUtilities.convertPointFromScreen(it, window) }
-        val recognizer = object : DragGestureRecognizer(DragSource.getDefaultDragSource(), window, DnDConstants.ACTION_COPY_OR_MOVE) {
+        val press = MouseTrail.press ?: return
+        val component = press.component
+        val moved = MouseTrail.drag?.takeIf { it.component === component && it.`when` >= press.`when` } ?: run {
+            val screen = MouseInfo.getPointerInfo()?.location ?: return
+            val at = Point(screen).also { SwingUtilities.convertPointFromScreen(it, component) }
+            MouseEvent(component, MouseEvent.MOUSE_DRAGGED, press.`when`, InputEvent.BUTTON1_DOWN_MASK, at.x, at.y, 1, false, MouseEvent.BUTTON1)
+        }
+        val recognizer = object : DragGestureRecognizer(DragSource.getDefaultDragSource(), component, DnDConstants.ACTION_COPY_OR_MOVE) {
             override fun registerListeners() = Unit
             override fun unregisterListeners() = Unit
         }
-        val trigger = MouseEvent(window, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, at.x, at.y, 1, false, MouseEvent.BUTTON1)
+        val ended = object : DragSourceAdapter() {
+            override fun dragDropEnd(e: DragSourceDropEvent) {
+                Log.d(TAG, "Drag of ${files.size} files ended: ${if (e.dropSuccess) "dropped, action ${e.dropAction}" else "not dropped"}")
+                // The drag took the button's release, so Compose still had the button down and waited for it before
+                // any tile took a press again: drags and clicks stopped working until the next release.
+                val at = (e.location ?: MouseInfo.getPointerInfo()?.location ?: Point()).let { Point(it) }
+                    .also { SwingUtilities.convertPointFromScreen(it, component) }
+                component.dispatchEvent(MouseEvent(component, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0, at.x, at.y, 1, false, MouseEvent.BUTTON1))
+            }
+        }
         try {
-            DragGestureEvent(recognizer, DnDConstants.ACTION_COPY, at, listOf(trigger)).startDrag(null, FileSelection(files))
+            DragGestureEvent(recognizer, DnDConstants.ACTION_COPY, press.point, listOf(press, moved)).startDrag(null, FileSelection(files), ended)
         } catch (e: InvalidDnDOperationException) {
             Log.w(TAG, "Can't drag ${files.size} files out of the window", e)
         }
