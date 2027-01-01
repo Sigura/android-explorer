@@ -378,7 +378,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
         }
         if (vm.services.trashPlace != null && arranging == null) {
             item(key = "trash") {
-                RootRow(Icons.Rounded.Delete, "Trash", "Deleted here, in Files or in Dolphin", onClick = { vm.showOverlay(Overlay.TRASH) })
+                RootRow(Icons.Rounded.Delete, "Trash", "Deleted here, in Files or in Dolphin", onClick = vm::openTrash)
             }
         }
     }

@@ -374,7 +374,7 @@ private fun AppRoot(vm: AppViewModel, onExit: () -> Unit) {
             Overlay.PLAYER -> PlayerScreen(vm)
             Overlay.SEARCH -> SearchScreen(vm)
             // Settings: in the pane beside the side panel, or over the whole window (WithHomePanel).
-            Overlay.SETTINGS, Overlay.TRASH, null -> Unit
+            Overlay.SETTINGS, null -> Unit
         }
         val startOver by vm.startOver.collectAsState()
         startOver?.let { so ->

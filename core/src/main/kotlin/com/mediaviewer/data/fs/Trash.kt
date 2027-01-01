@@ -20,6 +20,13 @@ interface TrashBin {
 /** A file in the system trash, as the Trash place lists it. [deletedAt] is in ms, 0 when not known. */
 data class TrashedFile(val name: String, val original: String, val deletedAt: Long, val trashed: String, val size: Long, val isDirectory: Boolean)
 
+/** The system trash opened as a folder of the folder view (owner, 2027-01-01). */
+object TrashPaths {
+    const val PATH = "trash://"
+
+    fun isTrash(path: String?): Boolean = path == PATH
+}
+
 /** The system trash as a place to open: what is in it, put back, delete for good. Linux only. */
 interface TrashPlace {
     /** Every trashed file of this user, on every mounted drive, newest first. Blocks on disk. */
