@@ -5,13 +5,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.mediaviewer.data.settings.SettingsStorage
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -115,7 +122,18 @@ import java.nio.charset.Charset
  * muted and looped; videos and audio files get a Play button ([onPlay]: the slideshow or the player).
  */
 @Composable
-fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, gate: ScrollGate, width: Dp, onPlay: (FileEntry) -> Unit, modifier: Modifier = Modifier) {
+fun InfoPanel(
+    entry: FileEntry?,
+    folderPath: String,
+    entries: List<FileEntry>,
+    gate: ScrollGate,
+    width: Dp,
+    onPlay: (FileEntry) -> Unit,
+    modifier: Modifier = Modifier,
+    /** The text or PDF preview's height, 0 = 4:3 upright, and where a drag of its bottom edge saves it. */
+    previewDp: Int = 0,
+    onPreviewDp: (Int) -> Unit = {},
+) {
     Column(
         modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -134,7 +152,12 @@ fun InfoPanel(entry: FileEntry?, folderPath: String, entries: List<FileEntry>, g
             Text("Focus or select an item to see it here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
-        if (TextPages.previews(entry)) TextPreview(entry, width - 32.dp) else Preview(entry, gate, width - 32.dp)
+        val inner = width - 32.dp
+        when {
+            TextPages.previews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> TextPreview(entry, inner, h) }
+            pdfPreviews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> PdfPreview(entry, inner, h) }
+            else -> Preview(entry, gate, inner)
+        }
         if (entry.type == MediaType.VIDEO || entry.other == OtherKind.AUDIO) {
             FilledTonalButton(onClick = { onPlay(entry) }) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
@@ -261,6 +284,42 @@ private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
 private const val DEFAULT_RATIO = 4f / 3f
 private const val MIN_RATIO = 3f / 4f
 
+/** PDFs on this computer or phone; ones in archives and on devices keep their picture. */
+private fun pdfPreviews(e: FileEntry): Boolean =
+    e.type == MediaType.OTHER && e.other == OtherKind.PDF && !MtpPaths.isMtp(e.path) && !Archives.isInside(e.path)
+
+/**
+ * A text or PDF preview of [width], with a bottom edge that drags it taller or shorter (owner, 2027-01-01), as the
+ * panel's side edge does its width; saved when the drag ends. 4:3 upright until first dragged.
+ */
+@Composable
+private fun ResizablePreview(width: Dp, savedDp: Int, onSaved: (Int) -> Unit, content: @Composable (Dp) -> Unit) {
+    val density = LocalDensity.current
+    fun fit(h: Dp) = h.coerceIn(PREVIEW_MIN_DP.dp, SettingsStorage.HOME_PANEL_MAX_DP.dp)
+    var dragged by remember { mutableStateOf<Dp?>(null) }
+    val height = fit(dragged ?: if (savedDp > 0) savedDp.dp else width / MIN_RATIO)
+    val drag = rememberDraggableState { px -> dragged = fit((dragged ?: height) + with(density) { px.toDp() }) }
+    Column {
+        content(height)
+        Box(
+            Modifier
+                .width(width)
+                .height(10.dp)
+                .pointerHoverIcon(LocalUiPlatform.current.resizeUpDownCursor)
+                .semantics { contentDescription = "Drag to resize the preview" }
+                .draggable(drag, Orientation.Vertical, onDragStopped = {
+                    dragged?.let { h -> onSaved(h.value.toInt()) }
+                    dragged = null
+                }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.width(32.dp).height(3.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)))
+        }
+    }
+}
+
+private const val PREVIEW_MIN_DP = 120
+
 /**
  * A text file read a page of lines at a time (owner, 2027-01-01): the first page when it is shown, the next
  * ones as the preview scrolls near the end of what is read, so a large log never loads whole.
@@ -383,7 +442,7 @@ private class CountingStream(inner: InputStream) : FilterInputStream(inner) {
  * panel's padding on either side, so the text itself never moves. Markdown shows formatted.
  */
 @Composable
-private fun TextPreview(entry: FileEntry, width: Dp) {
+private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
     val charset = LocalThumbnails.current.legacyCharset
     val pages = remember(entry.path, entry.mtime) { TextPages(File(entry.path), charset) }
     DisposableEffect(pages) { onDispose { pages.close() } }
@@ -410,7 +469,7 @@ private fun TextPreview(entry: FileEntry, width: Dp) {
     Box(
         Modifier
             .width(width)
-            .aspectRatio(MIN_RATIO)
+            .height(height)
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
             .textZoom { factor -> sizeSp = (sizeSp * factor).coerceIn(MIN_SP, MAX_SP) },
     ) {
@@ -418,12 +477,13 @@ private fun TextPreview(entry: FileEntry, width: Dp) {
             pages.binary -> Text("Not a text file", Modifier.align(Alignment.Center), color = numberColour)
             pages.failed && pages.lines.isEmpty() -> Text("Can't be read", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.error)
         }
+        SelectionContainer {
         LazyColumn(state = list, contentPadding = PaddingValues(8.dp), modifier = Modifier.fillMaxSize()) {
             itemsIndexed(pages.lines) { i, line ->
                 Box(Modifier.fillMaxWidth()) {
                     if (markdown) MarkdownLine(line, pages.fenced.getOrElse(i) { false }, sizeSp, mono) else Text(line.ifEmpty { " " }, style = mono)
                     // Left of the box, in the panel's padding: the box's 8 dp and the gutter.
-                    if (bars && !markdown) {
+                    if (bars && !markdown) DisableSelection {
                         val digits = (i + 1).toString()
                         Text(
                             digits,
@@ -436,6 +496,7 @@ private fun TextPreview(entry: FileEntry, width: Dp) {
                     }
                 }
             }
+        }
         }
         if (bars) {
             val info = list.layoutInfo

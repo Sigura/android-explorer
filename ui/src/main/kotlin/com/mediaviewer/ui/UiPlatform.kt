@@ -96,6 +96,9 @@ interface UiPlatform {
     /** The mouse pointer over an edge that drags sideways (the home panel's). */
     val resizeCursor: PointerIcon
 
+    /** The mouse pointer over an edge that drags up and down (the information panel's preview). */
+    val resizeUpDownCursor: PointerIcon
+
     /** Keeps an area out of the system's Back swipe from the screen edge. */
     fun Modifier.noBackSwipe(): Modifier
 

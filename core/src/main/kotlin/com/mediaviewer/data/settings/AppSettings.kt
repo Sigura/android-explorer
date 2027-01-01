@@ -60,6 +60,8 @@ data class AppSettings(
     val infoPanel: Boolean = false,
     /** Its width in dp, dragged by its edge: from `SettingsStorage.INFO_PANEL_MIN_DP` to half the window. */
     val infoPanelDp: Int = 340,
+    /** The height in dp of its text or PDF preview, dragged by its bottom edge; 0 = 4:3 upright at the panel's width. */
+    val infoPreviewDp: Int = 0,
     /** Details view columns turned off in Settings (`DetailsColumn.key`), todo §14.5. */
     val detailsHidden: Set<String> = emptySet(),
     /** The details view (a table) instead of tiles, in wide windows (Ctrl + 2; Ctrl + 1 back to tiles). */

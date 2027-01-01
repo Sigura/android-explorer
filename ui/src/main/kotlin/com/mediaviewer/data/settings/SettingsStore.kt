@@ -106,6 +106,7 @@ class SettingsStore(
         val dockerHosts = stringSetPreferencesKey("docker_hosts")
         val infoPanel = booleanPreferencesKey("info_panel")
         val infoPanelDp = intPreferencesKey("info_panel_dp")
+        val infoPreviewDp = intPreferencesKey("info_preview_dp")
         val detailsHidden = stringSetPreferencesKey("details_hidden")
         val detailsView = booleanPreferencesKey("details_view")
         val theme = stringPreferencesKey("theme")
@@ -332,6 +333,7 @@ class SettingsStore(
             homeHidden = p[K.homeHidden] ?: d.homeHidden,
             infoPanel = p[K.infoPanel] ?: d.infoPanel,
             infoPanelDp = (p[K.infoPanelDp] ?: d.infoPanelDp).coerceIn(INFO_PANEL_MIN_DP, HOME_PANEL_MAX_DP),
+            infoPreviewDp = (p[K.infoPreviewDp] ?: d.infoPreviewDp).coerceIn(0, HOME_PANEL_MAX_DP),
             detailsHidden = p[K.detailsHidden] ?: d.detailsHidden,
             detailsView = p[K.detailsView] ?: d.detailsView,
             theme = enumOr(p[K.theme], d.theme),
@@ -397,6 +399,7 @@ class SettingsStore(
         p[K.homeHidden] = s.homeHidden
         p[K.infoPanel] = s.infoPanel
         p[K.infoPanelDp] = s.infoPanelDp
+        p[K.infoPreviewDp] = s.infoPreviewDp
         p[K.detailsHidden] = s.detailsHidden
         p[K.detailsView] = s.detailsView
         p[K.theme] = s.theme.name
