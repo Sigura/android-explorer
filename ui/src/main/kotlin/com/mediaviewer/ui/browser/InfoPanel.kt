@@ -279,7 +279,8 @@ private fun Preview(entry: FileEntry, gate: ScrollGate, width: Dp) {
         ) {
             StillTileContent(entry, gate, name = false, thumb = st)
             val strip = (st as? TileState.Ready)?.thumb as? Thumb.Strip
-            if (entry.type == MediaType.VIDEO && strip != null) {
+            // Not while the window is hidden: the video would go on decoding; VideoControls keep its position.
+            if (entry.type == MediaType.VIDEO && strip != null && LocalWindowShown.current()) {
                 with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight, controls) }
                 if (hovered) VideoBar(controls, Modifier.align(Alignment.BottomCenter))
             }

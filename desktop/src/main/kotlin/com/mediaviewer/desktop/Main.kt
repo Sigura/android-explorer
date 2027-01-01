@@ -315,7 +315,13 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
         val showMini = nowPlaying != null && (screen == Screen.Root || screen is Screen.Folder)
         val playerCompact = vm.settings.collectAsState().value.playerCompact
         val playerHeight = if (playerCompact) MINI_PLAYER_HEIGHT else FULL_PLAYER_HEIGHT
-        CompositionLocalProvider(LocalMiniPlayerHeight provides if (showMini) playerHeight else 0.dp) {
+        // Under the search, the player and the error log the screen is out of sight: its thumbnails and videos wait.
+        val windowShown = LocalWindowShown.current
+        val covered = overlay == Overlay.ERROR_LOG || overlay == Overlay.SEARCH || overlay == Overlay.PLAYER
+        CompositionLocalProvider(
+            LocalMiniPlayerHeight provides if (showMini) playerHeight else 0.dp,
+            LocalWindowShown provides { windowShown() && !covered },
+        ) {
             WithHomePanel(vm, screen) {
                 when (val s = screen) {
                     Screen.Loading, Screen.Permission -> Unit

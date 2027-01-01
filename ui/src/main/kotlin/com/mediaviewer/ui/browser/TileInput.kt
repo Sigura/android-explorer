@@ -4,11 +4,13 @@ import com.mediaviewer.platform.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -61,10 +63,19 @@ class TileInput {
  */
 val LocalWindowShown = staticCompositionLocalOf<() -> Boolean> { { true } }
 
+/**
+ * The [ScrollGate] of a list or grid whose [scrolling] it watches. A hidden window ([LocalWindowShown]) counts as
+ * scrolling: no thumbnails are made and no collage or strip changes while nobody sees them.
+ */
+@Composable
+fun rememberScrollGate(scrolling: () -> Boolean): ScrollGate {
+    val shown by rememberUpdatedState(LocalWindowShown.current)
+    return remember { ScrollGate { scrolling() || !shown() } }
+}
+
 /** Thumbnail work waits until the grid has stopped scrolling for ~150 ms (README §2, rule 4). */
 @Stable
 class ScrollGate(private val scrolling: () -> Boolean) {
-    constructor(grid: LazyGridState) : this({ grid.isScrollInProgress })
 
     /** Set while the fast-scroll thumb is dragged. */
     var dragging by mutableStateOf(false)

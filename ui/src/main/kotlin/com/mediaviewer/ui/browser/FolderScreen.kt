@@ -356,9 +356,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     fun firstKey(): String? = if (browser.lead == 1) BACK_KEY else browser.entries.firstOrNull()?.path
     browser.archiveWritable = archiveWritable
     browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
-    val shown = LocalWindowShown.current
-    // A hidden window counts as scrolling: no thumbnails are made and no collage changes while nobody sees them.
-    val gate = remember { ScrollGate { grid.isScrollInProgress || !shown() } }
+    val gate = rememberScrollGate { grid.isScrollInProgress }
     val isTv = platform.isTelevision
     val rootFocus = remember { FocusRequester() }
     val barFocus = remember { FocusRequester() }

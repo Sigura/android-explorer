@@ -120,7 +120,7 @@ fun ArrangeFavourites(favourites: List<FileEntry>, columns: Int, bottomPadding: 
         )
     }
     val grid = rememberLazyGridState()
-    val gate = remember { ScrollGate(grid) }
+    val gate = rememberScrollGate { grid.isScrollInProgress }
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current

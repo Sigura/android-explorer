@@ -775,13 +775,14 @@ private fun BoxScope.StripContent(entry: FileEntry, input: TileInput, gate: Scro
         val step = 400L + min(400L, (strip.durationMs ?: 0L) / 300)
         while (true) {
             delay(step)
+            gate.awaitIdle()
             cycleIdx = (cycleIdx + 1) % n
         }
     }
     val idx = (if (cycling) cycleIdx else input.index(n) ?: 0).coerceIn(0, n - 1)
     ThumbImage(strip.frames[idx], strip.srcWidth, strip.srcHeight)
     // Settings → Performance: a selected video plays in its tile unless the drive or SSH host is too slow for it.
-    if (selected && !firstOnly && LocalThumbnails.current.allows(Heavy.LIVE_VIDEO, entry.path)) with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight) }
+    if (selected && !firstOnly && LocalWindowShown.current() && LocalThumbnails.current.allows(Heavy.LIVE_VIDEO, entry.path)) with(LocalUiPlatform.current) { LivePreview(entry, strip.srcWidth, strip.srcHeight) }
     if (!strip.complete && wantFull && strip.gif) {
         CircularProgressIndicator(Modifier.align(Alignment.TopStart).padding(6.dp).size(18.dp), strokeWidth = 2.dp, color = Color.White)
     }
