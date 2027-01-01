@@ -99,7 +99,7 @@ internal fun PdfPreview(entry: FileEntry, width: Dp, height: Dp) {
     }
     val focus = remember { FocusRequester() }
     val list = rememberLazyListState()
-    val bars = rememberScrolling(list)
+    val bars = rememberScrolling(list.isScrollInProgress)
     fun copy() = selection?.let { platform.copyText(entry.name, it.text) }
     Box(
         Modifier
