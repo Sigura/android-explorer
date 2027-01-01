@@ -299,7 +299,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // Books play from their own folder; a recent folder plays the files it lists (todo §12).
     // New files, paste and drops: a recent source folder's go into its real folder; a group has none.
     val makeIn = when {
-        inTrash, inBucket -> null
+        inTrash || inBucket -> null
         inArchive -> listing.path.takeIf { archiveWritable }
         inRecent -> realFolder
         else -> listing.path
