@@ -124,12 +124,12 @@ class AwsProfiles(
             writeCache(emptyList())
             return
         }
-        val list = runner.run(AwsCommands.LIST_PROFILES, timeouts.local)
-        AwsReasons.of(list?.exit, list?.err.orEmpty(), timeoutMs = timeouts.local)?.let { e ->
+        val list = call(AwsCommands.LIST_PROFILES, timeouts.local)
+        list.error?.let { e ->
             _accounts.update { it.copy(installed = true, listError = e.text, profiles = emptyList()) }
             return
         }
-        val names = AwsParse.profiles(list!!.out)
+        val names = AwsParse.profiles(list.out)
         // The last result stays on screen, marked as being checked, until each profile's new one arrives.
         _accounts.update { a ->
             val old = a.profiles.associateBy { it.name }
@@ -143,25 +143,32 @@ class AwsProfiles(
         _accounts.update { a -> a.copy(profiles = a.profiles.map { if (it.name == p.name) p else it }) }
     }
 
+    /** An `aws` call's standard output, and why it failed; [denied] is the state for an access denied. */
+    private class Answer(val out: String, val error: AwsError?)
+
+    private fun call(args: List<String>, timeoutMs: Long, denied: AwsState = AwsState.FAILED): Answer {
+        val r = runner.run(args, timeoutMs)
+        return Answer(r?.out.orEmpty(), AwsReasons.of(r?.exit, r?.err.orEmpty(), denied, timeoutMs))
+    }
+
     /** Blocking: the account, then the running instances of every enabled region. */
     private fun check(profile: String): AwsProfile {
-        val id = runner.run(AwsCommands.identity(profile), timeouts.remote)
-        AwsReasons.of(id?.exit, id?.err.orEmpty(), timeoutMs = timeouts.remote)?.let { e ->
+        val id = call(AwsCommands.identity(profile), timeouts.remote)
+        id.error?.let { e ->
             if (e.state == AwsState.FAILED) Log.d(TAG, "$profile: ${e.line}")
             return AwsProfile(profile, error = e)
         }
-        val account = AwsParse.account(id!!.out) ?: return AwsProfile(profile, error = AwsError(AwsState.FAILED, "no account in the AWS CLI's answer"))
+        val account = AwsParse.account(id.out) ?: return AwsProfile(profile, error = AwsError(AwsState.FAILED, "no account in the AWS CLI's answer"))
         val own = runner.run(AwsCommands.region(profile), timeouts.local)?.takeIf { it.exit == 0 }?.let { AwsParse.region(it.out) }
-        val rs = runner.run(AwsCommands.regions(profile, own ?: AwsCommands.DEFAULT_REGION), timeouts.remote)
-        AwsReasons.of(rs?.exit, rs?.err.orEmpty(), AwsState.NO_INSTANCE_PERMISSION, timeouts.remote)?.let { e ->
+        val rs = call(AwsCommands.regions(profile, own ?: AwsCommands.DEFAULT_REGION), timeouts.remote, AwsState.NO_INSTANCE_PERMISSION)
+        rs.error?.let { e ->
             return AwsProfile(profile, account, instancesError = e)
         }
-        val regions = AwsParse.regions(rs!!.out)
+        val regions = AwsParse.regions(rs.out)
         val results: List<Future<Pair<List<AwsInstance>?, AwsError?>>> = regions.map { r ->
             pool.submit<Pair<List<AwsInstance>?, AwsError?>> {
-                val res = runner.run(AwsCommands.instances(profile, r), timeouts.remote)
-                val e = AwsReasons.of(res?.exit, res?.err.orEmpty(), AwsState.NO_INSTANCE_PERMISSION, timeouts.remote)
-                if (e != null) null to e else AwsParse.instances(res!!.out, r) to null
+                val res = call(AwsCommands.instances(profile, r), timeouts.remote, AwsState.NO_INSTANCE_PERMISSION)
+                if (res.error != null) null to res.error else AwsParse.instances(res.out, r) to null
             }
         }
         val answers = results.map { it.get() }
