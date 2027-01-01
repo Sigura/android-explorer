@@ -15,6 +15,8 @@ import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.fs.Volumes
+import com.mediaviewer.data.docker.DockerHost
+import com.mediaviewer.data.docker.DockerRules
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
 import com.mediaviewer.data.ssh.HostColors
@@ -137,6 +139,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         when (it) {
             HomeOrder.RECENT_FILES -> mv.hasRecentFiles
             HomeOrder.SSH -> mv.remoteHosts?.available == true
+            HomeOrder.DOCKER -> mv.docker != null
             else -> true
         }
     }
@@ -146,6 +149,11 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     /** The alias of the SSH host [path] is on; null for local paths. */
     fun hostOf(path: String?): String? = remoteHosts?.hostOf(path)
+
+    /** Docker containers of this computer and the SSH hosts (Linux, spec §5.2 item 9); null on Android. */
+    val docker = mv.docker
+
+    override val dockerHosts: StateFlow<List<DockerHost>>? get() = docker?.hosts
 
     /** An unknown host key waiting for the user's answer, and where the answer goes. */
     private val _hostKey = MutableStateFlow<HostKeyQuestion?>(null)
@@ -1518,7 +1526,24 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             hosts.reload()
             updateHostKeys()
             hosts.probe()
+            // Docker on the SSH hosts where it was found before, now that the probe says which answer.
+            DockerRules.toCheck(settings.value.dockerHosts, hosts.hosts.value).forEach { launch { checkDocker(it) } }
         }
+    }
+
+    /** Docker on this computer, when the home screen opens (spec §5.2 item 9). */
+    fun refreshDocker() {
+        val docker = docker ?: return
+        viewModelScope.launch(Dispatchers.IO) { docker.check(null) }
+    }
+
+    /** SSH hosts checked for Docker after a mount in this run: the first mount checks a host Docker wasn't found on yet. */
+    private val dockerChecked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Checks [alias] for Docker and remembers it when the daemon answers, so the home screen checks it from then on. Blocking. */
+    private fun checkDocker(alias: String) {
+        val host = docker?.check(alias) ?: return
+        if (host.state.daemonAnswers && alias !in settings.value.dockerHosts) settingsStore.update { it.copy(dockerHosts = it.dockerHosts + alias) }
     }
 
     /** The fingerprint each host's colour comes from, by alias; null for a host whose key isn't accepted yet. */
@@ -1559,6 +1584,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     val home = hosts.mount(alias, ::askHostKey)
                     // A key accepted just now gives the host its colour.
                     withContext(Dispatchers.IO) { updateHostKeys() }
+                    if (docker != null && alias !in settings.value.dockerHosts && dockerChecked.add(alias)) {
+                        viewModelScope.launch(Dispatchers.IO) { checkDocker(alias) }
+                    }
                     refreshVolumes()
                     openFolder(path ?: home, focus)
                 } catch (e: HostKeyDeclined) {
