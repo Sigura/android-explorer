@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.mediaviewer.data.aws.AwsInstance
 import com.mediaviewer.data.aws.AwsSignIn
 import com.mediaviewer.data.aws.AwsSsh
+import com.mediaviewer.data.ssh.RemoteHost
 import com.mediaviewer.ui.AppViewModel
 import com.mediaviewer.ui.LocalUiPlatform
 import com.mediaviewer.ui.common.TipIconButton
@@ -53,22 +55,41 @@ internal fun AwsCheckingHint() {
     )
 }
 
-/** A running instance (spec §5.2 item 10): opened through its SSH entry when there is one, else its SSH command is copied ([copy]). */
+/**
+ * A running instance (spec §5.2 item 10): opened through its SSH entry when there is one, else its SSH command is copied
+ * ([copy]). [hosts] are the SSH section's: the entry's says whether it is connected, as the host's own row does.
+ */
 @Composable
-internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, copy: (String) -> Unit) {
+internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, hosts: List<RemoteHost>, copy: (String) -> Unit) {
     val entry = vm.awsUi.sshEntryFor(i)
+    val host = entry?.let { e -> hosts.firstOrNull { it.alias == e } }
+    val mounted = host?.mounted == true
+    val disconnect = { entry?.let { vm.disconnectHost(it) } }
     val copyCommand: (() -> Unit)? = AwsSsh.command(i)?.let { c -> { copy(c) } }
     val refresh = { vm.refreshAws(true) }
     RootRow(
         Icons.Rounded.Cloud, i.label,
-        if (entry != null) "${i.id} · SSH: $entry"
+        if (entry != null) "${i.id} · SSH: $entry" + when {
+            !mounted -> ""
+            host?.responding == false -> " · not responding"
+            else -> " · connected"
+        }
         else listOfNotNull(i.id, i.publicIp ?: i.privateIp, copyCommand?.let { "click to copy the SSH command" }).joinToString(" · "),
         onClick = { if (entry != null) vm.awsUi.open(i) else copyCommand?.invoke() },
         leading = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(36.dp), tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
         // With an SSH entry, the entry's own command, as the SSH section copies it.
-        menu = if (entry != null) listOfNotNull("Open" to { vm.awsUi.open(i) }, vm.remoteHosts?.let { h -> "Copy SSH command" to { copy(h.sshCommand(entry)) } }, "Refresh" to refresh)
+        menu = if (entry != null) listOfNotNull(
+            "Open" to { vm.awsUi.open(i) },
+            vm.remoteHosts?.let { h -> "Copy SSH command" to { copy(h.sshCommand(entry)) } },
+            if (mounted) "Disconnect" to { disconnect() } else null,
+            "Refresh" to refresh,
+        )
         else listOfNotNull(copyCommand?.let { "Copy SSH command" to it }, "Refresh" to refresh),
-        action = if (entry == null && copyCommand != null) ({ CopySshButton(copyCommand) }) else null,
+        action = when {
+            entry == null && copyCommand != null -> ({ CopySshButton(copyCommand) })
+            mounted -> ({ TipIconButton("Disconnect $entry", onClick = { disconnect() }) { Icon(Icons.Rounded.Eject, contentDescription = null) } })
+            else -> null
+        },
     )
 }
 
