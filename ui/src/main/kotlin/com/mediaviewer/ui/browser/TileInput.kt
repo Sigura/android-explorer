@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -53,6 +54,12 @@ class TileInput {
         return null
     }
 }
+
+/**
+ * Whether the window is on screen: false while it is minimised (desktop) or the app is in the background (Android).
+ * Read it in a snapshot: the providers back it with state.
+ */
+val LocalWindowShown = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 /** Thumbnail work waits until the grid has stopped scrolling for ~150 ms (README §2, rule 4). */
 @Stable
