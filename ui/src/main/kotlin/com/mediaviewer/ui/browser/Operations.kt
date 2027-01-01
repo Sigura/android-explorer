@@ -35,6 +35,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -163,13 +166,17 @@ private fun heatColor(op: Op) = if (op.fullSpeed) MaterialTheme.colorScheme.onSu
 /**
  * Progress as the speed it went at (owner, 2026-12-28, after the Windows copy dialog): the part done is
  * filled, with the measured speed over it; the rest is only a line at the current speed, since the
- * speed to come isn't known.
+ * speed to come isn't known. A dotted line across the whole chart marks the median speed so far, with its
+ * value where the chart is tall enough for it (owner, 2027-01-01).
  */
 @Composable
 private fun SpeedChart(op: Op, fraction: Float, modifier: Modifier) {
     val done = MaterialTheme.colorScheme.primaryContainer
     val track = MaterialTheme.colorScheme.surfaceVariant
     val line = MaterialTheme.colorScheme.primary
+    val medianColour = MaterialTheme.colorScheme.tertiary
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = medianColour)
     Canvas(modifier.clip(RoundedCornerShape(4.dp)).semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }) {
         val w = size.width
         val h = size.height
@@ -195,7 +202,26 @@ private fun SpeedChart(op: Op, fraction: Float, modifier: Modifier) {
         drawPath(edge, line, style = Stroke(width = 1.5.dp.toPx()))
         val now = y(op.samples.last().speed)
         drawLine(line, Offset(x, now), Offset(w, now), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+        val median = medianSpeed(op)
+        val my = y(median)
+        drawLine(
+            medianColour, Offset(0f, my), Offset(w, my), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.1f, 3.dp.toPx())),
+        )
+        if (h >= 28.dp.toPx()) {
+            val label = measurer.measure("median ${TextFormat.size(median)}/s", labelStyle)
+            val lx = (w - label.size.width - 4.dp.toPx()).coerceAtLeast(0f)
+            // Above the line, or below it when the line is near the top.
+            val ly = (my - label.size.height).takeIf { it >= 0f } ?: (my + 1.dp.toPx()).coerceAtMost(h - label.size.height)
+            drawText(label, topLeft = Offset(lx, ly))
+        }
     }
+}
+
+internal fun medianSpeed(op: Op): Long {
+    val sorted = op.samples.map { it.speed }.sorted()
+    val mid = sorted.size / 2
+    return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2
 }
 
 /**
