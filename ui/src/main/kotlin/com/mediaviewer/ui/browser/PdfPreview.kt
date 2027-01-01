@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +98,8 @@ internal fun PdfPreview(entry: FileEntry, width: Dp, height: Dp) {
         }
     }
     val focus = remember { FocusRequester() }
+    val list = rememberLazyListState()
+    val bars = rememberScrolling(list)
     fun copy() = selection?.let { platform.copyText(entry.name, it.text) }
     Box(
         Modifier
@@ -115,6 +119,7 @@ internal fun PdfPreview(entry: FileEntry, width: Dp, height: Dp) {
         when {
             error != null -> Text(error?.text.orEmpty(), Modifier.align(Alignment.Center).padding(16.dp), color = MaterialTheme.colorScheme.error)
             pages != null -> LazyColumn(
+                state = list,
                 contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -137,6 +142,10 @@ internal fun PdfPreview(entry: FileEntry, width: Dp, height: Dp) {
                     )
                 }
             }
+        }
+        if (pages != null) {
+            // Inside the box, which clips: in the list's 8 dp padding, the grip reaching a little over the page.
+            PreviewScrollBar(list, pages.size.toFloat(), bars, Modifier.align(Alignment.TopEnd).offset(x = (-2).dp), grip = 10.dp)
         }
         if (selection != null) {
             AssistChip(onClick = { copy() }, label = { Text("Copy") }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
