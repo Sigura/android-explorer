@@ -1,6 +1,7 @@
 package com.mediaviewer.desktop
 
 import com.mediaviewer.data.fs.FileChanges
+import com.mediaviewer.data.fs.FileOps
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
@@ -170,7 +171,7 @@ class FreedesktopTrash(
     @Synchronized
     override fun delete(f: TrashedFile): Boolean {
         val trashed = File(f.trashed)
-        if (!trashed.deleteRecursively()) {
+        if (!FileOps.deleteTree(trashed)) {
             Log.w(TAG, "Can't delete ${f.trashed}")
             return false
         }

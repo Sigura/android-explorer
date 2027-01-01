@@ -90,7 +90,7 @@ class Trash(filesDir: File) : TrashBin {
         save()
         if (t.trashed.isEmpty()) return
         val f = File(t.trashed)
-        if (!f.deleteRecursively()) Log.w(TAG, "Couldn't purge ${t.trashed}")
+        if (!FileOps.deleteTree(f)) Log.w(TAG, "Couldn't purge ${t.trashed}")
         cleanupDir(f.parentFile)
     }
 
@@ -101,7 +101,7 @@ class Trash(filesDir: File) : TrashBin {
     }
 
     private fun directDelete(src: File): Ticket? =
-        if (src.deleteRecursively()) Ticket(src.path, "").also { FileChanges.changed(src.path) } else null
+        if (FileOps.deleteTree(src)) Ticket(src.path, "").also { FileChanges.changed(src.path) } else null
 
     private fun cleanupDir(dir: File?) {
         if (dir != null && dir.name == TRASH_DIR && dir.list()?.isEmpty() == true) dir.delete()
@@ -123,7 +123,7 @@ class Trash(filesDir: File) : TrashBin {
         }
         for (p in left) if (p.isNotBlank()) {
             val f = File(p)
-            f.deleteRecursively()
+            FileOps.deleteTree(f)
             cleanupDir(f.parentFile)
         }
         pendingFile.delete()

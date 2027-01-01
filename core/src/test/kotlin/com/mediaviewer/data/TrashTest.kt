@@ -39,6 +39,20 @@ class TrashTest {
     }
 
     @Test
+    fun `a purged folder takes its links with it, not what they point to`() {
+        val app = tmp.newFolder()
+        val dir = tmp.newFolder()
+        val outside = tmp.newFolder("outside").apply { File(this, "keep.txt").writeText("k") }
+        val victim = File(dir, "victim").apply { mkdir() }
+        java.nio.file.Files.createSymbolicLink(File(victim, "link").toPath(), outside.toPath())
+        val bin = Trash(app)
+        bin.moveToTrash(victim.path)!!
+        bin.purgePending()
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+        assertEquals("k", File(outside, "keep.txt").readText())
+    }
+
+    @Test
     fun `a file left by a killed app goes on the next start`() {
         val app = tmp.newFolder()
         val dir = tmp.newFolder()

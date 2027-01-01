@@ -126,7 +126,7 @@ class MtpTransfer(
     }
 
     private suspend fun deleteOriginal(src: FileEntry): Boolean {
-        if (!MtpPaths.isMtp(src.path)) return File(src.path).deleteRecursively()
+        if (!MtpPaths.isMtp(src.path)) return FileOps.deleteTree(File(src.path))
         return try {
             conn(src.path).delete(src.path)
             true

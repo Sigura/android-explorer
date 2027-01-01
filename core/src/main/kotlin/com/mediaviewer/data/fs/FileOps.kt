@@ -7,6 +7,12 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -69,6 +75,36 @@ object FileOps {
 
     data class Result(val done: Int, val failed: List<Pair<String, String>>)
 
+    /**
+     * Deletes [root] and what it holds without following symbolic links: a link is removed, never what it points to
+     * (`File.deleteRecursively()` walks into a linked folder and empties it, wherever it points). Goes on past what it
+     * can't delete; true when nothing of [root] is left.
+     */
+    fun deleteTree(root: File): Boolean {
+        val start = root.toPath()
+        if (!Files.exists(start, LinkOption.NOFOLLOW_LINKS)) return true
+        var failed = false
+        fun remove(p: Path): FileVisitResult {
+            try {
+                Files.deleteIfExists(p)
+            } catch (e: IOException) {
+                failed = true
+            }
+            return FileVisitResult.CONTINUE
+        }
+        try {
+            Files.walkFileTree(start, object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes) = remove(file)
+                override fun visitFileFailed(file: Path, exc: IOException) = remove(file)
+                override fun postVisitDirectory(dir: Path, exc: IOException?) = remove(dir)
+            })
+        } catch (e: IOException) {
+            Log.w(TAG, "Couldn't delete ${root.path}", e)
+            return false
+        }
+        return !failed
+    }
+
     suspend fun transfer(
         sources: List<String>,
         destDir: String,
@@ -105,7 +141,7 @@ object FileOps {
                 }
                 copyRecursively(src, target)
                 if (move) {
-                    if (src.deleteRecursively()) {
+                    if (deleteTree(src)) {
                         FileChanges.changed(path)
                         onMoved(path, target)
                     } else {
