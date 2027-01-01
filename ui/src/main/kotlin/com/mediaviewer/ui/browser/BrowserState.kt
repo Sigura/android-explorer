@@ -349,14 +349,14 @@ class BrowserState(
     val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash
 
     /**
-     * A Delete with folders in it, waiting for the user's yes; files alone go without asking (owner, 2026-12-29).
-     * On an SSH host every Delete asks, as nothing can be undone there.
+     * A Delete on an SSH host, waiting for the user's yes: nothing can be undone there. Everywhere else files and
+     * folders go without asking, with Undo (owner, 2027-01-01).
      */
     var confirmDelete by mutableStateOf<List<FileEntry>?>(null)
 
     fun delete(list: List<FileEntry>, confirmed: Boolean = false) {
         if (list.isEmpty() || !canDelete) return
-        if (!confirmed && (list.any { it.isFolder } || host != null)) {
+        if (!confirmed && host != null) {
             confirmDelete = list
             return
         }
