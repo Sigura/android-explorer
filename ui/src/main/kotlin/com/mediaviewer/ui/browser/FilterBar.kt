@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -42,8 +43,8 @@ import com.mediaviewer.ui.common.TipIconButton
 /**
  * Dolphin's filter bar (`Ctrl` + I, or typing in the folder): keeps the names that contain the text,
  * or that a regular expression finds a match in when `.*` is on; case is ignored. [focusTick] changes
- * to take the focus back (a letter typed in the grid lands here). Enter or ↓ go back to the grid and
- * keep the filter; Esc or ✕ clear it.
+ * to take the focus (`Ctrl` + I, the filter button); negative, the bar leaves the focus where it is, as
+ * for letters typed in the grid. Enter or ↓ go back to the grid and keep the filter; Esc or ✕ clear it.
  */
 @Composable
 fun FilterBar(
@@ -64,9 +65,15 @@ fun FilterBar(
     if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusTick) {
-        try {
-            focus.requestFocus()
-        } catch (e: IllegalStateException) {
+        if (focusTick < 0) return@LaunchedEffect
+        // A bar shown in this frame isn't attached yet: the request is tried again on the next frames.
+        repeat(3) {
+            try {
+                focus.requestFocus()
+                return@LaunchedEffect
+            } catch (e: IllegalStateException) {
+                withFrameNanos { }
+            }
         }
     }
     // Keys the field leaves (Backspace or Delete in an empty field, F2) must not reach the folder's keys
