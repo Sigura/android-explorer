@@ -188,6 +188,8 @@ fun DetailsRow(
     usage: DiskUsage? = null,
     /** Its mark in the folder's git repository, if it has one. */
     git: GitMark? = null,
+    /** A folder row takes files dropped on it, as a folder tile does. */
+    onDropInto: ((files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit)? = null,
 ) {
     val input = remember(entry.path) { TileInput() }
     // Read from the folder's clock ([agoClock]): the row draws again only when its own words change.
@@ -197,7 +199,7 @@ fun DetailsRow(
     // Loaded once here, for the thumbnail and for the dimensions and duration it carries.
     val st = if (entry.isFolder || entry.type == MediaType.PARTIAL) null else rememberThumb(entry, gate)
     val thumb = (st as? TileState.Ready)?.thumb
-    TileFrame(entry, browser, input, scrubbable = false, requestFocus = requestFocus, modifier = modifier, focusScale = 1f) {
+    TileFrame(entry, browser, input, scrubbable = false, requestFocus = requestFocus, modifier = modifier.folderDrop(entry.path, onDropInto), focusScale = 1f) {
         // Ignored by git: faded, as what git won't keep.
         Row(Modifier.fillMaxSize().alpha(if (git == GitMark.IGNORED) 0.45f else 1f).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // Folders and archives: their icon as large as the thumbnail, with no box behind it (owner, 2027-01-01).
@@ -266,8 +268,13 @@ fun agoClock(entries: List<FileEntry>, on: Boolean): LongState {
 
 /** The Back item ("..") as a row. */
 @Composable
-fun DetailsBackRow(browser: BrowserState, requestFocus: Boolean, modifier: Modifier = Modifier) {
-    TileFrame(null, browser, remember { TileInput() }, scrubbable = false, requestFocus = requestFocus, modifier = modifier, focusScale = 1f) {
+fun DetailsBackRow(
+    browser: BrowserState,
+    requestFocus: Boolean,
+    modifier: Modifier = Modifier,
+    onDropInto: ((files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit)? = null,
+) {
+    TileFrame(null, browser, remember { TileInput() }, scrubbable = false, requestFocus = requestFocus, modifier = modifier.folderDrop(BACK_KEY, onDropInto), focusScale = 1f) {
         Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(THUMB_W), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up") }
             Text("..", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp))
