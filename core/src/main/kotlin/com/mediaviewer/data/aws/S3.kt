@@ -27,6 +27,8 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.xml.parsers.DocumentBuilderFactory
 
+internal fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+
 /** A bucket of a profile's account (spec §5.2 item 10); [region] null when `list-buckets` didn't say. */
 data class AwsBucket(val name: String, val region: String? = null)
 
@@ -81,7 +83,7 @@ object SigV4 {
         val toSign = listOf("AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(request.toByteArray())).joinToString("\n")
         var key = hmac("AWS4${creds.secretAccessKey}".toByteArray(), amzDate.take(8))
         for (part in listOf(region, service, "aws4_request")) key = hmac(key, part)
-        val signature = hmac(key, toSign).joinToString("") { "%02x".format(it) }
+        val signature = hmac(key, toSign).hex()
         return "AWS4-HMAC-SHA256 Credential=${creds.accessKeyId}/$scope, SignedHeaders=$signed, Signature=$signature"
     }
 
@@ -94,7 +96,7 @@ object SigV4 {
         }
     }
 
-    fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
 
     private fun hmac(key: ByteArray, data: String): ByteArray =
         Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data.toByteArray())
@@ -132,7 +134,7 @@ class S3Body private constructor(private val bytes: ByteArray?, private val file
     fun sha256(): String {
         val md = MessageDigest.getInstance("SHA-256")
         writeTo(DigestOutputStream(OutputStream.nullOutputStream(), md))
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return md.digest().hex()
     }
 }
 
@@ -293,10 +295,7 @@ class S3Files(
         val entries = LinkedHashMap<String, RemoteFiles.Attrs>()
         var token: String? = null
         do {
-            val query = listOfNotNull("list-type" to "2", "delimiter" to "/", "prefix" to prefix, "encoding-type" to "url", token?.let { "continuation-token" to it })
-            val r = request("GET", null, query)
-            if (r.status != 200) fail(r, dir)
-            val page = S3Parse.listPage(r.body)
+            val page = listPage(prefix, dir, listOfNotNull("delimiter" to "/", token?.let { "continuation-token" to it }))
             for (p in page.prefixes) p.removePrefix(prefix).trimEnd('/').takeIf { it.isNotEmpty() && '/' !in it }?.let { entries[it] = dir() }
             // The console's "folder" object (the key ending in a slash) is the folder itself, not an entry in it.
             for (o in page.objects) o.key.removePrefix(prefix).takeIf { it.isNotEmpty() && '/' !in it }?.let { entries.putIfAbsent(it, file(o.size, o.mtime)) }
@@ -415,9 +414,7 @@ class S3Files(
 
     /** Up to [max] keys under the folder [key], the marker included. */
     private fun firstUnder(key: String, path: String, max: Int): List<String> {
-        val r = request("GET", null, listOf("list-type" to "2", "prefix" to "$key/", "max-keys" to "$max", "encoding-type" to "url"))
-        if (r.status != 200) fail(r, path)
-        val page = S3Parse.listPage(r.body)
+        val page = listPage("$key/", path, listOf("max-keys" to "$max"))
         return page.objects.map { it.key } + page.prefixes
     }
 
@@ -444,9 +441,7 @@ class S3Files(
     /** Page by page, so any number of objects takes the same memory: each page is deleted once all of it was copied. */
     private fun moveFolder(source: String, target: String, path: String) {
         while (true) {
-            val r = request("GET", null, listOf("list-type" to "2", "prefix" to "$source/", "encoding-type" to "url"))
-            if (r.status != 200) fail(r, path)
-            val objects = S3Parse.listPage(r.body).objects
+            val objects = listPage("$source/", path).objects
             if (objects.isEmpty()) return
             for (o in objects) copy(o.key, target + o.key.removePrefix(source), o.size, path)
             deleteAll(objects.map { it.key }, path)
@@ -541,9 +536,21 @@ class S3Files(
 
     private fun file(size: Long, mtime: Long) = RemoteFiles.Attrs(size, if (readOnly == null) FILE_MODE else READ_ONLY_FILE_MODE, mtime)
 
-    private fun fail(r: S3Response, path: String): Nothing {
+    /** One ListObjectsV2 page of the keys under [prefix], decoded; [more] adds the delimiter, a page size or a token. */
+    private fun listPage(prefix: String, path: String, more: List<Pair<String, String>> = emptyList()): S3Parse.Page {
+        val r = request("GET", null, listOf("list-type" to "2", "prefix" to prefix, "encoding-type" to "url") + more)
+        if (r.status != 200) fail(r, path)
+        return S3Parse.listPage(r.body)
+    }
+
+    /** S3's message for a failed [r], else its code, else the HTTP status. */
+    private fun reason(r: S3Response): String {
         val (code, message) = S3Parse.error(r.body) ?: ("" to "")
-        val why = message.ifEmpty { code.ifEmpty { "HTTP ${r.status}" } }
+        return message.ifEmpty { code.ifEmpty { "HTTP ${r.status}" } }
+    }
+
+    private fun fail(r: S3Response, path: String): Nothing {
+        val why = reason(r)
         throw when (r.status) {
             404 -> SftpException(SftpServer.NO_SUCH_FILE, "$path doesn't exist")
             403 -> SftpException(SftpServer.PERMISSION_DENIED, "no permission for $path: $why")
@@ -554,8 +561,7 @@ class S3Files(
     /** As [fail]; a refusal (403) makes the bucket read-only, with S3's reason. */
     private fun failChange(r: S3Response, path: String): Nothing {
         if (r.status == 403 && readOnly == null) {
-            val (code, message) = S3Parse.error(r.body) ?: ("" to "")
-            val why = message.ifEmpty { code.ifEmpty { "HTTP 403" } }
+            val why = reason(r)
             readOnly = why
             // The kept listings carry the old modes.
             listed.clear()
