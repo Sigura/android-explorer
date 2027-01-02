@@ -11,6 +11,10 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Files on the other side of an [SftpServer]: paths are absolute. Errors are [SftpException]s with the status to
@@ -57,12 +61,17 @@ class SftpException(val status: Int, message: String) : IOException(message)
 /**
  * The part of SFTP version 3 (draft-ietf-secsh-filexfer-02) that sshfs uses, answered from [files]: sshfs runs with
  * `-o passive` and speaks it over its standard input and output, so a Docker container is mounted without an SFTP
- * server of its own (spec §5.2 item 9). Requests are answered one at a time, in order.
+ * server of its own (spec §5.2 item 9).
+ *
+ * Lookups (stat, lstat, readlink, realpath, opening and reading a folder or a file for reading, closing those) run on
+ * [threads] threads at once, so one slow listing doesn't hold up the rest, nor the watchdog's look at the mount. Any
+ * other request (a write, a change, closing a written file, which sends it) first waits for the requests before it,
+ * and the ones after it wait for it: a change is seen by everything sent after it, as when answered in order.
  *
  * Reads fetch at least [readBlock] bytes and keep the last block per open file, as sshfs reads in small pieces.
  * A file opened for writing is kept in a temporary file in [tmpDir] and sent whole when it is closed.
  */
-class SftpServer(private val files: RemoteFiles, private val tmpDir: File, private val readBlock: Int = 512 * 1024) {
+class SftpServer(private val files: RemoteFiles, private val tmpDir: File, private val readBlock: Int = 512 * 1024, private val threads: Int = 4) {
     private sealed class Handle {
         class Dir(val entries: List<RemoteFiles.Entry>, var next: Int = 0) : Handle()
         class Read(val path: String) : Handle() {
@@ -74,28 +83,71 @@ class SftpServer(private val files: RemoteFiles, private val tmpDir: File, priva
         }
     }
 
-    private val handles = HashMap<String, Handle>()
-    private var nextHandle = 0
+    private val handles = ConcurrentHashMap<String, Handle>()
+    private val nextHandle = AtomicInteger()
+    private val idle = Object()
+    private var running = 0
 
     /** Answers requests from [input] on [output] until [input] ends. */
     fun serve(input: InputStream, output: OutputStream) {
         val inp = DataInputStream(BufferedInputStream(input))
         val out = BufferedOutputStream(output)
+        val pool = Executors.newFixedThreadPool(threads, com.mediaviewer.data.blockingThreads("sftp"))
+        val failed = AtomicReference<Throwable>()
         try {
             while (true) {
                 val length = try {
                     inp.readInt()
                 } catch (e: EOFException) {
-                    return
+                    break
                 }
                 if (length <= 0 || length > MAX_PACKET) throw IOException("bad SFTP packet length $length")
                 val packet = ByteArray(length)
                 inp.readFully(packet)
-                out.write(answer(packet))
-                out.flush()
+                failed.get()?.let { throw it }
+                if (!isLookup(packet)) {
+                    awaitIdle()
+                    send(out, answer(packet))
+                    continue
+                }
+                synchronized(idle) { running++ }
+                pool.execute {
+                    try {
+                        send(out, answer(packet))
+                    } catch (e: Throwable) {
+                        failed.compareAndSet(null, e)
+                    } finally {
+                        synchronized(idle) {
+                            running--
+                            idle.notifyAll()
+                        }
+                    }
+                }
             }
         } finally {
+            pool.shutdown()
+            awaitIdle()
             closeAll()
+        }
+        failed.get()?.let { throw it }
+    }
+
+    private fun send(out: OutputStream, answer: ByteArray) = synchronized(out) {
+        out.write(answer)
+        out.flush()
+    }
+
+    private fun awaitIdle() = synchronized(idle) { while (running > 0) idle.wait() }
+
+    /** A request that changes nothing, so it may overtake the ones still running ([serve]). */
+    private fun isLookup(packet: ByteArray): Boolean {
+        val r = Reader(packet)
+        return when (r.u8()) {
+            STAT, LSTAT, READLINK, REALPATH, OPENDIR -> true
+            READDIR, READ, FSTAT -> handles[r.skipId().handleId()] !is Handle.Write
+            CLOSE -> handles[r.skipId().handleId()].let { it != null && it !is Handle.Write }
+            OPEN -> (r.skipId().also { it.string() }.u32() and FXF_WRITE) == 0
+            else -> false
         }
     }
 
@@ -212,7 +264,7 @@ class SftpServer(private val files: RemoteFiles, private val tmpDir: File, priva
                     h.raf.readFully(it)
                 }
             }
-            is Handle.Read -> {
+            is Handle.Read -> synchronized(h) {
                 if (h.at < 0 || offset < h.at || offset + length > h.at + h.block.size) {
                     h.block = files.read(h.path, offset, maxOf(length, readBlock))
                     h.at = offset
@@ -263,9 +315,10 @@ class SftpServer(private val files: RemoteFiles, private val tmpDir: File, priva
 
     private fun readdir(id: Int, handle: String): ByteArray {
         val h = handles[handle] as? Handle.Dir ?: throw SftpException(FAILURE, "no such handle")
-        if (h.next >= h.entries.size) return status(id, EOF, "")
-        val batch = h.entries.subList(h.next, minOf(h.next + DIR_BATCH, h.entries.size))
-        h.next += batch.size
+        val batch = synchronized(h) {
+            if (h.next >= h.entries.size) return status(id, EOF, "")
+            h.entries.subList(h.next, minOf(h.next + DIR_BATCH, h.entries.size)).also { h.next += it.size }
+        }
         return reply(NAME, id) {
             u32(batch.size)
             for (e in batch) {
@@ -297,7 +350,7 @@ class SftpServer(private val files: RemoteFiles, private val tmpDir: File, priva
     }
 
     private fun handle(id: Int, h: Handle): ByteArray {
-        val name = (nextHandle++).toString()
+        val name = nextHandle.getAndIncrement().toString()
         handles[name] = h
         return reply(HANDLE, id) { string(name) }
     }
@@ -339,6 +392,9 @@ class SftpServer(private val files: RemoteFiles, private val tmpDir: File, priva
         fun bytes(): ByteArray = ByteArray(u32()).also { d.readFully(it) }
         fun string(): String = String(bytes(), Charsets.UTF_8)
         fun handleId(): String = string()
+
+        /** Past a request's id, for a look at what follows. */
+        fun skipId(): Reader = also { u32() }
 
         fun attrs(): Attrs {
             val flags = u32()
