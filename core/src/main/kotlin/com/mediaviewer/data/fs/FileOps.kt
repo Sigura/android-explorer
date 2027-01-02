@@ -110,9 +110,7 @@ object FileOps {
         destDir: String,
         move: Boolean,
         onProgress: (index: Int, total: Int, name: String) -> Unit,
-        /** A copy into the source's own folder goes in as `name (1).ext` (a paste there), instead of failing. */
-        duplicate: Boolean = false,
-        /** A moved source and where it is now (todo §11.3: *Undo* of a move moves it back). Last: callers pass it as a trailing lambda. */
+        /** A moved source and where it is now (todo §11.3: *Undo* of a move moves it back). */
         onMoved: (source: String, target: File) -> Unit = { _, _ -> },
     ): Result {
         val dest = File(destDir)
@@ -128,14 +126,19 @@ object FileOps {
                     failed.add(path to "can't put a folder inside itself")
                     continue
                 }
-                if (src.parentFile?.canonicalPath == dest.canonicalPath && (move || !duplicate)) {
-                    failed.add(path to "already in this folder")
+                // Already here (a paste or drop into its own folder): nothing to do.
+                if (src.parentFile?.canonicalPath == dest.canonicalPath) continue
+                // A name that is taken is merged into (owner, 2027-01-02): folders take what they don't have, files are
+                // replaced; never a `name (1)` copy. Only a file and a folder of one name can't be merged.
+                val target = File(dest, src.name)
+                if (target.exists() && target.isDirectory != src.isDirectory) {
+                    failed.add(path to if (target.isDirectory) "a folder of that name is in the way" else "a file of that name is in the way")
                     continue
                 }
-                val target = freeName(dest, src.name)
-                if (move && src.renameTo(target)) {
+                val bytes = if (move) src.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+                if (move && renameMerging(src, target)) {
                     // Nothing was written, but the bytes are where they go: the operation's bar moves on.
-                    FileOperations.wrote(target.walkTopDown().filter { it.isFile }.sumOf { it.length() })
+                    FileOperations.wrote(bytes)
                     FileChanges.changed(path, target.path)
                     onMoved(path, target)
                     done++
@@ -176,12 +179,25 @@ object FileOps {
         }
     }
 
+    /**
+     * [src] to [target] by renames on one drive: into a folder that is there already, one entry at a time, and over a
+     * file of the name. False when a rename fails (another drive); what moved stays moved, and the rest is still in [src].
+     */
+    private fun renameMerging(src: File, target: File): Boolean {
+        if (!target.exists() || src.isFile && target.isFile) return src.renameTo(target)
+        if (!src.isDirectory || !target.isDirectory) return false
+        for (child in src.listFiles() ?: return false) if (!renameMerging(child, File(target, child.name))) return false
+        return src.delete()
+    }
+
+    /** [src] copied to [target]: merged into a folder that is there, over a file that is there. */
     private suspend fun copyRecursively(src: File, target: File) {
         if (src.isDirectory) {
-            if (!target.mkdirs()) throw IllegalStateException("can't create ${target.name}")
+            if (!target.isDirectory && !target.mkdirs()) throw IllegalStateException("can't create ${target.name}")
             for (child in src.listFiles() ?: emptyArray()) copyRecursively(child, File(target, child.name))
             return
         }
+        if (target.isDirectory) throw IllegalStateException("a folder named ${target.name} is in the way")
         src.inputStream().use { copyStream(it, target) }
         target.setLastModified(src.lastModified())
     }
@@ -210,7 +226,8 @@ object FileOps {
                     FileOperations.pausePoint()
                 }
             }
-            if (!part.renameTo(target)) throw IOException("can't create ${target.name}")
+            // A rename over a file replaces it on Linux and Android; where it doesn't, the old file goes first.
+            if (!part.renameTo(target) && !(target.isFile && target.delete() && part.renameTo(target))) throw IOException("can't create ${target.name}")
             FileChanges.changed(target.path)
         } catch (e: Throwable) {
             part.delete()
