@@ -250,10 +250,9 @@ class BrowserState(
     }
 
     /**
-     * A desktop mouse click (README §2, "Desktops"); the double-click that opens a file is the tile's.
-     * A plain click opens a folder and only focuses a file, which becomes where `Shift` + arrows
-     * start ([extendTo]); in selection mode it toggles a file (a folder still opens, and the selection
-     * waits there a minute, [AppViewModel.leaveSelection]). `Ctrl` + click toggles, `Shift` + click
+     * A desktop mouse click (README §2, "Desktops"); the double-click that opens a file or folder is the tile's.
+     * A plain click only focuses the item, which becomes where `Shift` + arrows start ([extendTo]); folders
+     * too (owner, 2027-01-02); in selection mode it toggles it. `Ctrl` + click toggles, `Shift` + click
      * adds a range ([selectRangeTo]). Returns whether the click did something at once, so the second
      * click of a double-click is left alone.
      */
@@ -262,7 +261,6 @@ class BrowserState(
             ctrl -> toggle(e).let { true }
             shift -> selectRangeTo(e).let { true }
             placing -> placeBefore(e).let { true }
-            e.isFolder -> open(e).let { true }
             selectionMode -> toggle(e).let { true }
             else -> false
         }
