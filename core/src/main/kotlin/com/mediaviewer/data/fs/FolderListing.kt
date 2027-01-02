@@ -33,7 +33,8 @@ class FolderListing(
     private val live: Flow<Change>? = null,
     private val onFailed: (path: String, reason: String) -> Unit,
 ) {
-    enum class Status { LOADING, DONE, STOPPED, FAILED }
+    /** [CAPPED]: stopped at its limit ([PagedListing]); [start] lists the next part. */
+    enum class Status { LOADING, DONE, STOPPED, CAPPED, FAILED }
 
     /** A live update: [Added] replaces an entry with the same path. */
     sealed interface Change {
@@ -64,26 +65,32 @@ class FolderListing(
     val hasImages: StateFlow<Boolean> = _hasImages.asStateFlow()
 
     private var job: Job? = null
+    /** What is left after the listing stopped at its limit. */
+    @Volatile private var rest: Flow<FolderScanner.Event>? = null
     private var liveJob: Job? = null
     private var observer: FolderWatcher.Watch? = null
 
     fun start() {
-        if (job?.isActive == true) return
+        // A listing that stopped at its limit may still be winding down: Load more doesn't wait for it.
+        if (job?.isActive == true && _status.value != Status.CAPPED) return
         _status.value = Status.LOADING
+        val events = rest ?: scanner(path, showHidden)
+        rest = null
         // Sorted insertion and the list snapshot per batch stay off the main thread.
         job = scope.launch(Dispatchers.Default) {
-            scanner(path, showHidden).collect { ev ->
+            events.collect { ev ->
                 when (ev) {
                     is FolderScanner.Event.Batch -> insertAll(ev.entries)
                     is FolderScanner.Event.Failed -> {
                         _status.value = Status.FAILED
                         onFailed(path, ev.reason)
                     }
+                    is FolderScanner.Event.Capped -> rest = ev.rest
                 }
                 _started.value = true
             }
             _started.value = true
-            if (_status.value == Status.LOADING) _status.value = Status.DONE
+            if (_status.value == Status.LOADING) _status.value = if (rest != null) Status.CAPPED else Status.DONE
         }
         if (watcher != null) startWatching(watcher)
         if (live != null && liveJob == null) {

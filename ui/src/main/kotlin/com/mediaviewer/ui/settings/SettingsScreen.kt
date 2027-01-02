@@ -5,6 +5,7 @@ import com.mediaviewer.ui.common.initialFocus
 import com.mediaviewer.data.aws.AwsAccounts
 import com.mediaviewer.data.aws.AwsRules
 import com.mediaviewer.data.aws.AwsState
+import com.mediaviewer.data.fs.PagedListing
 import com.mediaviewer.data.docker.DockerHost
 import com.mediaviewer.data.docker.DockerState
 import com.mediaviewer.data.ssh.HostColors
@@ -288,6 +289,12 @@ fun SettingsScreen(vm: SettingsHost) {
         if (HomeOrder.INSTANCES in vm.homeSections) {
             item { Header("AWS") }
             AwsRules.overall(aws)?.let { text -> item { InfoRow("AWS CLI", text) } }
+            item {
+                // A bucket folder is listed from S3 a page of 1,000 at a time; past this many it stops and offers more.
+                Choice("Big bucket folders: entries before Load more", PagedListing.LIMITS, s.bucketListLimit, { if (it == 0) "All" else "%,d".format(it) }) { v ->
+                    up { it.copy(bucketListLimit = v) }
+                }
+            }
             items(aws.profiles, key = { "aws:" + it.name }) { p ->
                 val signIn = aws.signIns[p.name]
                 val text = if (!p.checking) AwsRules.text(p) else if (p.account == null && p.error == null) "checking…" else "checking… (last: ${AwsRules.text(p)})"

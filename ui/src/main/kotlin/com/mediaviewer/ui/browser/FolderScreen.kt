@@ -1036,7 +1036,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             )
         }
 
-        if (status == FolderListing.Status.STOPPED) {
+        if (status == FolderListing.Status.STOPPED || status == FolderListing.Status.CAPPED) {
             Surface(
                 shape = RoundedCornerShape(50),
                 tonalElevation = 6.dp,
@@ -1046,7 +1046,10 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { vm.continueListing() },
             ) {
-                Text("Listing stopped — tap to continue", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Text(
+                    if (status == FolderListing.Status.CAPPED) "%,d listed — tap to load more".format(listed.size) else "Listing stopped — tap to continue",
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
         }
         if (entries.isEmpty() && status == FolderListing.Status.DONE) {

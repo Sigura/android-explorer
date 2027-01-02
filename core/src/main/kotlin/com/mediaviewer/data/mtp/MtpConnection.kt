@@ -177,6 +177,8 @@ class MtpConnection(
             when (ev) {
                 is FolderScanner.Event.Batch -> out.addAll(ev.entries)
                 is FolderScanner.Event.Failed -> throw IOException(ev.reason)
+                // An MTP listing has no limit.
+                is FolderScanner.Event.Capped -> Unit
             }
         }
         // A device can hold two objects of the same name in one folder; they share a path here, and

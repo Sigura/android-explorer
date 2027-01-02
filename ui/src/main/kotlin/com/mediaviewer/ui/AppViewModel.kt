@@ -366,6 +366,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             }
         }
         viewModelScope.launch {
+            settings.map { it.bucketListLimit }.distinctUntilChanged().collect { com.mediaviewer.data.fs.PagedListing.limit = it }
+        }
+        viewModelScope.launch {
             var first = true
             settings.map { it.textCharset }.distinctUntilChanged().collect { name ->
                 thumbnails.legacyCharset = try {

@@ -304,7 +304,7 @@ class AwsProfiles(
         val name = AwsMounts.name(profile, bucket)
         _accounts.update { it.copy(readOnlyBuckets = it.readOnlyBuckets - name) }
         val files = S3Files(bucket, region, { fresh -> credentials(profile, fresh) }, onReadOnly = { why -> _accounts.update { it.copy(readOnlyBuckets = it.readOnlyBuckets + (name to why)) } })
-        return m.mountServed(name, serve = { input, output -> SftpServer(files, uploads).serve(input, output) }, onEnd = {}, checkModes = true)
+        return m.mountServed(name, serve = { input, output -> SftpServer(files, uploads).serve(input, output) }, onEnd = {}, checkModes = true, pages = files)
     }
 
     /** Ends every sign-in still waiting for the browser: on quitting, `aws sso login` would wait on after the app. */

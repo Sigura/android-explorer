@@ -1,8 +1,10 @@
 package com.mediaviewer.desktop
 
+import com.mediaviewer.data.fs.FolderPages
 import com.mediaviewer.data.fs.FolderPoll
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.FolderWatcher
+import com.mediaviewer.data.fs.PagedListing
 import com.mediaviewer.data.fs.Volume
 import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.docker.DockerMounts
@@ -27,6 +29,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.io.File
@@ -367,7 +371,9 @@ class SshHosts(
      * [onEnd] runs. Files show as the user's own (`uid`, `gid`). [checkModes]: the kernel checks the modes [serve] gives
      * (`default_permissions`), so a write to a read-only file is refused at once, not after a copy. Throws [IOException] with the reason.
      */
-    suspend fun mountServed(name: String, serve: (InputStream, java.io.OutputStream) -> Unit, onEnd: () -> Unit, checkModes: Boolean = false): String = mountAt(name) { dir ->
+    suspend fun mountServed(
+        name: String, serve: (InputStream, java.io.OutputStream) -> Unit, onEnd: () -> Unit, checkModes: Boolean = false, pages: FolderPages? = null,
+    ): String = mountAt(name) { dir ->
         runInterruptible(Dispatchers.IO) {
             if (isMounted(name)) fusermount(dir, lazy = true)
             if (!dir.isDirectory && !dir.mkdirs()) throw IOException("can't create ${dir.path}")
@@ -386,12 +392,14 @@ class SshHosts(
                     // Ended.
                 }
             }
+            if (pages != null) pagers[name] = pages
             thread(isDaemon = true, name = "sftp $name") {
                 try {
                     serve(p.inputStream, p.outputStream)
                 } catch (e: IOException) {
                     Log.d(TAG, "$name: ${e.message}")
                 } finally {
+                    if (pages != null) pagers.remove(name, pages)
                     p.destroy()
                     onEnd()
                 }
@@ -563,8 +571,23 @@ class SshHosts(
 
     private fun served(alias: String) = DockerMounts.parse(alias) != null || AwsMounts.parse(alias) != null
 
+    /** Mounts whose folders are listed page by page from the source ([PagedListing]): buckets. */
+    private val pagers = ConcurrentHashMap<String, FolderPages>()
+
+    /** [dir]'s path inside [alias]'s mount: `/` for its top. */
+    private fun inside(alias: String, dir: String) = dir.removePrefix(folderOf(alias)).ifEmpty { "/" }
+
     override fun scan(dir: String, showHidden: Boolean): Flow<FolderScanner.Event> {
         val alias = hostOf(dir) ?: return FolderScanner.scan(dir, showHidden)
+        pagers[alias]?.let { pages ->
+            // Its poll waits while it lists, as for a folder listed through sshfs.
+            return PagedListing.scan(dir, inside(alias, dir), pages, showHidden)
+                .onStart { scanning.merge(dir, 1, Int::plus) }
+                .onCompletion {
+                    scanning.computeIfPresent(dir) { _, n -> (n - 1).takeIf { it > 0 } }
+                    polls.filter { it.path == dir }.forEach { it.wake() }
+                }
+        }
         return channelFlow {
             val inside = if (alias in notResponding) null else staysInMount(alias, dir)
             if (inside == null) {
@@ -691,8 +714,19 @@ class SshHosts(
             listing?.cancel(true)
         }
 
-        private fun stamps(): Map<String, FolderPoll.Stamp>? =
-            listFolder(File(path))?.associate { it.name to FolderPoll.Stamp(it.length(), it.lastModified(), it.isDirectory) }
+        /** A bucket folder of more than one page isn't polled: each round would list all of it again. */
+        @Volatile private var tooBig = false
+
+        private fun stamps(): Map<String, FolderPoll.Stamp>? {
+            val pages = pagers[alias] ?: return listFolder(File(path))?.associate { it.name to FolderPoll.Stamp(it.length(), it.lastModified(), it.isDirectory) }
+            if (tooBig) return null
+            val page = pages.page(inside(alias, path), null)
+            if (page.next != null) {
+                tooBig = true
+                return null
+            }
+            return page.entries.associate { it.name to FolderPoll.Stamp(it.attrs.size, it.attrs.mtime * 1000, it.attrs.isDirectory) }
+        }
 
         /** [block] on a call thread for up to [Timeouts.probe]; null when it takes longer, and the host isn't marked. */
         private fun <T> within(block: () -> T): T? {

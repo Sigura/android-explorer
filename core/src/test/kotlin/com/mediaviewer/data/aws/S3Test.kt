@@ -1,6 +1,17 @@
 package com.mediaviewer.data.aws
 
+import com.mediaviewer.data.fs.FolderListing
+import com.mediaviewer.data.fs.FolderScanner
+import com.mediaviewer.data.fs.PagedListing
 import com.mediaviewer.data.sftp.SftpException
+import com.mediaviewer.domain.model.MediaType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import com.mediaviewer.data.sftp.SftpServer
 import com.mediaviewer.data.ssh.HostPaths
 import org.junit.Assert.assertArrayEquals
@@ -250,6 +261,64 @@ class S3Test {
 
     private fun s3(fake: FakeS3, onReadOnly: (String) -> Unit = {}, sleeps: MutableList<Long> = ArrayList()) =
         S3Files("photos", "eu-west-1", { keys }, fake, { 1_800_000_000_000L }, onReadOnly = onReadOnly, singlePutMax = 10, partSize = 4, sleep = { sleeps.add(it) })
+
+    private fun bigFolder(): FakeS3 = FakeS3(pageSize = 100).also { fake ->
+        for (i in 0 until 2_500) fake.objects["big/f%05d.jpg".format(i)] = ByteArray(1)
+        fake.objects["big/sub/x.jpg"] = ByteArray(1)
+        fake.objects["big/.hidden"] = ByteArray(1)
+    }
+
+    @Test
+    fun aBigFolderIsListedAPageAtATimeUpToTheLimitAndThenTheNextPart() = runBlocking {
+        val fake = bigFolder()
+        val f = s3(fake)
+        val first = PagedListing.scan("/mnt/s3+photos+dev/big", "/big", f, showHidden = false, limit = 1_000).toList()
+        val batches = first.filterIsInstance<FolderScanner.Event.Batch>()
+        // Ten pages of 100: .hidden, sorted first, counts towards the 1,000 but isn't shown.
+        assertEquals(10, batches.size)
+        assertEquals(999, batches.sumOf { it.entries.size })
+        val e = batches.first().entries.first()
+        assertEquals("/mnt/s3+photos+dev/big/f00000.jpg", e.path)
+        assertEquals(MediaType.IMAGE, e.type)
+        val second = (first.last() as FolderScanner.Event.Capped).rest.toList()
+        assertTrue(second.last() is FolderScanner.Event.Capped)
+        val third = (second.last() as FolderScanner.Event.Capped).rest.toList()
+        assertTrue(third.none { it is FolderScanner.Event.Capped })
+        val names = (first + second + third).filterIsInstance<FolderScanner.Event.Batch>().flatMap { b -> b.entries.map { it.name } }
+        // 2,500 files and the folder sub; .hidden is left out.
+        assertEquals(2_501, names.size)
+        assertTrue("sub" in names)
+        // Types from the names only: nothing was read, nor asked for one by one.
+        assertTrue(fake.sent.all { it.startsWith("GET /?") })
+        val before = fake.sent.size
+        assertEquals(1L, f.stat("/big/f01234.jpg").size)
+        assertEquals(before, fake.sent.size)
+    }
+
+    @Test
+    fun aListingStopsAtItsLimitAndLoadMoreGoesOn() = runBlocking {
+        val f = s3(bigFolder())
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            val listing = FolderListing(
+                "/mnt/b/big", scope, compareBy<com.mediaviewer.domain.model.FileEntry> { it.name }, showHidden = false,
+                scanner = { dir, hidden -> PagedListing.scan(dir, "/big", f, hidden, limit = 1_000) },
+                onFailed = { _, why -> fail(why) },
+            )
+            suspend fun next(): FolderListing.Status = withTimeout(10_000) { listing.status.first { it != FolderListing.Status.LOADING } }
+            listing.start()
+            assertEquals(FolderListing.Status.CAPPED, next())
+            assertEquals(999, listing.snapshot().size)
+            listing.start()
+            assertEquals(FolderListing.Status.CAPPED, next())
+            assertEquals(1_999, listing.snapshot().size)
+            listing.start()
+            assertEquals(FolderListing.Status.DONE, next())
+            assertEquals(2_501, listing.snapshot().size)
+        } finally {
+            scope.cancel()
+        }
+    }
 
     private fun local(bytes: ByteArray): File = tmp.newFile().also { it.writeBytes(bytes) }
 

@@ -1,5 +1,6 @@
 package com.mediaviewer.data.settings
 
+import com.mediaviewer.data.fs.PagedListing
 import com.mediaviewer.data.thumbs.HeavyWork
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
@@ -81,6 +82,7 @@ class SettingsStore(
         val random = booleanPreferencesKey("random")
         val restore = stringPreferencesKey("restore")
         val largeGif = intPreferencesKey("large_gif_mb")
+        val bucketListLimit = intPreferencesKey("bucket_list_limit")
         val longVideo = intPreferencesKey("long_video_min")
         val textCharset = stringPreferencesKey("text_charset")
         val muted = booleanPreferencesKey("muted")
@@ -308,6 +310,7 @@ class SettingsStore(
             random = p[K.random] ?: d.random,
             restore = enumOr(p[K.restore], d.restore),
             largeGifMb = p[K.largeGif] ?: d.largeGifMb,
+            bucketListLimit = p[K.bucketListLimit]?.takeIf { it in PagedListing.LIMITS } ?: d.bucketListLimit,
             longVideoMin = (p[K.longVideo] ?: d.longVideoMin).coerceIn(0, 60),
             textCharset = p[K.textCharset] ?: d.textCharset,
             muted = p[K.muted] ?: d.muted,
@@ -378,6 +381,7 @@ class SettingsStore(
         p[K.random] = s.random
         p[K.restore] = s.restore.name
         p[K.largeGif] = s.largeGifMb
+        p[K.bucketListLimit] = s.bucketListLimit
         p[K.longVideo] = s.longVideoMin
         p[K.textCharset] = s.textCharset
         p[K.muted] = s.muted
