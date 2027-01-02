@@ -133,7 +133,7 @@ private class MemoryValues : SavedValues {
 }
 
 /** One window: its own view model, Back stack and *Open with* list; the services are the app's. */
-private class AppWindow(services: DesktopServices, val start: File?, onNewWindow: (String) -> Unit) {
+private class AppWindow(services: DesktopServices, val start: File?, val cascade: Int, onNewWindow: (String) -> Unit) {
     private val store = ViewModelStore()
     val vm: AppViewModel = ViewModelProvider.create(store, viewModelFactory { initializer { AppViewModel(services, MemoryValues()) } })[AppViewModel::class]
     val platform = DesktopUiPlatform(services.thumbnails, onNewWindow)
@@ -155,7 +155,7 @@ fun main(args: Array<String>) {
     val services = DesktopServices()
     val windows = mutableStateListOf<AppWindow>()
     fun open(start: File?) {
-        windows += AppWindow(services, start) { path -> open(File(path)) }
+        windows += AppWindow(services, start, cascade = windows.size) { path -> open(File(path)) }
     }
     // Several files from the file manager: a window each.
     if (args.isEmpty()) open(null) else args.forEach { open(File(it).absoluteFile) }
@@ -190,7 +190,8 @@ fun main(args: Array<String>) {
 private object WindowPlace {
     private val file get() = File(DesktopPaths.state, "window.properties")
 
-    fun read(): WindowState {
+    /** [cascade]: how many windows are open already; this one goes that many steps down and right of the kept place. */
+    fun read(cascade: Int = 0): WindowState {
         val p = java.util.Properties()
         try {
             file.inputStream().use(p::load)
@@ -202,11 +203,40 @@ private object WindowPlace {
         val h = dp("height") ?: 800.dp
         val x = dp("x")
         val y = dp("y")
+        // Compose's dp are AWT's logical pixels here, so the screen's bounds compare directly (owner, 2027-01-02: a
+        // new window from Ctrl + N lay exactly over the first, and could reach past the screen).
+        val screen = screenAt(x?.value?.toInt() ?: 0, y?.value?.toInt() ?: 0)
+        val size = if (screen == null) DpSize(w, h) else DpSize(w.coerceAtMost(screen.width.dp), h.coerceAtMost(screen.height.dp))
+        val position = if (x != null && y != null) {
+            val step = (CASCADE_DP * cascade).dp
+            if (screen == null) {
+                WindowPosition(x + step, y + step)
+            } else {
+                WindowPosition(
+                    (x + step).coerceIn(screen.x.dp, (screen.x + screen.width).dp - size.width),
+                    (y + step).coerceIn(screen.y.dp, (screen.y + screen.height).dp - size.height),
+                )
+            }
+        } else {
+            WindowPosition.PlatformDefault
+        }
         return WindowState(
             placement = if (p.getProperty("maximized") == "true") WindowPlacement.Maximized else WindowPlacement.Floating,
-            position = if (x != null && y != null) WindowPosition(x, y) else WindowPosition.PlatformDefault,
-            size = DpSize(w, h),
+            position = position,
+            size = size,
         )
+    }
+
+    private const val CASCADE_DP = 32
+
+    /** The usable part (without panels) of the screen that holds [x], [y], else of the main one; null without a display. */
+    private fun screenAt(x: Int, y: Int): java.awt.Rectangle? {
+        if (java.awt.GraphicsEnvironment.isHeadless()) return null
+        val env = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+        val gc = env.screenDevices.map { it.defaultConfiguration }.firstOrNull { it.bounds.contains(x, y) } ?: env.defaultScreenDevice.defaultConfiguration
+        val b = gc.bounds
+        val i = Toolkit.getDefaultToolkit().getScreenInsets(gc)
+        return java.awt.Rectangle(b.x + i.left, b.y + i.top, b.width - i.left - i.right, b.height - i.top - i.bottom)
     }
 
     fun write(state: WindowState) {
@@ -250,7 +280,7 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
     LaunchedEffect(Unit) { w.start?.let { vm.openGiven(it.path) } }
     val listing by vm.listing.collectAsState()
     val title = listing?.path?.let { File(it).name.ifEmpty { it } }
-    val windowState = remember { WindowPlace.read() }
+    val windowState = remember { WindowPlace.read(w.cascade) }
     LaunchedEffect(windowState) {
         snapshotFlow { Triple(windowState.placement, windowState.size, windowState.position) }.collectLatest {
             delay(500)
