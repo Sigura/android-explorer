@@ -261,6 +261,42 @@ object Archives {
         return pictures to items.size
     }
 
+    /** A row of [tree]: an entry, how deep it is (0 = at the top) and its size, a folder's being all it holds. */
+    class TreeRow(val item: Item, val depth: Int, val size: Long)
+
+    /**
+     * Everything in [archive] as a tree for the information panel: each folder followed by what it holds, folders
+     * first, then by name; at most [max] rows. Null when it can't be read.
+     */
+    fun tree(archive: String, max: Int = 20_000): List<TreeRow>? {
+        val index = try {
+            index(archive)
+        } catch (e: Exception) {
+            Log.w(TAG, "Can't read $archive", e)
+            return null
+        }
+        val sizes = HashMap<String, Long>()
+        for (i in index.items.values) {
+            if (i.dir) continue
+            var p = i.name.substringBeforeLast('/', "")
+            while (p.isNotEmpty()) {
+                sizes[p] = (sizes[p] ?: 0L) + i.size
+                p = p.substringBeforeLast('/', "")
+            }
+        }
+        val order = compareBy<Item>({ !it.dir }, { it.name.substringAfterLast('/').lowercase() })
+        val out = ArrayList<TreeRow>()
+        fun walk(dir: String, depth: Int) {
+            for (i in index.children[dir].orEmpty().sortedWith(order)) {
+                if (out.size >= max) return
+                out += TreeRow(i, depth, if (i.dir) sizes[i.name] ?: 0L else i.size)
+                if (i.dir) walk(i.name, depth + 1)
+            }
+        }
+        walk("", 0)
+        return out
+    }
+
     /**
      * A comic book's cover (CBR, or a CBZ that is really a RAR or 7z): the first picture in natural order,
      * folders inside counting by their full path, as [com.mediaviewer.data.thumbs.DocCovers.cbzCover]. Null when there is none.
