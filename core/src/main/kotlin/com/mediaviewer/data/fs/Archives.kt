@@ -372,14 +372,19 @@ object Archives {
                 failed += path to "gone from the archive"
                 continue
             }
-            val root = FileOps.freeName(destDir, inner.substringAfterLast('/'))
+            // A name that is taken is merged into: a folder takes the entries, a file is replaced (owner, 2027-01-02).
+            val root = File(destDir, inner.substringAfterLast('/'))
+            if (root.exists() && root.isDirectory != item.dir) {
+                failed += path to if (root.isDirectory) "a folder of that name is in the way" else "a file of that name is in the way"
+                continue
+            }
             roots[path] = root
             if (!item.dir) {
                 wanted[inner] = root
                 owner[inner] = path
                 continue
             }
-            if (!root.mkdirs()) {
+            if (!root.isDirectory && !root.mkdirs()) {
                 failed += path to "can't create ${root.name}"
                 roots -= path
                 continue

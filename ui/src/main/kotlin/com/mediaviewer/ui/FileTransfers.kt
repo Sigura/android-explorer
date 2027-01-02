@@ -234,10 +234,12 @@ internal class FileTransfers(private val vm: AppViewModel) {
         if (MtpPaths.isMtp(destDir)) return transferArchivedToDevice(entries, destDir, move)
         val out = java.util.Collections.synchronizedList(ArrayList<Pair<String, File>>())
         var backup: Archives.Backup? = null
+        // Merged into what was there already (FileOps.transfer): deleting the unpacked copies would take that too, so no Undo.
+        val merged = entries.any { File(destDir, it.name).exists() }
         copyWithSummary(
             destDir, entries.size, move,
             bytes = { bytesIn(entries).let { b -> b + if (move) archiveOf(entries[0].path)!!.let(Archives::contentSize) - b else 0L } },
-            undo = if (!move) null else ({
+            undo = if (!move || merged) null else ({
                 val b = backup
                 if (b != null) vm.viewModelScope.launch {
                     val back = withContext(Dispatchers.IO) {
@@ -258,7 +260,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
                 try {
                     val b = Archives.delete(out.map { it.first }, check) { n -> op?.addBytes(n) }
                     // Undo is offered only when all of it moved.
-                    if (r.failed.isEmpty()) backup = b else Archives.discard(b)
+                    if (r.failed.isEmpty() && !merged) backup = b else Archives.discard(b)
                 } catch (e: java.io.IOException) {
                     return@copyWithSummary FileOps.Result(0, out.map { it.first to "unpacked, but the archive couldn't be written: ${e.message}" } + r.failed)
                 }
@@ -418,6 +420,8 @@ internal class FileTransfers(private val vm: AppViewModel) {
     private fun moveDropped(plan: DropRules.Plan, destDir: String, release: () -> Unit) {
         val listing = vm.listing.value
         val moved = java.util.Collections.synchronizedList(ArrayList<Pair<String, String>>())
+        // Merged into what was there already: moving them back would take that along, so no Undo.
+        val merged = plan.paths.any { File(destDir, File(it).name).exists() }
         copyWithSummary(
             destDir, plan.paths.size + plan.refused.size, move = true,
             bytes = { plan.paths.sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } } },
@@ -425,7 +429,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
                 release()
                 moved.forEach { (src, _) -> listing?.remove(src) }
             },
-            undo = { undoMove(moved.toList()) },
+            undo = if (merged) null else ({ undoMove(moved.toList()) }),
         ) { progress ->
             val r = FileOps.transfer(plan.paths, destDir, move = true, progress) { src, target -> moved.add(src to target.path) }
             FileOps.Result(r.done, plan.refused + r.failed)

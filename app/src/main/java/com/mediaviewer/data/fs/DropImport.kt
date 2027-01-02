@@ -74,15 +74,17 @@ object DropImport {
             onProgress(i, uris.size, name)
             try {
                 if (doc !== uri || type(resolver, uri) == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    val target = FileOps.freeName(dest, name)
+                    // A name that is taken is merged into, never copied as `name (1)` (owner, 2027-01-02).
+                    val target = File(dest, name)
+                    val merging = target.exists()
                     try {
                         copyTree(resolver, doc, target)
                     } catch (e: Throwable) {
-                        target.deleteRecursively() // no half-copied folder left behind
+                        if (!merging) target.deleteRecursively() // no half-copied folder left behind
                         throw e
                     }
                 } else {
-                    copyStream(resolver, uri, FileOps.freeName(dest, name), lastModified(resolver, uri))
+                    copyStream(resolver, uri, File(dest, name), lastModified(resolver, uri))
                 }
                 done++
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -219,13 +221,13 @@ object DropImport {
         } catch (e: Exception) {
             null // not a tree URI, or no permission for the children
         } ?: throw IllegalStateException("the app it came from doesn't share folders; drop the files instead")
-        if (!target.mkdirs()) throw IllegalStateException("can't create ${target.name}")
+        if (!target.isDirectory && !target.mkdirs()) throw IllegalStateException("can't create ${target.name}")
         for ((id, rawName, mime, mtime) in rows) {
             coroutineContext.ensureActive()
             val child = DocumentsContract.buildDocumentUriUsingTree(uri, id)
             val name = TextFile.cleanName(rawName.replace('/', '_')).ifEmpty { "file" }
-            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) copyTree(resolver, child, FileOps.freeName(target, name))
-            else copyStream(resolver, child, FileOps.freeName(target, name), mtime.toLong())
+            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) copyTree(resolver, child, File(target, name))
+            else copyStream(resolver, child, File(target, name), mtime.toLong())
         }
     }
 }

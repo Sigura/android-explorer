@@ -82,8 +82,9 @@ class MtpTransfer(
             val target = if (toDevice) {
                 conn(destDir).mkdir(destDir, src.name, freeName = true)
             } else {
-                val t = FileOps.freeName(File(destDir), src.name)
-                if (!t.mkdirs()) throw IOException("can't create ${t.name}")
+                // Off a device, a name that is taken is merged into, as for local copies (owner, 2027-01-02).
+                val t = File(destDir, src.name)
+                if (!t.isDirectory && !t.mkdirs()) throw IOException("can't create ${t.name}")
                 t.path
             }
             for (child in children) copy(child, target, step)
@@ -103,7 +104,7 @@ class MtpTransfer(
             }
         }
         when {
-            !toDevice -> conn(src.path).download(src.path, FileOps.freeName(File(destDir), src.name), reading)
+            !toDevice -> conn(src.path).download(src.path, File(destDir, src.name), reading)
             !fromDevice -> {
                 step("writing")
                 conn(destDir).upload(File(src.path), destDir)

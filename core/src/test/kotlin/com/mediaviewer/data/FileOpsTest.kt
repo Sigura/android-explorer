@@ -70,15 +70,31 @@ class FileOpsTest {
     private fun gone(f: java.io.File) = !Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)
 
     @Test
-    fun `a copy pasted into its own folder goes in under a free name, and without duplicate it fails`() = runBlocking {
+    fun `a copy into its own folder does nothing and makes no numbered copy`() = runBlocking {
         val dir = tmp.newFolder("here")
         val src = File(dir, "a.txt").apply { writeText("x") }
-        val refused = FileOps.transfer(listOf(src.path), dir.path, move = false, { _, _, _ -> })
-        assertEquals(listOf(src.path to "already in this folder"), refused.failed)
-        val r = FileOps.transfer(listOf(src.path), dir.path, move = false, { _, _, _ -> }, duplicate = true)
-        assertEquals(1, r.done)
-        assertEquals("x", File(dir, "a (1).txt").readText())
-        assertEquals("x", src.readText())
+        val r = FileOps.transfer(listOf(src.path), dir.path, move = false, { _, _, _ -> })
+        assertEquals(emptyList<Pair<String, String>>(), r.failed)
+        assertEquals(listOf("a.txt"), dir.list()!!.sorted())
+    }
+
+    @Test
+    fun `a folder copied or moved onto one of its name merges into it, and its files replace theirs`() = runBlocking {
+        for (move in listOf(false, true)) {
+            val from = tmp.newFolder("from-$move")
+            File(from, "A").mkdirs()
+            File(from, "A/x.txt").writeText("new")
+            File(from, "A/z.txt").writeText("z")
+            val to = tmp.newFolder("to-$move")
+            File(to, "A").mkdirs()
+            File(to, "A/x.txt").writeText("old")
+            File(to, "A/y.txt").writeText("y")
+            val r = FileOps.transfer(listOf(File(from, "A").path), to.path, move = move, { _, _, _ -> })
+            assertEquals(1, r.done)
+            assertEquals(listOf("x.txt", "y.txt", "z.txt"), File(to, "A").list()!!.sorted())
+            assertEquals("new", File(to, "A/x.txt").readText())
+            assertEquals(move, !File(from, "A").exists())
+        }
     }
 
     @Test

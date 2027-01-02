@@ -155,32 +155,30 @@ class DesktopServices : AppServices {
         // too. One this window's own paste already took (it takes its cut first) finds its files gone.
         if ((contents as? FileSelection)?.cut == true) {
             val cut = (contents.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<File>().filter { it.exists() }
-            return if (cut.isEmpty()) null else LocalFiles(cut.map { it.path }, pasted = true, move = true)
+            return if (cut.isEmpty()) null else LocalFiles(cut.map { it.path }, move = true)
         }
         if (!clip.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null
         @Suppress("UNCHECKED_CAST")
         val files = clip.getData(DataFlavor.javaFileListFlavor) as List<File>
-        return LocalFiles(files.map { it.path }, pasted = true)
+        return LocalFiles(files.map { it.path })
     }
 }
 
 /**
- * Files of this computer, dropped or pasted: plain paths, copied or moved like the app's own. [pasted] ones that are
- * already in the folder go in again as `name (1)`, as in Dolphin; dropped ones there are left alone, a drag let go
- * where it started.
+ * Files of this computer, dropped or pasted: plain paths, copied or moved like the app's own. Ones already in the
+ * folder are left alone; a [move] is a cut pasted from another window.
  */
-class LocalFiles(private val paths: List<String>, private val pasted: Boolean = false, private val move: Boolean = false) : DroppedFiles {
+class LocalFiles(private val paths: List<String>, private val move: Boolean = false) : DroppedFiles {
     override val count: Int get() = paths.size
 
     override fun ownPaths(): List<String> = paths
 
-    private fun toCopy(destDir: String): List<String> =
-        if (pasted) paths else paths.filter { File(it).parentFile?.canonicalPath != File(destDir).canonicalPath }
+    private fun toCopy(destDir: String): List<String> = paths.filter { File(it).parentFile?.canonicalPath != File(destDir).canonicalPath }
 
     override suspend fun bytes(destDir: String): Long = toCopy(destDir).sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
     override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result {
-        val r = FileOps.transfer(toCopy(destDir), destDir, move = move, onProgress, duplicate = pasted)
+        val r = FileOps.transfer(toCopy(destDir), destDir, move = move, onProgress)
         if (move) withContext(Dispatchers.Main) { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(""), null) }
         return r
     }
