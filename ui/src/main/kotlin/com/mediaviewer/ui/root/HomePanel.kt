@@ -30,7 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -134,8 +136,19 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
                         .width(width)
                         .fillMaxHeight()
                         .onFocusChanged { panelFocused = it.hasFocus }
+                        // → goes back to the folder, where ← from its first column came from (owner, 2027-01-02).
+                        .onKeyEvent { ev ->
+                            val back = ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight && screen is Screen.Folder &&
+                                !ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed && !ev.isMetaPressed
+                            if (back) vm.focusFolder()
+                            back
+                        }
                         .focusRequester(panelFocus)
                         .focusRestorer()
+                        // ↑ and ↓ stay in the panel: past its last item the search would land on the folder's tiles.
+                        .focusProperties {
+                            onExit = { if (requestedFocusDirection == FocusDirection.Down || requestedFocusDirection == FocusDirection.Up) cancelFocusChange() }
+                        }
                         .focusGroup(),
                 ) { RootScreen(vm, inPanel = true) }
                 VerticalDivider(thickness = Dp.Hairline, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))

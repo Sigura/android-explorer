@@ -316,7 +316,8 @@ In DeX the app opens full screen; on Chromebooks and in Android desktop windowin
 
 | Action                                                              | Desktop clicks                                                                                                      |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Open                                                                | A folder (also ".." and folders in the side panel): click. A file: double-click, holding the button still for a moment, or Enter on the focused tile. In selection mode a click still opens a folder; the selection there is kept for a minute and comes back if you return within it |
+| Open                                                                | A file or folder (also ".."): double-click, holding the button still for a moment, or Enter on the focused tile; a click only focuses it. Folders in the side panel: click |
+| Side panel by keyboard | ← in the folder's first column goes to the side panel; ↑ ↓ move within it; → goes back to the item you left |
 | Focus a tile                                                        | Click a file                                                                                                        |
 | Enter selection mode with this item                                 | `Ctrl` + click, or *Select* in the right-click menu                                                                  |
 | Toggle selection                                                    | `Ctrl` + click; a plain click toggles a file while in selection mode                                                |
