@@ -310,7 +310,7 @@ class SettingsStore(
             random = p[K.random] ?: d.random,
             restore = enumOr(p[K.restore], d.restore),
             largeGifMb = p[K.largeGif] ?: d.largeGifMb,
-            bucketListLimit = p[K.bucketListLimit]?.takeIf { it in PagedListing.LIMITS } ?: d.bucketListLimit,
+            bucketListLimit = (p[K.bucketListLimit] ?: d.bucketListLimit).coerceIn(PagedListing.MIN_LIMIT, PagedListing.MAX_LIMIT),
             longVideoMin = (p[K.longVideo] ?: d.longVideoMin).coerceIn(0, 60),
             textCharset = p[K.textCharset] ?: d.textCharset,
             muted = p[K.muted] ?: d.muted,

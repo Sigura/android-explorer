@@ -25,6 +25,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -68,6 +69,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -289,12 +291,7 @@ fun SettingsScreen(vm: SettingsHost) {
         if (HomeOrder.INSTANCES in vm.homeSections) {
             item { Header("AWS") }
             AwsRules.overall(aws)?.let { text -> item { InfoRow("AWS CLI", text) } }
-            item {
-                // A bucket folder is listed from S3 a page of 1,000 at a time; past this many it stops and offers more.
-                Choice("Big bucket folders: entries before Load more", PagedListing.LIMITS, s.bucketListLimit, { if (it == 0) "All" else "%,d".format(it) }) { v ->
-                    up { it.copy(bucketListLimit = v) }
-                }
-            }
+            item { BucketLimitRow(s.bucketListLimit) { v -> up { it.copy(bucketListLimit = v) } } }
             items(aws.profiles, key = { "aws:" + it.name }) { p ->
                 val signIn = aws.signIns[p.name]
                 val text = if (!p.checking) AwsRules.text(p) else if (p.account == null && p.error == null) "checking…" else "checking… (last: ${AwsRules.text(p)})"
@@ -449,6 +446,35 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, label: (T) 
             options.forEach { o ->
                 FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) })
             }
+        }
+    }
+}
+
+/**
+ * How many entries of a bucket folder are listed before Load more ([PagedListing]): a choice, or a number typed in,
+ * taken once it is within [PagedListing.MIN_LIMIT]..[PagedListing.MAX_LIMIT].
+ */
+@Composable
+private fun BucketLimitRow(value: Int, onChange: (Int) -> Unit) {
+    var own by remember { mutableStateOf(if (value in PagedListing.LIMITS) "" else value.toString()) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Big bucket folders: entries before Load more")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PagedListing.LIMITS.forEach { n ->
+                FilterChip(selected = n == value, onClick = { own = ""; onChange(n) }, label = { Text("%,d".format(n)) })
+            }
+            OutlinedTextField(
+                value = own,
+                onValueChange = { v ->
+                    own = v.filter(Char::isDigit).take(8)
+                    own.toIntOrNull()?.takeIf { it in PagedListing.MIN_LIMIT..PagedListing.MAX_LIMIT }?.let(onChange)
+                },
+                placeholder = { Text("Other") },
+                singleLine = true,
+                isError = own.isNotEmpty() && own.toIntOrNull()?.let { it in PagedListing.MIN_LIMIT..PagedListing.MAX_LIMIT } != true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(140.dp),
+            )
         }
     }
 }
