@@ -288,8 +288,8 @@ fun TileFrame(
                 onDesktopClick = { ctrl, shift ->
                     focusSelf()
                     val e = currentEntry
-                    // "..", like any folder, opens with one click.
-                    if (e != null) browser.desktopClick(e, ctrl, shift) else !ctrl && !shift && browser.goUp().let { true }
+                    // "..", like any folder, only takes the focus; a double-click goes up ([tap]).
+                    if (e != null) browser.desktopClick(e, ctrl, shift) else false
                 },
                 onContextMenu = { p ->
                     focusSelf()
