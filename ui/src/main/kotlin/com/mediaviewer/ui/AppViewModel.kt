@@ -627,7 +627,10 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
     fun refreshVolumes() {
         viewModelScope.launch {
-            _volumes.value = withContext(Dispatchers.IO) { mv.volumes.list() }.also { v -> Volumes.roots = v.filter { it.mounted }.map { it.path } }
+            _volumes.value = withContext(Dispatchers.IO) { mv.volumes.list() }.also { v ->
+                Volumes.roots = v.filter { it.mounted }.map { it.path }
+                Volumes.remoteRoots = v.filter { it.mounted && it.remoteHost }.map { it.path }
+            }
         }
     }
 

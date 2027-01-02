@@ -28,6 +28,14 @@ class HeavyWorkTest {
     }
 
     @Test
+    fun autoOnARemoteSourceNotYetMeasuredAllowsOnlySmallPreviews() {
+        for (h in Heavy.entries) assertFalse(HeavyWork.allows(h, HeavyMode.AUTO, speed = null, size = 500 * mb, remote = true))
+        assertTrue(HeavyWork.allows(Heavy.BIG_PREVIEWS, HeavyMode.AUTO, speed = null, size = mb, remote = true))
+        assertTrue(HeavyWork.allows(Heavy.VIDEO_THUMBS, HeavyMode.AUTO, speed = 2_000.0, remote = true))
+        assertTrue(HeavyWork.allows(Heavy.COLLAGES, HeavyMode.ON, speed = null, remote = true))
+    }
+
+    @Test
     fun autoFollowsTheSpeed() {
         // 2 MB/s ≈ 2 000 bytes per ms.
         assertTrue(HeavyWork.allows(Heavy.VIDEO_THUMBS, HeavyMode.AUTO, speed = 2_000.0))

@@ -36,6 +36,11 @@ object Volumes {
     /** Mount points of the mounted volumes; set when the volume list changes. */
     @Volatile var roots: List<String> = emptyList()
 
+    /** Mount points of the [Volume.remoteHost] volumes among [roots]. */
+    @Volatile var remoteRoots: List<String> = emptyList()
+
+    fun isRemote(path: String): Boolean = remoteRoots.any { path == it || path.startsWith("$it/") }
+
     /**
      * The volume [path] is on. Before the volume list is known: the usual mount folder (`/media/user/NAME`,
      * `/run/media/user/NAME`, `/mnt/NAME`, `/storage/XXXX-XXXX`), else its first two folders.
