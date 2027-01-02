@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "DockerHosts"
 
+/** Shell sessions per browsed container ([ShellSessions]). */
+private const val SHELLS = 3
+
 /** The programs Docker browsing runs: docker, and ssh for the SSH hosts. Tests put a fake in its place. */
 interface DockerRunner {
     /** As [SshRunner.run]: null when it can't be started or didn't end within [timeoutMs] (it is killed then). */
@@ -209,11 +212,13 @@ class DockerHosts(
         }
         if (host != null && !controlDir.isDirectory) controlDir.mkdirs()
         if (!uploads.isDirectory && !uploads.mkdirs()) throw IOException("can't create ${uploads.path}")
-        val shell = ShellSession(
-            open = { command(host, listOf("exec", "-i", container, "sh"))?.let(runner::spawn) },
-            once = { script -> command(host, listOf("exec", "-i", container, "sh", "-c", script))?.let(runner::spawn) },
-            timeoutMs = if (host == null) timeouts.local else timeouts.remote,
-        )
+        val shell = ShellSessions(SHELLS) {
+            ShellSession(
+                open = { command(host, listOf("exec", "-i", container, "sh"))?.let(runner::spawn) },
+                once = { script -> command(host, listOf("exec", "-i", container, "sh", "-c", script))?.let(runner::spawn) },
+                timeoutMs = if (host == null) timeouts.local else timeouts.remote,
+            )
+        }
         return m.mountServed(
             DockerMounts.name(host, container),
             serve = { input, output -> SftpServer(ContainerFiles(shell), uploads).serve(input, output) },

@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
@@ -151,4 +152,27 @@ class ShellSession(
             return -1
         }
     }
+}
+
+/**
+ * [size] [ShellSession]s of one container, each call on one that is free: a listing of a big folder holds one while
+ * the stats and reads the [com.mediaviewer.data.sftp.SftpServer] answers meanwhile take the others. A session starts
+ * its shell at its first call, and the one used last is taken first, so a container browsed lightly runs one.
+ */
+class ShellSessions(size: Int, make: () -> ShellSession) : ContainerShell, AutoCloseable {
+    private val all = List(size) { make() }
+    private val free = LinkedBlockingDeque(all)
+
+    override fun run(script: String): ContainerShell.Result {
+        val s = free.takeFirst()
+        try {
+            return s.run(script)
+        } finally {
+            free.putFirst(s)
+        }
+    }
+
+    override fun upload(script: String, input: File): ContainerShell.Result = all.first().upload(script, input)
+
+    override fun close() = all.forEach { it.close() }
 }
