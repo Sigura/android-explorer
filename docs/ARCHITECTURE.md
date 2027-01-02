@@ -72,7 +72,7 @@ build-apk.sh                            build / install script
 3. **Per-tile state:** `Placeholder → Loading → Ready | Failed`. A finished thumbnail updates one tile.
 4. **Visible tiles only.** Work starts ~150 ms after scrolling (or dragging the fast-scroll thumb) stops, and is cancelled when a tile leaves the screen. Flinging through 29k items starts almost no decodes.
 5. **Bounded parallelism:** decoding uses `Dispatchers.IO.limitedParallelism(max(2, cores / 2))`.
-6. **Bounded cache:** an LRU of 100 thumbnails (a 5-frame strip or a folder collage counts as one), within a fifth of the app's heap limit (32–384 MB; bitmap bytes counted). It grows to the number of visible tiles plus prefetch rows on very dense grids, and the visible tiles stay whatever their size, so on-screen tiles are never evicted. Android's `onTrimMemory(BACKGROUND)` empties it.
+6. **Bounded cache:** an LRU of 1,000 thumbnails (a 5-frame strip or a folder collage counts as one), within a fifth of the app's heap limit (32–384 MB; bitmap bytes counted). It grows to the number of visible tiles plus prefetch rows on very dense grids, and the visible tiles stay whatever their size, so on-screen tiles are never evicted. Android's `onTrimMemory(BACKGROUND)` empties it.
 7. **Cheap first:** folder previews prefer files that decode fastest.
 8. **Live updates** through a `FileObserver` on the open folder.
 

@@ -85,7 +85,7 @@ These rules apply everywhere in the app:
    - Only visible tiles, plus one row above and one below, are requested.
    - When a tile leaves the screen, its job is cancelled.
 5. **Limited parallelism.** Thumbnail decoding uses `Dispatchers.IO.limitedParallelism(N)`, where N = CPU cores / 2, minimum 2. This keeps scrolling at 60/120 fps.
-6. **Bounded cache.** An in-memory LRU cache holds thumbnails (and frame strips) for at most **100 items**, the most recently used. If the visible tiles plus the prefetch rows exceed 100 (very dense grid on a large tablet or TV), the capacity grows to that number, or the cache would evict tiles that are still on screen and reload them in a loop. Coil's disk cache can be kept, but it is size-capped (for example 256 MB) and can be cleared in settings.
+6. **Bounded cache.** An in-memory LRU cache holds thumbnails (and frame strips) for at most **1,000 items** within a byte budget, the most recently used. If the visible tiles plus the prefetch rows exceed 1,000 (very dense grid on a large tablet or TV), the capacity grows to that number, or the cache would evict tiles that are still on screen and reload them in a loop. Coil's disk cache can be kept, but it is size-capped (for example 256 MB) and can be cleared in settings.
 7. **Cheap first.** For folder previews, choose the files that are fastest to decode first (see §4.1).
 8. **Live updates.** A `FileObserver` (or a `MediaStore` `ContentObserver`) on the open folder adds or removes single items without rescanning.
 
@@ -214,7 +214,7 @@ These work like folder tiles, but show **one frame at a time in the whole tile**
 - **Selected tiles play:** in selection mode, a selected GIF or video plays whole in the tile, looped and muted, regardless of R. At most 4 tiles play at once (hardware video decoders are few); the rest keep their frames until a slot frees up. Video uses a `TextureView`, so the tile's clip, rounding and focus scale apply.
 - **Badge:** a small corner badge shows the duration (`1:23`) for video, or `GIF` for animated images.
 - Frames are generated **only when the tile is visible and the grid is not scrolling**. Until then, the tile shows the first frame (or a placeholder).
-- The 5-frame strip counts as **one** entry in the 100-item LRU cache.
+- The 5-frame strip counts as **one** entry in the LRU cache.
 
 **Building the frame strip, per format:**
 
@@ -398,7 +398,7 @@ Every setting in §9 and every value changed in the slideshow menu is stored in 
 | Settings | DataStore Preferences | < 1 KB |
 | Recent folders, slideshow session | DataStore (Proto or JSON) | < 10 KB |
 | GIF/video metadata (frames, duration, offsets) | Room table, key = path + size + mtime, pruned of entries not opened for 90 days | ~100 B/file |
-| Thumbnails | memory LRU (100) + optional size-capped disk cache | capped |
+| Thumbnails | memory LRU (1,000, byte-capped) + optional size-capped disk cache | capped |
 
 ---
 
@@ -474,7 +474,7 @@ app/
       usecase/        # ListFolder, BuildFolderPreview, ExtractFrames, DeleteFile
     data/
       fs/             # streaming scanner, FileObserver, volume roots, SAF fallback
-      thumbs/         # thumbnail scheduler, LRU(100), visibility/scroll gating
+      thumbs/         # thumbnail scheduler, LRU, visibility/scroll gating
       settings/       # DataStore: settings, recent folders, slideshow session
       meta/           # Room: GIF block-scan / video metadata cache
 ```
@@ -484,7 +484,7 @@ app/
 ## 11. Milestones
 
 1. **Skeleton:** project setup, permissions flow, root volumes, streaming folder list with icons, navigation and back tile, wait indicator with Stop, and error snackbars (§2.1).
-2. **Thumbnails:** static image tiles, visibility- and scroll-aware scheduler, LRU(100).
+2. **Thumbnails:** static image tiles, visibility- and scroll-aware scheduler, LRU.
 3. **Folder previews:** 4-image collage, fast candidate selection, automatic cycling, hover/key scrubbing.
 4. **Animated/video tiles:** 5-frame strips, scrubbing, auto preview, live playback when selected.
 5. **Selection mode:** enter/exit rules, bulk actions.

@@ -799,7 +799,8 @@ abstract class ThumbnailEngine<F>(
         /** Large CJK fonts are about 20 MB; bigger files keep the icon. */
         private const val MAX_FONT_BYTES = 40L * 1024 * 1024
         const val FONT_SAMPLE = "Aa Bb 123"
-        const val MIN_CACHE = 100
+        /** Small tiles (details rows, dense grids) are a few KB each, so the byte budget is what usually limits. */
+        const val MIN_CACHE = 1000
 
         /** A fifth of the heap the system gives the app (Android's memory class), within 32–384 MB. */
         fun cacheBytes(): Long = (Runtime.getRuntime().maxMemory() / 5).coerceIn(32L shl 20, 384L shl 20)
