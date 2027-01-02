@@ -78,12 +78,16 @@ object HeavyWork {
     /** Files up to this size always get their preview. */
     const val SMALL_BYTES = 1024 * 1024L
 
-    /** Whether [heavy] runs on a file of [size] bytes on a source reading at [speed] (null: not measured yet, so yes). */
-    fun allows(heavy: Heavy, mode: HeavyMode, speed: Double?, size: Long = 0): Boolean = when (mode) {
+    /**
+     * Whether [heavy] runs on a file of [size] bytes on a source reading at [speed]. Not measured yet (null): yes on
+     * this computer's drives, no on a [remote] one (an SSH host, a container, a bucket) beyond small previews.
+     */
+    fun allows(heavy: Heavy, mode: HeavyMode, speed: Double?, size: Long = 0, remote: Boolean = false): Boolean = when (mode) {
         HeavyMode.ON -> true
         HeavyMode.OFF -> false
-        HeavyMode.AUTO -> speed == null || when (heavy) {
-            Heavy.BIG_PREVIEWS -> size <= SMALL_BYTES || size / speed <= BUDGET_MS
+        HeavyMode.AUTO -> when {
+            speed == null -> !remote || (heavy == Heavy.BIG_PREVIEWS && size <= SMALL_BYTES)
+            heavy == Heavy.BIG_PREVIEWS -> size <= SMALL_BYTES || size / speed <= BUDGET_MS
             else -> speed >= FAST_BYTES_PER_MS
         }
     }

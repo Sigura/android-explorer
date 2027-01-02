@@ -129,7 +129,7 @@ abstract class ThumbnailEngine<F>(
     val speeds = ReadSpeeds()
 
     override fun allows(heavy: Heavy, path: String, size: Long): Boolean =
-        HeavyWork.allows(heavy, heavyModes[heavy] ?: HeavyMode.AUTO, speeds.of(Volumes.driveOf(path)), size)
+        HeavyWork.allows(heavy, heavyModes[heavy] ?: HeavyMode.AUTO, speeds.of(Volumes.driveOf(path)), size, Volumes.isRemote(path))
 
     /** Files whose content turned out not to be text: no preview, no retry this session. */
     private val notText: MutableSet<String> = ConcurrentHashMap.newKeySet()
