@@ -16,6 +16,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import kotlin.concurrent.thread
 
 /**
  * [ShellSession] and [ContainerFiles] against this computer's own `sh` (GNU coreutils here; BusyBox in an Alpine
@@ -71,6 +72,26 @@ class ShellSessionTest {
         assertEquals("back", String(quick.run("echo back").out).trim())
         assertEquals(2, started.size)
         quick.close()
+    }
+
+    @Test
+    fun aSlowCallHoldsOneSessionOfThePoolAndTheOthersAnswer() {
+        val pool = ShellSessions(2) { ShellSession(open = { start(listOf("sh")) }, once = { null }, timeoutMs = 5_000) }
+        try {
+            // Light use runs one shell.
+            assertEquals("a", String(pool.run("echo a").out).trim())
+            assertEquals("b", String(pool.run("echo b").out).trim())
+            assertEquals(1, started.size)
+            val slow = thread { pool.run("sleep 2") }
+            Thread.sleep(300)
+            val t0 = System.nanoTime()
+            assertEquals("quick", String(pool.run("echo quick").out).trim())
+            assertTrue((System.nanoTime() - t0) / 1_000_000 < 1_500)
+            assertEquals(2, started.size)
+            slow.join()
+        } finally {
+            pool.close()
+        }
     }
 
     @Test
