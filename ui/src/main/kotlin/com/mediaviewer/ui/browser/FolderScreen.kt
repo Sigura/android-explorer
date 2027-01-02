@@ -880,21 +880,26 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
                 if (hasUp) item(key = BACK_KEY, contentType = "back") {
-                    if (details) DetailsBackRow(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.height(DETAILS_ROW_HEIGHT))
-                    else BackTile(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.padding(tileMargin).aspectRatio(4f / 3f))
+                    // Files dropped on ".." go into the folder above, as in Dolphin.
+                    val upDrop = vm.parentOf(listing.path)?.takeIf { !remote || inArchive }?.let { up ->
+                        { files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit -> vm.importDropped(files, up, shift, release) }
+                    }
+                    if (details) DetailsBackRow(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.height(DETAILS_ROW_HEIGHT), onDropInto = upDrop)
+                    else BackTile(browser, requestFocus = focusTarget == BACK_KEY, modifier = Modifier.padding(tileMargin).aspectRatio(4f / 3f), onDropInto = upDrop)
                 }
                 items(entries, key = { it.path }, contentType = { if (details) "row" else it.type }) { e ->
+                    // Files dragged onto a folder tile or row go into that folder (todo §10.10).
+                    val intoFolder = (if (inRecent) browser.realFolderOf(e) else e.path)?.takeIf { e.type == MediaType.FOLDER && writable }?.let { dir ->
+                        { files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit -> vm.importDropped(files, dir, shift, release) }
+                    }
                     if (details) {
-                        DetailsRow(e, browser, gate, detailsColumns, agoNow, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT), usage = usage, git = gitMarks[e.name])
+                        DetailsRow(e, browser, gate, detailsColumns, agoNow, requestFocus = e.path == focusTarget, modifier = Modifier.height(DETAILS_ROW_HEIGHT), usage = usage, git = gitMarks[e.name], onDropInto = intoFolder)
                         return@items
                     }
                     EntryTile(
                         e, browser, gate, requestFocus = e.path == focusTarget, playing = e.path == playingPath,
                         listen = if (e.type == MediaType.FOLDER) listenStatus(e.path, nowPlaying, books) else null,
-                        // Files dragged from other apps onto a folder tile go into that folder (todo §10.10).
-                        onDropInto = (if (inRecent) browser.realFolderOf(e) else e.path)?.takeIf { e.type == MediaType.FOLDER && writable }?.let { dir ->
-                            { files, shift, release -> vm.importDropped(files, dir, shift, release) }
-                        },
+                        onDropInto = intoFolder,
                         onPlay = if (e.type == MediaType.FOLDER && !remote && !inRecent) { show ->
                             // The book playing: ▶ pauses and plays it (a long press shows the player); any other starts or continues.
                             when {
@@ -1414,6 +1419,8 @@ private fun TopBar(
                             color = if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .then(if (last) Modifier else Modifier.widthIn(max = 140.dp))
+                                // Files dropped on a crumb go into that folder, as in Dolphin.
+                                .folderDrop(p, if (last || recent || trash) null else { files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit -> vm.importDropped(files, p, shift, release) })
                                 .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { if (p != path) vm.openFolder(p, focus = path) }
                                 .padding(horizontal = 6.dp, vertical = 8.dp),

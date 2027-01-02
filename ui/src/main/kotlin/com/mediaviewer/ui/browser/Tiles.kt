@@ -612,11 +612,31 @@ private fun BadgeChip(text: String, modifier: Modifier) {
     )
 }
 
+/**
+ * A folder, "..", or a crumb that takes files dropped on it (todo §10.10) with [onDropInto], outlined while a drag is
+ * over it; null leaves the modifier as it is. [key]: what it stands for, so a reused place doesn't keep another's drop.
+ */
 @Composable
-fun BackTile(browser: BrowserState, requestFocus: Boolean, modifier: Modifier = Modifier) {
+fun Modifier.folderDrop(key: Any, onDropInto: ((files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit)?): Modifier {
+    var dropHover by remember(key) { mutableStateOf(false) }
+    val platform = LocalUiPlatform.current
+    val dropInto by rememberUpdatedState(onDropInto)
+    val drop = remember(key) { platform.fileDrop(onHover = { dropHover = it }) { files, shift, release -> dropInto?.invoke(files, shift, release) ?: release() } }
+    if (onDropInto == null) return this
+    return dragAndDropTarget(shouldStartDragAndDrop = { platform.acceptsDrop(it) }, target = drop)
+        .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+}
+
+@Composable
+fun BackTile(
+    browser: BrowserState,
+    requestFocus: Boolean,
+    modifier: Modifier = Modifier,
+    onDropInto: ((files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit)? = null,
+) {
     val input = remember { TileInput() }
     val label = remember { browser.upLabel() }
-    TileFrame(null, browser, input, scrubbable = false, requestFocus = requestFocus, modifier = modifier) {
+    TileFrame(null, browser, input, scrubbable = false, requestFocus = requestFocus, modifier = modifier.folderDrop(BACK_KEY, onDropInto)) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(48.dp))
             Text("..", style = MaterialTheme.typography.titleLarge)
@@ -641,17 +661,7 @@ fun EntryTile(
     onDropInto: ((files: com.mediaviewer.ui.DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    var dropHover by remember(entry.path) { mutableStateOf(false) }
-    val platform = LocalUiPlatform.current
-    val dropInto by rememberUpdatedState(onDropInto)
-    val drop = remember(entry.path) { platform.fileDrop(onHover = { dropHover = it }) { files, shift, release -> dropInto?.invoke(files, shift, release) ?: release() } }
-    val dropModifier = if (onDropInto == null) {
-        modifier
-    } else {
-        modifier
-            .dragAndDropTarget(shouldStartDragAndDrop = { platform.acceptsDrop(it) }, target = drop)
-            .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
-    }
+    val dropModifier = modifier.folderDrop(entry.path, onDropInto)
     val input = remember(entry.path) { TileInput() }
     // A WebP may be animated (todo §10.2): it takes the strip path, which shows a still one as an image.
     val webp = ThumbnailSource.mayAnimate(entry)
