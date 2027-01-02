@@ -745,9 +745,10 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun goForward() {
         val here = _listing.value?.path
         val to = generateSequence { forward.removeLastOrNull() }.firstOrNull { it != here } ?: return
+        val focus = leftFocus[to]
         goingForward = true
         try {
-            if (MtpPaths.isMtp(to)) openRemembered(to, focus = null) else openFolder(to)
+            if (MtpPaths.isMtp(to)) openRemembered(to, focus = focus) else openFolder(to, focus = focus)
         } finally {
             goingForward = false
         }
@@ -1492,16 +1493,30 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         if (paths.isEmpty()) leftSelections.remove(folder) else leftSelections[folder] = paths to SystemClock.uptimeMillis()
     }
 
+    /** The item focused in each folder when it was left: `Alt` + → comes back on it. */
+    private val leftFocus = HashMap<String, String>()
+
+    fun leaveFocus(folder: String, path: String?) {
+        if (leftFocus.size > 500) leftFocus.clear()
+        if (path == null) leftFocus.remove(folder) else leftFocus[folder] = path
+    }
+
     fun takeLeftSelection(folder: String): Set<String> =
         leftSelections.remove(folder)?.takeIf { SystemClock.uptimeMillis() - it.second < LEFT_SELECTION_MS }?.first.orEmpty()
 
-    /** F5: the open folder listed again from disk. */
-    fun reload() {
+    /** F5: the open folder listed again from disk, back on the [focus]ed item and with its [filter]. */
+    fun reload(focus: String? = null, filter: String = "") {
         val l = _listing.value ?: return
-        val focus = _focusTarget.value
+        val target = focus ?: _focusTarget.value
+        reloadFilter = l.path to filter
         reopen(l.path)
-        _focusTarget.value = focus
+        _focusTarget.value = target
     }
+
+    private var reloadFilter: Pair<String, String>? = null
+
+    /** The filter [reload] keeps for the folder view it opens, once. */
+    fun takeReloadFilter(path: String): String? = reloadFilter?.takeIf { it.first == path }?.second.also { reloadFilter = null }
 
     /** F2 in the folder view: renames [e] in place, with Undo; its tile keeps the focus. */
     fun rename(e: FileEntry, name: String, onDone: () -> Unit, onError: (String) -> Unit) {

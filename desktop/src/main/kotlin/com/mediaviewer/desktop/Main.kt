@@ -30,6 +30,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.ViewModelProvider
@@ -64,6 +66,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.rememberWindowState
 import com.mediaviewer.data.fs.TAG
+import com.mediaviewer.data.fs.FileOperations
 import com.mediaviewer.platform.Log
 import com.mediaviewer.platform.LogSink
 import com.mediaviewer.ui.AppViewModel
@@ -163,7 +166,7 @@ fun main(args: Array<String>) {
     application {
         for (w in windows) {
             key(w) {
-                AppWindowContent(w) {
+                AppWindowContent(w, last = { windows.size == 1 }) {
                     w.close()
                     windows -= w
                     if (windows.isEmpty()) {
@@ -274,8 +277,13 @@ private fun raiseWindow() = java.awt.EventQueue.invokeLater {
 }
 
 @Composable
-private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
+private fun AppWindowContent(w: AppWindow, last: () -> Boolean, onClose: () -> Unit) {
     val vm = w.vm
+    // The last window closing ends the process, and with it any copy still going: asked first.
+    var askClose by remember { mutableStateOf(false) }
+    val close: () -> Unit = {
+        if (last() && FileOperations.ops.value.isNotEmpty()) askClose = true else onClose()
+    }
     // `media-viewer PATH` (spec §5.1): a folder, or a file's folder with the file selected, once the start screen is chosen.
     LaunchedEffect(Unit) { w.start?.let { vm.openGiven(it.path) } }
     val listing by vm.listing.collectAsState()
@@ -297,15 +305,15 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
     }
     val slideshow = remember(windowState) { DesktopSlideshowPlatform(windowState) }
     Window(
-        onCloseRequest = onClose,
+        onCloseRequest = close,
         title = if (title != null) "$title — Media Viewer" else "Media Viewer",
         state = windowState,
         icon = appIcon,
         // Ctrl + W closes this window, as in Dolphin; the others stay.
         onPreviewKeyEvent = { ev ->
-            val close = ev.type == KeyEventType.KeyDown && ev.key == Key.W && ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed
-            if (close) onClose()
-            close
+            val ctrlW = ev.type == KeyEventType.KeyDown && ev.key == Key.W && ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed
+            if (ctrlW) close()
+            ctrlW
         },
         // With nothing focused, keys reach only the window.
         onKeyEvent = { ev -> folderKeyFromOutside(vm, ev, arrows = true) },
@@ -323,6 +331,17 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
             ) {
                 DesktopRoot(vm, w.platform)
                 w.apps.choice.collectAsState().value?.let { AppChooser(it) }
+                if (askClose) {
+                    val n = FileOperations.ops.collectAsState().value.size
+                    AlertDialog(
+                        onDismissRequest = { askClose = false },
+                        modifier = Modifier.dialogKeys { askClose = false },
+                        title = { Text("Stop and close?") },
+                        text = { Text(if (n == 1) "A file operation is still running; closing stops it halfway." else "$n file operations are still running; closing stops them halfway.") },
+                        confirmButton = { TextButton(onClick = { askClose = false; onClose() }) { Text("Stop and close") } },
+                        dismissButton = { TextButton(onClick = { askClose = false }, modifier = Modifier.initialFocus()) { Text("Keep running") } },
+                    )
+                }
             }
         }
     }
