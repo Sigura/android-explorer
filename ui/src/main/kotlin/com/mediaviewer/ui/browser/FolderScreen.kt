@@ -723,7 +723,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         browser.keyTargets().singleOrNull()?.let { browser.renaming = it }
                         true
                     }
-                    (ctrl && ev.key == Key.L || ev.key == Key.F6 || alt && ev.key == Key.D) && !remote && !inRecent -> { locating = true; true }
+                    (ctrl && ev.key == Key.L || ev.key == Key.F6 || alt && ev.key == Key.D) && (!remote || inArchive) && !inRecent -> { locating = true; true }
                     ev.key == Key.F5 -> vm.reload().let { true }
                     ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
                     ctrl && (ev.key == Key.One || ev.key == Key.Two) -> vm.settingsStore.update { it.copy(detailsView = ev.key == Key.Two) }.let { true }
@@ -979,7 +979,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                     onSelectAll = browser::selectAll,
                     onSort = { sortMenu = true },
                     onFavourite = { vm.toggleFavourite(it) },
-                    onCopyPath = if (!remote && !inRecent) ({ platform.copyPath(listing.path) }) else null,
+                    onCopyPath = if ((!remote || inArchive) && !inRecent) ({ platform.copyPath(listing.path) }) else null,
                 )
             }
         }
