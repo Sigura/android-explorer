@@ -181,7 +181,8 @@ class SshHostsTest {
         assertEquals(File(root, "nas").path, dir)
         assertTrue(File(dir).isDirectory)
         val sshfs = r.calls.single { it[0] == "sshfs" }
-        assertEquals(listOf("sshfs", "nas:", dir, "-o"), sshfs.take(4))
+        // The host's `/` (owner, 2027-01-02); with no home folder to be found there, it opens at the top.
+        assertEquals(listOf("sshfs", "nas:/", dir, "-o"), sshfs.take(4))
         for (o in listOf("reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "StrictHostKeyChecking=yes")) assertTrue(o, o in sshfs[4].split(','))
         assertEquals("/usr/bin/ksshaskpass", r.envs[r.calls.indexOf(sshfs)]["SSH_ASKPASS"])
         assertTrue(r.calls.none { it[0] == "ssh-keyscan" })
@@ -192,6 +193,17 @@ class SshHostsTest {
         // Mounted already: no second sshfs.
         h.mount("nas", never)
         assertEquals(1, r.calls.count { it[0] == "sshfs" })
+    }
+
+    @Test
+    fun aHostOpensAtTheHomeFolderItsPasswdNames() = runBlocking {
+        val r = FakeRunner().apply { known["192.168.1.10"] = "SHA256:ed" }
+        val h = hosts(r)
+        h.reload()
+        File(root, "nas/etc").mkdirs()
+        File(root, "nas/etc/passwd").writeText("root:x:0:0:root:/root:/bin/bash\nme:x:1000:1000:Me:/srv/me:/bin/bash\n")
+        assertEquals(File(root, "nas").path + "/srv/me", h.mount("nas", never))
+        assertEquals("/srv/me", h.homeOf("nas"))
     }
 
     @Test

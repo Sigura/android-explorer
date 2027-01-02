@@ -182,10 +182,18 @@ class SshMountsTest {
         "nas" to "$root/nas",
     )
 
+    private val homes = mapOf("anton" to "/home/anton", "nas" to "/home/me")
+
     @Test
     fun hostPathsAsTheUserReadsThem() {
-        assertEquals("anton:~/photos/2026", HostPaths.display("$root/anton/photos/2026", "anton", "$root/anton"))
-        assertEquals("anton:~", HostPaths.display("$root/anton", "anton", "$root/anton"))
+        // A host is mounted at its `/`: its home folder reads from `~`, the rest from `/`.
+        assertEquals("anton:~/photos/2026", HostPaths.display("$root/anton/home/anton/photos/2026", "anton", "$root/anton", "/home/anton"))
+        assertEquals("anton:~", HostPaths.display("$root/anton/home/anton", "anton", "$root/anton", "/home/anton"))
+        assertEquals("anton:/mnt/discb", HostPaths.display("$root/anton/mnt/discb", "anton", "$root/anton", "/home/anton"))
+        assertEquals("anton:/home/antonia", HostPaths.display("$root/anton/home/antonia", "anton", "$root/anton", "/home/anton"))
+        assertEquals("anton:/", HostPaths.display("$root/anton", "anton", "$root/anton", "/home/anton"))
+        // Home not read yet: every path from `/`.
+        assertEquals("anton:/home/anton/x", HostPaths.display("$root/anton/home/anton/x", "anton", "$root/anton"))
         assertEquals("docker:web:/etc", HostPaths.display("$root/docker+web/etc", "docker+web", "$root/docker+web"))
         assertEquals("docker:web:/", HostPaths.display("$root/docker+web", "docker+web", "$root/docker+web"))
         assertEquals("nas:docker:db:/var/lib", HostPaths.display("$root/docker+db+nas/var/lib", "docker+db+nas", "$root/docker+db+nas"))
@@ -199,30 +207,38 @@ class SshMountsTest {
     @Test
     fun typedHostPathsBecomeMountPaths() {
         // A trailing slash stays: the location bar's completion lists inside the folder then.
-        assertEquals("$root/anton/photos/", HostPaths.local("anton:~/photos/", mounts))
-        assertEquals("$root/anton/", HostPaths.local("anton:~/", mounts))
-        assertEquals("$root/docker+web/", HostPaths.local("docker:web:/", mounts))
-        assertEquals("$root/anton", HostPaths.local("anton:~", mounts))
-        assertEquals("$root/anton/b/", HostPaths.local("anton:~/a/../b/./", mounts))
-        assertEquals("$root/docker+web/etc", HostPaths.local("docker:web:/etc", mounts))
-        assertEquals("$root/docker+db+nas/var", HostPaths.local("nas:docker:db:/var", mounts))
-        assertEquals("$root/nas/docs", HostPaths.local("nas:~/docs", mounts))
+        assertEquals("$root/anton/home/anton/photos/", HostPaths.local("anton:~/photos/", mounts, homes))
+        assertEquals("$root/anton/home/anton/", HostPaths.local("anton:~/", mounts, homes))
+        assertEquals("$root/anton/home/anton", HostPaths.local("anton:~", mounts, homes))
+        assertEquals("$root/anton/home/anton/b/", HostPaths.local("anton:~/a/../b/./", mounts, homes))
+        // Absolute paths on the host (owner, 2027-01-02): `anton:/mnt/` was read as a folder in the home folder.
+        assertEquals("$root/anton/mnt/", HostPaths.local("anton:/mnt/", mounts, homes))
+        assertEquals("$root/anton/mnt/discb", HostPaths.local("anton:/mnt/discb", mounts, homes))
+        assertEquals("$root/anton", HostPaths.local("anton:/", mounts, homes)?.trimEnd('/'))
+        assertEquals("$root/anton/home", HostPaths.local("anton:~/..", mounts, homes))
+        assertEquals("$root/docker+web/", HostPaths.local("docker:web:/", mounts, homes))
+        assertEquals("$root/docker+web/etc", HostPaths.local("docker:web:/etc", mounts, homes))
+        assertEquals("$root/docker+db+nas/var", HostPaths.local("nas:docker:db:/var", mounts, homes))
+        assertEquals("$root/nas/home/me/docs", HostPaths.local("nas:~/docs", mounts, homes))
         // Local paths and everything else stay as typed.
-        assertEquals("/home/me/Pictures", HostPaths.local("/home/me/Pictures", mounts))
-        assertEquals("../x", HostPaths.local("../x", mounts))
-        assertEquals("anton:~photos", HostPaths.local("anton:~photos", mounts))
-        assertEquals("unknown:~/x", HostPaths.local("unknown:~/x", mounts))
+        assertEquals("/home/me/Pictures", HostPaths.local("/home/me/Pictures", mounts, homes))
+        assertEquals("../x", HostPaths.local("../x", mounts, homes))
+        assertEquals("anton:~photos", HostPaths.local("anton:~photos", mounts, homes))
+        assertEquals("unknown:~/x", HostPaths.local("unknown:~/x", mounts, homes))
+        // `~` on a host whose home folder no mount has read yet can't be placed.
+        assertNull(HostPaths.local("anton:~/x", mounts))
     }
 
     @Test
     fun aTypedPathNeverClimbsOutOfItsMount() {
-        assertNull(HostPaths.local("anton:~/..", mounts))
-        assertNull(HostPaths.local("anton:~/photos/../../nas", mounts))
-        assertNull(HostPaths.local("docker:web:/../../../home/me", mounts))
+        assertNull(HostPaths.local("anton:/..", mounts, homes))
+        assertNull(HostPaths.local("anton:~/../../../nas", mounts, homes))
+        assertNull(HostPaths.local("docker:web:/../../../home/me", mounts, homes))
         // Round trip.
-        for (path in listOf("$root/anton/a b/c", "$root/docker+web/etc", "$root/docker+db+nas/")) {
+        for (path in listOf("$root/anton/home/anton/a b/c", "$root/anton/mnt/discb", "$root/docker+web/etc", "$root/docker+db+nas/")) {
             val name = aliasOf(path)!!
-            assertEquals(path.trimEnd('/'), HostPaths.local(HostPaths.display(path, name, mounts.getValue(name)), mounts)?.trimEnd('/'))
+            val shown = HostPaths.display(path, name, mounts.getValue(name), homes[name])
+            assertEquals(path.trimEnd('/'), HostPaths.local(shown, mounts, homes)?.trimEnd('/'))
         }
     }
 

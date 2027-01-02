@@ -167,7 +167,8 @@ object ProcessSshRunner : SshRunner {
 
 /**
  * SSH hosts browsed as folders (spec §5.2 item 8): the Host entries of the SSH client configuration,
- * each mounted with the system's sshfs at `[root]/<alias>` (its remote home folder) and read through
+ * each mounted with the system's sshfs at `[root]/<alias>` (its `/`, so every folder there can be opened; it opens
+ * at the remote home folder, [homeOf]) and read through
  * `java.io.File`. Keys and the agent sign in silently; passwords and passphrases go to the desktop's
  * askpass program, so the app keeps no secrets. A host unused for [Timeouts.idle] is unmounted, and
  * every mount made here is unmounted when the app quits. Mounts left by a crashed run are cleaned up
@@ -313,6 +314,30 @@ class SshHosts(
 
     override fun folderOf(alias: String): String = File(root, alias).path
 
+    override fun homeOf(alias: String): String? = homes[alias]
+
+    /** Remote home folders of the hosts mounted in this run. */
+    private val homes = ConcurrentHashMap<String, String>()
+
+    /**
+     * [alias]'s home folder, read through its mount: the user `ssh -G` resolved, in the host's /etc/passwd; else
+     * /home/<user> (or /root) when it is there; else `/`.
+     */
+    private fun readHome(alias: String): String {
+        val dir = File(folderOf(alias))
+        val user = resolved[alias]?.user ?: env("USER") ?: return "/"
+        val fromPasswd = guarded(alias) {
+            File(dir, "etc/passwd").takeIf { it.isFile }?.useLines { lines ->
+                lines.map { it.split(':') }.firstOrNull { it.size >= 6 && it[0] == user }?.get(5)
+            }
+        }
+        val guess = if (user == "root") "/root" else "/home/$user"
+        val home = fromPasswd?.takeIf { it.startsWith("/") }
+            ?: guess.takeIf { guarded(alias) { File(dir, it.removePrefix("/")).isDirectory } == true }
+            ?: "/"
+        return home.trimEnd('/').ifEmpty { "/" }
+    }
+
     override fun isMounted(alias: String): Boolean = alias in mountedNow()
 
     override fun isResponding(alias: String): Boolean = alias !in notResponding
@@ -333,7 +358,14 @@ class SshHosts(
         return lastUse.keys.filter { it in mounted }
     }
 
-    override suspend fun mount(alias: String, askHostKey: suspend (HostKeyQuestion) -> Boolean): String = mountAt(alias) { dir ->
+    /** Mounts [alias]'s `/` and returns its home folder there, where it opens. */
+    override suspend fun mount(alias: String, askHostKey: suspend (HostKeyQuestion) -> Boolean): String {
+        val dir = mountHost(alias, askHostKey)
+        val home = homes[alias] ?: runInterruptible(Dispatchers.IO) { readHome(alias) }.also { homes[alias] = it }
+        return if (home == "/") dir else dir + home
+    }
+
+    private suspend fun mountHost(alias: String, askHostKey: suspend (HostKeyQuestion) -> Boolean): String = mountAt(alias) { dir ->
         val host = resolved[alias] ?: runInterruptible(Dispatchers.IO) { resolve(alias) }
         // Null: the configuration turns the check off (StrictHostKeyChecking no), and the app doesn't override it.
         var strict: String? = "yes".takeIf { host.checksHostKey }
@@ -354,8 +386,10 @@ class SshHosts(
             val options = listOfNotNull(
                 "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=10",
                 strict?.let { "StrictHostKeyChecking=$it" }, "idmap=user",
+                // The host's `/` is mounted: an absolute link points inside the mount, not at this computer's files.
+                "transform_symlinks",
             )
-            sshfs("$alias:", dir, options, askpassEnv())
+            sshfs("$alias:/", dir, options, askpassEnv())
             // A key that is in none of the files (UserKnownHostsFile /dev/null) can't be compared: the host stays grey.
             val now = SshMounts.keys(keygen(host))
             if (expected != null && now.isNotEmpty() && now.none { it.fingerprint == expected }) {
