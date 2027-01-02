@@ -432,9 +432,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                                     if (vm.canUnmount(v)) (if (v.ejectable) "Eject" else "Unmount") to { vm.unmount(v) } else null,
                                 ),
                                 action = if (vm.canUnmount(v)) ({
-                                    TipIconButton(if (v.ejectable) "Eject ${v.label}" else "Unmount ${v.label}", onClick = { vm.unmount(v) }) {
-                                        Icon(Icons.Rounded.Eject, contentDescription = null)
-                                    }
+                                    EjectButton(if (v.ejectable) "Eject ${v.label}" else "Unmount ${v.label}") { vm.unmount(v) }
                                 }) else null,
                             ) { SpaceBar(v) }
                         }
@@ -478,9 +476,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                             Row {
                                 copyButton()
                                 if (h.mounted) {
-                                    TipIconButton("Disconnect ${h.alias}", onClick = { vm.disconnectHost(h.alias) }) {
-                                        Icon(Icons.Rounded.Eject, contentDescription = null)
-                                    }
+                                    EjectButton("Disconnect ${h.alias}") { vm.disconnectHost(h.alias) }
                                 }
                             }
                         },
@@ -515,9 +511,7 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                                 if (mounted) "Disconnect" to { vm.disconnectHost(mount) } else null,
                             ),
                             action = if (mounted) ({
-                                TipIconButton("Disconnect ${c.name}", onClick = { vm.disconnectHost(mount) }) {
-                                    Icon(Icons.Rounded.Eject, contentDescription = null)
-                                }
+                                EjectButton("Disconnect ${c.name}") { vm.disconnectHost(mount) }
                             }) else null,
                         )
                     }
@@ -745,6 +739,12 @@ private fun ArrangeRow(icon: ImageVector, title: String, index: Int, count: Int,
 
 private const val FAVOURITES = HomeOrder.FAVOURITES
 private const val STORAGE = HomeOrder.STORAGE
+
+/** Unmount, eject or disconnect at the end of a home row; [tip] names what goes. */
+@Composable
+internal fun EjectButton(tip: String, onClick: () -> Unit) {
+    TipIconButton(tip, onClick = onClick) { Icon(Icons.Rounded.Eject, contentDescription = null) }
+}
 
 /** The button at the end of a host's or an instance's row: a terminal is where to find out why it doesn't open. */
 @Composable
