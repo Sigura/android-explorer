@@ -474,7 +474,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         if (browser.canDelete && !browser.inRecent) Item("Cut (Ctrl+X)") { browser.cut(targets, platform) }
         if (!many && entry.isFolder && browser.canPaste) Item("Paste into folder") { browser.pasteInto(entry) }
         if (!many && browser.canRename) Item("Rename… (F2)") { browser.renaming = entry }
-        if (!browser.remote) Item(if (many) "Copy ${targets.size} paths" else "Copy path") { browser.copyPaths(targets, platform) }
+        if (!browser.remote || browser.inArchive) Item(if (many) "Copy ${targets.size} paths" else "Copy path") { browser.copyPaths(targets, platform) }
         if (browser.canCompress) Item("Compress…") { browser.compressing = targets }
         // Out of an archive they are unpacked; they move only out of one that can be written (todo §14.12).
         if (browser.canDelete) Item("Move to…") { browser.transfer(targets, move = true) }

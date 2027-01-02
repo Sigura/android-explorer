@@ -170,6 +170,7 @@ fun InfoPanel(
             TextPages.previews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> TextPreview(entry, inner, h) }
             pdfPreviews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> PdfPreview(entry, inner, h) }
             treePreviews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> ArchiveTree(entry, inner, h) }
+            archivedPreviews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> ArchivedPreview(entry, inner, h) }
             else -> Preview(entry, gate, inner)
         }
         if (entry.type == MediaType.VIDEO || entry.other == OtherKind.AUDIO) {
@@ -310,6 +311,46 @@ private const val MIN_RATIO = 3f / 4f
 /** PDFs on this computer or phone; ones in archives and on devices keep their picture. */
 private fun pdfPreviews(e: FileEntry): Boolean =
     e.type == MediaType.OTHER && e.other == OtherKind.PDF && !MtpPaths.isMtp(e.path) && !Archives.isInside(e.path)
+
+/** A text or PDF file inside an archive, small enough to unpack for a look. */
+private fun archivedPreviews(e: FileEntry): Boolean =
+    e.type == MediaType.OTHER && (e.other.hasTextPreview || e.other == OtherKind.PDF) && e.size <= Archives.PREVIEW_MAX && Archives.isInside(e.path)
+
+/** [ArchivedPreview]'s state: unpacking, the unpacked copy, or why it couldn't be. */
+private sealed interface Unpacked {
+    data object Busy : Unpacked
+    data class Ready(val file: File) : Unpacked
+    data class Failed(val why: String) : Unpacked
+}
+
+/**
+ * A text or PDF file inside an archive in the information panel: unpacked into the cache, as for *Open with…*, once
+ * the selection has rested, then shown as the same file outside an archive would be.
+ */
+@Composable
+private fun ArchivedPreview(entry: FileEntry, width: Dp, height: Dp) {
+    val state by produceState<Unpacked>(Unpacked.Busy, entry.path, entry.mtime) {
+        delay(PREVIEW_SETTLE_MS)
+        value = try {
+            Unpacked.Ready(withContext(Dispatchers.IO) { Archives.extract(entry.path) })
+        } catch (e: IOException) {
+            Unpacked.Failed(e.message ?: "Can't be read")
+        }
+    }
+    when (val s = state) {
+        is Unpacked.Ready -> {
+            val local = entry.copy(path = s.file.path)
+            if (entry.other == OtherKind.PDF) PdfPreview(local, width, height) else TextPreview(local, width, height)
+        }
+        else -> Box(Modifier.width(width).height(height).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))) {
+            Text(
+                if (s is Unpacked.Failed) s.why else "Unpacking…",
+                Modifier.align(Alignment.Center),
+                color = if (s is Unpacked.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 /** Archives on this computer or phone; ones inside archives and on devices keep their picture. */
 private fun treePreviews(e: FileEntry): Boolean = Archives.isArchive(e) && !MtpPaths.isMtp(e.path) && !Archives.isInside(e.path)
