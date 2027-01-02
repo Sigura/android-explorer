@@ -374,6 +374,8 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // Through [browser]: the effects that call it outlive this composition.
     fun firstKey(): String? = if (browser.lead == 1) BACK_KEY else browser.entries.firstOrNull()?.path
     browser.archiveWritable = archiveWritable
+    browser.canRename = writable && !inRecent
+    browser.canPaste = writable && makeIn != null
     browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
     val gate = rememberScrollGate { grid.isScrollInProgress }
     val isTv = platform.isTelevision
@@ -388,13 +390,12 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     var newItem by remember { mutableStateOf<NewItem?>(null) }
     /** The folder's own menu: a right-click on empty space, or the menu key with nothing focused or selected (todo §14.2). */
     var folderMenuAt by remember { mutableStateOf<Offset?>(null) }
-    var renaming by remember { mutableStateOf<FileEntry?>(null) }
     var locating by remember { mutableStateOf(false) }
-    renaming?.let { e ->
+    browser.renaming?.let { e ->
         NewItemDialog(
             if (e.isFolder) NewItem.FOLDER else NewItem.FILE, entries,
-            onCreate = { name, onError -> vm.rename(e, name, onDone = { renaming = null }, onError = onError) },
-            onDismiss = { renaming = null },
+            onCreate = { name, onError -> vm.rename(e, name, onDone = { browser.renaming = null }, onError = onError) },
+            onDismiss = { browser.renaming = null },
             renaming = e,
         )
     }
@@ -675,7 +676,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                 // Keys typed right after F10 reach the folder before the dialog's window has the focus: they'd start the filter.
-                if (newItem != null || renaming != null || browser.compressing != null) return@onKeyEvent false
+                if (newItem != null || browser.renaming != null || browser.compressing != null) return@onKeyEvent false
                 val ctrl = ev.isCtrlPressed
                 val shift = ev.isShiftPressed
                 val alt = ev.isAltPressed
@@ -717,7 +718,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     ev.key == Key.F2 && writable && !inRecent -> {
-                        browser.keyTargets().singleOrNull()?.let { renaming = it }
+                        browser.keyTargets().singleOrNull()?.let { browser.renaming = it }
                         true
                     }
                     (ctrl && ev.key == Key.L || ev.key == Key.F6 || alt && ev.key == Key.D) && !remote && !inRecent -> { locating = true; true }

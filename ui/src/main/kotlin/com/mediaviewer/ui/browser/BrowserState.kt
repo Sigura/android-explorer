@@ -80,6 +80,13 @@ class BrowserState(
     /** *Compress*: the items whose archive name and format the dialog asks for. */
     var compressing by mutableStateOf<List<FileEntry>?>(null)
 
+    /** *Rename* (F2, the item menu): the item whose new name the dialog asks for. */
+    var renaming by mutableStateOf<FileEntry?>(null)
+
+    /** Set by the folder view: items here can be renamed, and Ctrl + V pastes here. */
+    var canRename by mutableStateOf(false)
+    var canPaste by mutableStateOf(false)
+
     /**
      * The folder is on an MTP device (todo §9): share, the clipboard, new text files, favourites
      * and editing are left out, and files are fetched before they open. Delete, move, copy and
@@ -337,9 +344,14 @@ class BrowserState(
     /** Delete key and `Ctrl` + C: the selection, or the focused tile. */
     fun keyTargets(): List<FileEntry> = if (selectionMode) selectedEntries() else listOfNotNull(focused)
 
-    /** Entries of an archive to the clipboard: unpacked first (todo §14.12), unless the platform [UiPlatform.takesArchived]. */
+    fun cut(list: List<FileEntry>) = vm.cut(list)
+
+    /** *Paste into folder* in a folder's menu: what Ctrl + V would paste here goes into [folder]. */
+    fun pasteInto(folder: FileEntry) = vm.pasteInto(folder.path)
+
+    /** Entries of an archive to the clipboard: unpacked first (todo §14.12), unless the platform [UiPlatform.copiesFoldersAndArchived]. */
     fun copyArchived(list: List<FileEntry>, platform: UiPlatform) {
-        if (!platform.takesArchived) return vm.copyArchived(list, platform::copyFiles)
+        if (!platform.copiesFoldersAndArchived) return vm.copyArchived(list, platform::copyFiles)
         vm.clearCut()
         platform.copyFiles(list)
     }

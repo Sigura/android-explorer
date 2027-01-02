@@ -152,22 +152,27 @@ class DesktopServices : AppServices {
         if (!clip.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null
         @Suppress("UNCHECKED_CAST")
         val files = clip.getData(DataFlavor.javaFileListFlavor) as List<File>
-        return LocalFiles(files.map { it.path })
+        return LocalFiles(files.map { it.path }, pasted = true)
     }
 }
 
-/** Files of this computer, dropped or pasted: plain paths, copied or moved like the app's own. */
-class LocalFiles(private val paths: List<String>) : DroppedFiles {
+/**
+ * Files of this computer, dropped or pasted: plain paths, copied or moved like the app's own. [pasted] ones that are
+ * already in the folder go in again as `name (1)`, as in Dolphin; dropped ones there are left alone, a drag let go
+ * where it started.
+ */
+class LocalFiles(private val paths: List<String>, private val pasted: Boolean = false) : DroppedFiles {
     override val count: Int get() = paths.size
 
     override fun ownPaths(): List<String> = paths
 
-    // Files already in [destDir] aren't copied (FileOps.transfer), so they don't count.
-    override suspend fun bytes(destDir: String): Long = paths.filter { File(it).parentFile?.canonicalPath != File(destDir).canonicalPath }
-        .sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+    private fun toCopy(destDir: String): List<String> =
+        if (pasted) paths else paths.filter { File(it).parentFile?.canonicalPath != File(destDir).canonicalPath }
+
+    override suspend fun bytes(destDir: String): Long = toCopy(destDir).sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
     override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
-        FileOps.transfer(paths, destDir, move = false, onProgress)
+        FileOps.transfer(toCopy(destDir), destDir, move = false, onProgress, duplicate = pasted)
 }
 
 /** Entries of one archive copied or dragged in this app ([ArchivedSelection]): unpacked into the folder they're pasted in. */

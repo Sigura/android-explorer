@@ -462,10 +462,13 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         // Device folders (todo §9): no share or clipboard, the files aren't on this phone.
         if (!browser.remote) {
             if (platform.canShare) Item(if (many) "Share ${targets.size} items" else "Share", enabled = files > 0) { browser.share(targets) }
-            Item("Copy (Ctrl+C)", enabled = files > 0) { platform.copyFiles(targets) }
+            Item("Copy (Ctrl+C)", enabled = files > 0 || platform.copiesFoldersAndArchived) { platform.copyFiles(targets) }
         } else if (browser.inArchive) {
-            Item("Copy (Ctrl+C)", enabled = files > 0 || platform.takesArchived) { browser.copyArchived(targets, platform) }
+            Item("Copy (Ctrl+C)", enabled = files > 0 || platform.copiesFoldersAndArchived) { browser.copyArchived(targets, platform) }
         }
+        if (browser.canDelete && !browser.inRecent) Item("Cut (Ctrl+X)") { browser.cut(targets) }
+        if (!many && entry.isFolder && browser.canPaste) Item("Paste into folder") { browser.pasteInto(entry) }
+        if (!many && browser.canRename) Item("Rename… (F2)") { browser.renaming = entry }
         if (!browser.remote) Item(if (many) "Copy ${targets.size} paths" else "Copy path") { browser.copyPaths(targets, platform) }
         if (browser.canCompress) Item("Compress…") { browser.compressing = targets }
         // Out of an archive they are unpacked; they move only out of one that can be written (todo §14.12).
