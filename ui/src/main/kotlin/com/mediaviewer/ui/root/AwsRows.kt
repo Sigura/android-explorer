@@ -7,7 +7,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Eject
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
@@ -94,7 +93,7 @@ internal fun AwsInstanceRow(vm: AppViewModel, i: AwsInstance, tint: Color?, host
         else listOfNotNull(copyCommand?.let { "Copy SSH command" to it }, "Refresh" to refresh),
         action = when {
             entry == null && copyCommand != null -> ({ CopySshButton(copyCommand) })
-            mounted -> ({ TipIconButton("Disconnect $entry", onClick = { disconnect() }) { Icon(Icons.Rounded.Eject, contentDescription = null) } })
+            mounted -> ({ EjectButton("Disconnect $entry") { disconnect() } })
             else -> null
         },
     )
@@ -125,7 +124,7 @@ internal fun AwsBucketRow(vm: AppViewModel, profile: String, b: AwsBucket, tint:
             "Refresh" to { vm.refreshAws(true) },
         ),
         action = if (mounted) ({
-            TipIconButton("Disconnect ${AwsMounts.label(b.name)}", onClick = disconnect) { Icon(Icons.Rounded.Eject, contentDescription = null) }
+            EjectButton("Disconnect ${AwsMounts.label(b.name)}", disconnect)
         }) else null,
     )
 }
