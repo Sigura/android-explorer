@@ -44,6 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -265,6 +271,12 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
         title = if (title != null) "$title — Media Viewer" else "Media Viewer",
         state = windowState,
         icon = appIcon,
+        // Ctrl + W closes this window, as in Dolphin; the others stay.
+        onPreviewKeyEvent = { ev ->
+            val close = ev.type == KeyEventType.KeyDown && ev.key == Key.W && ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed
+            if (close) onClose()
+            close
+        },
         // With nothing focused, keys reach only the window.
         onKeyEvent = { ev -> folderKeyFromOutside(vm, ev, arrows = true) },
     ) {
@@ -286,6 +298,7 @@ private fun AppWindowContent(w: AppWindow, onClose: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
     val screen by vm.screen.collectAsState()
@@ -312,11 +325,27 @@ private fun DesktopRoot(vm: AppViewModel, platform: DesktopUiPlatform) {
                     false
                 }
             }
-            // Keys the screens left alone: Escape and Alt + ← go back, as the Back button does on Android.
+            // Keys the screens left alone. In a folder, as in Dolphin (owner, 2027-01-02): Alt + ← and → go back and
+            // forward, and Escape only clears (selection, filter), it never goes up. Elsewhere both go back, as Android's Back.
             .onKeyEvent { ev ->
-                val back = ev.type == KeyEventType.KeyDown && (ev.key == Key.Escape || ev.key == Key.DirectionLeft && ev.isAltPressed)
-                if (back && !platform.back()) vm.back()
-                back
+                if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val inFolder = vm.screen.value is Screen.Folder && vm.overlay.value == null && vm.busy.value == null
+                when {
+                    inFolder && ev.isAltPressed && ev.key == Key.DirectionLeft -> vm.goBack()
+                    inFolder && ev.isAltPressed && ev.key == Key.DirectionRight -> vm.goForward()
+                    ev.key == Key.Escape || ev.key == Key.DirectionLeft && ev.isAltPressed -> if (!platform.back() && !inFolder) vm.back()
+                    else -> return@onKeyEvent false
+                }
+                true
+            }
+            // The mouse's back and forward buttons.
+            .onPointerEvent(PointerEventType.Press) { ev ->
+                if (vm.screen.value !is Screen.Folder || vm.overlay.value != null) return@onPointerEvent
+                when (ev.button) {
+                    PointerButton.Back -> vm.goBack()
+                    PointerButton.Forward -> vm.goForward()
+                    else -> Unit
+                }
             },
     ) {
         // The mini player sits over the root and folder screens, never over the slideshow.

@@ -228,6 +228,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     /** Folders left for another one, newest last: the top bar's Back and `Alt` + ← go through them (owner, 2027-01-01). */
     private val history = ArrayList<String>()
     private var goingBack = false
+    /** Folders Back left, newest last, for [goForward]; any other move to a folder clears them. */
+    private val forward = ArrayList<String>()
+    private var goingForward = false
     private val _canGoBack = MutableStateFlow(false)
     val canGoBack: StateFlow<Boolean> = _canGoBack.asStateFlow()
 
@@ -650,6 +653,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
             history.add(from)
             if (history.size > MAX_HISTORY) history.removeAt(0)
             _canGoBack.value = true
+            if (!goingForward) forward.clear()
         }
         _listing.value?.let { if (it.path != path) it.close() }
         val current = _listing.value
@@ -728,11 +732,24 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val to = generateSequence { history.removeLastOrNull() }.firstOrNull { it != here }
         _canGoBack.value = history.isNotEmpty()
         if (to == null) return
+        if (here != null) forward.add(here)
         goingBack = true
         try {
             if (MtpPaths.isMtp(to)) openRemembered(to, focus = here) else openFolder(to, focus = here)
         } finally {
             goingBack = false
+        }
+    }
+
+    /** Forward again to the folder [goBack] left (`Alt` + →, the mouse's forward button). */
+    fun goForward() {
+        val here = _listing.value?.path
+        val to = generateSequence { forward.removeLastOrNull() }.firstOrNull { it != here } ?: return
+        goingForward = true
+        try {
+            if (MtpPaths.isMtp(to)) openRemembered(to, focus = null) else openFolder(to)
+        } finally {
+            goingForward = false
         }
     }
 

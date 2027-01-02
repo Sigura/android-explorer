@@ -438,6 +438,15 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             vm.folderListFocused = false
         }
     }
+    // A folder that opens takes the keys (owner, 2027-01-02): in a new window nothing had the focus, so Ctrl + N
+    // and the rest waited for a click. A focus target set for it ([AppViewModel.setFocusTarget]) moves on to its tile.
+    LaunchedEffect(listing.path) {
+        if (isTv) return@LaunchedEffect
+        try {
+            rootFocus.requestFocus()
+        } catch (e: IllegalStateException) {
+        }
+    }
     LaunchedEffect(Unit) {
         vm.folderFocus.collect {
             // Back on the item it left (→ from the side panel), if it's still listed; else the first one in sight.

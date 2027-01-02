@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -121,6 +122,7 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
             before[0] = screen
         }
         val panelFocus = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
         LaunchedEffect(Unit) {
             vm.panelFocus.collect { panelFocus.requestFocus() }
         }
@@ -136,18 +138,25 @@ fun WithHomePanel(vm: AppViewModel, screen: Screen, content: @Composable () -> U
                         .width(width)
                         .fillMaxHeight()
                         .onFocusChanged { panelFocused = it.hasFocus }
-                        // → goes back to the folder, where ← from its first column came from (owner, 2027-01-02).
+                        // Only ← and → change between the panel and the folder (owner, 2027-01-02): → goes back to the
+                        // folder, ↑ ↓ ← move within the panel and are taken here even at its ends, or the window's own
+                        // handler ([folderKeyFromOutside]) would hand them to the folder.
                         .onKeyEvent { ev ->
-                            val back = ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight && screen is Screen.Folder &&
-                                !ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed && !ev.isMetaPressed
-                            if (back) vm.focusFolder()
-                            back
+                            val plain = !ev.isCtrlPressed && !ev.isAltPressed && !ev.isShiftPressed && !ev.isMetaPressed
+                            if (ev.type != KeyEventType.KeyDown || !plain) return@onKeyEvent false
+                            when (ev.key) {
+                                Key.DirectionRight -> if (screen is Screen.Folder) vm.focusFolder() else focusManager.moveFocus(FocusDirection.Right)
+                                Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                                Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                                Key.DirectionLeft -> focusManager.moveFocus(FocusDirection.Left)
+                                else -> return@onKeyEvent false
+                            }
+                            true
                         }
                         .focusRequester(panelFocus)
                         .focusRestorer()
-                        // ↑ and ↓ stay in the panel: past its last item the search would land on the folder's tiles.
                         .focusProperties {
-                            onExit = { if (requestedFocusDirection == FocusDirection.Down || requestedFocusDirection == FocusDirection.Up) cancelFocusChange() }
+                            onExit = { if (requestedFocusDirection in PANEL_ARROWS) cancelFocusChange() }
                         }
                         .focusGroup(),
                 ) { RootScreen(vm, inPanel = true) }
@@ -213,6 +222,9 @@ fun folderKeyFromOutside(vm: AppViewModel, ev: KeyEvent, arrows: Boolean): Boole
 }
 
 private val ARROWS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
+
+/** Arrows that never take the focus out of the side panel; Tab still does. */
+private val PANEL_ARROWS = setOf(FocusDirection.Up, FocusDirection.Down, FocusDirection.Left)
 
 /** Wide enough to catch with a finger; the line under it is one pixel. */
 private val PANEL_EDGE = 12.dp
