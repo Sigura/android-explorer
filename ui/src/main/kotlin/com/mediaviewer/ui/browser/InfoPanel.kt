@@ -103,6 +103,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.mediaviewer.data.fs.Archives
@@ -164,6 +169,7 @@ fun InfoPanel(
         when {
             TextPages.previews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> TextPreview(entry, inner, h) }
             pdfPreviews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> PdfPreview(entry, inner, h) }
+            treePreviews(entry) -> ResizablePreview(inner, previewDp, onPreviewDp) { h -> ArchiveTree(entry, inner, h) }
             else -> Preview(entry, gate, inner)
         }
         if (entry.type == MediaType.VIDEO || entry.other == OtherKind.AUDIO) {
@@ -304,6 +310,82 @@ private const val MIN_RATIO = 3f / 4f
 /** PDFs on this computer or phone; ones in archives and on devices keep their picture. */
 private fun pdfPreviews(e: FileEntry): Boolean =
     e.type == MediaType.OTHER && e.other == OtherKind.PDF && !MtpPaths.isMtp(e.path) && !Archives.isInside(e.path)
+
+/** Archives on this computer or phone; ones inside archives and on devices keep their picture. */
+private fun treePreviews(e: FileEntry): Boolean = Archives.isArchive(e) && !MtpPaths.isMtp(e.path) && !Archives.isInside(e.path)
+
+/**
+ * An archive's contents in the information panel (owner, 2027-01-02): its tree, each folder followed by what it
+ * holds, with sizes and dates as in the details view. Read once the selection has rested.
+ */
+@Composable
+private fun ArchiveTree(entry: FileEntry, width: Dp, height: Dp) {
+    var failed by remember(entry.path) { mutableStateOf(false) }
+    val rows by produceState<List<Archives.TreeRow>?>(null, entry.path, entry.mtime) {
+        delay(PREVIEW_SETTLE_MS)
+        value = withContext(Dispatchers.IO) { Archives.tree(entry.path, TREE_MAX) }.also { failed = it == null }.orEmpty()
+    }
+    val list = rememberLazyListState()
+    val bars = rememberScrolling(list.isScrollInProgress)
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val dates = width >= 320.dp
+    Box(Modifier.width(width).height(height).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))) {
+        val shown = rows
+        when {
+            shown == null -> Text("Reading…", Modifier.align(Alignment.Center), color = dim)
+            failed -> Text("Can't be read", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.error)
+            shown.isEmpty() -> Text("Empty archive", Modifier.align(Alignment.Center), color = dim)
+        }
+        if (!shown.isNullOrEmpty()) Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text("Name", style = MaterialTheme.typography.labelMedium, color = dim, modifier = Modifier.weight(1f))
+                Text("Size", style = MaterialTheme.typography.labelMedium, color = dim, textAlign = TextAlign.End, modifier = Modifier.width(TREE_SIZE_W))
+                if (dates) Text("Modified", style = MaterialTheme.typography.labelMedium, color = dim, modifier = Modifier.width(TREE_DATE_W).padding(start = 8.dp))
+            }
+            HorizontalDivider()
+            SelectionContainer {
+                LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), modifier = Modifier.fillMaxSize()) {
+                    items(shown) { r ->
+                        Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width((r.depth * 12).dp))
+                            Icon(
+                                if (r.item.dir) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
+                                contentDescription = null,
+                                tint = dim,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                r.item.name.substringAfterLast('/'),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                            )
+                            Text(TextFormat.size(r.size), style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.width(TREE_SIZE_W))
+                            if (dates) Text(
+                                if (r.item.mtime > 0) TREE_DATE.format(Date(r.item.mtime)) else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = dim,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(TREE_DATE_W).padding(start = 8.dp),
+                            )
+                        }
+                    }
+                    if (shown.size >= TREE_MAX) item {
+                        Text("Only the first ${"%,d".format(TREE_MAX)} entries", style = MaterialTheme.typography.bodySmall, color = dim, modifier = Modifier.padding(vertical = 4.dp))
+                    }
+                }
+            }
+        }
+        if (!shown.isNullOrEmpty()) PreviewScrollBar(list, shown.size.toFloat(), bars, Modifier.align(Alignment.TopEnd).offset(x = 10.dp))
+    }
+}
+
+private const val TREE_MAX = 20_000
+private val TREE_SIZE_W = 72.dp
+private val TREE_DATE_W = 128.dp
+private val TREE_DATE: DateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
 
 /**
  * A text or PDF preview of [width], with a bottom edge that drags it taller or shorter (owner, 2027-01-01), as the
