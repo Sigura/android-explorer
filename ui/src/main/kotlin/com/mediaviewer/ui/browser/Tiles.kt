@@ -66,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
@@ -272,6 +273,8 @@ fun TileFrame(
             .then(if (marked) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .then(if (entry != null && browser.reorderTarget == entry.path) Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary, shape) else Modifier)
             .clip(shape)
+            // Cut with Ctrl + X and not pasted yet: faded, as in Dolphin.
+            .then(if (entry != null && entry.path in browser.cutPaths) Modifier.alpha(0.5f) else Modifier)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .pointerHoverIcon(PointerIcon.Hand)
             .tileHover(input)
@@ -466,7 +469,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         } else if (browser.inArchive) {
             Item("Copy (Ctrl+C)", enabled = files > 0 || platform.copiesFoldersAndArchived) { browser.copyArchived(targets, platform) }
         }
-        if (browser.canDelete && !browser.inRecent) Item("Cut (Ctrl+X)") { browser.cut(targets) }
+        if (browser.canDelete && !browser.inRecent) Item("Cut (Ctrl+X)") { browser.cut(targets, platform) }
         if (!many && entry.isFolder && browser.canPaste) Item("Paste into folder") { browser.pasteInto(entry) }
         if (!many && browser.canRename) Item("Rename… (F2)") { browser.renaming = entry }
         if (!browser.remote) Item(if (many) "Copy ${targets.size} paths" else "Copy path") { browser.copyPaths(targets, platform) }

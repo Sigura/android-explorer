@@ -65,6 +65,7 @@ import java.text.DateFormat
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.SystemFlavorMap
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.dnd.DnDConstants
@@ -167,9 +168,15 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
 
     override fun copyFiles(entries: List<FileEntry>) {
         archived(entries)?.let { return Toolkit.getDefaultToolkit().systemClipboard.setContents(it, null) }
-        val files = entries.filter { !it.isFolder }.map { File(it.path) }
+        val files = entries.map { File(it.path) }.filter { it.exists() }
         if (files.isEmpty()) return
         Toolkit.getDefaultToolkit().systemClipboard.setContents(FileSelection(files), null)
+    }
+
+    override fun cutFiles(entries: List<FileEntry>, onLost: () -> Unit) {
+        val files = entries.map { File(it.path) }.filter { it.exists() }
+        if (files.isEmpty()) return
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(FileSelection(files, cut = true)) { _, _ -> onLost() }
     }
 
     /**
@@ -426,20 +433,29 @@ object Terminals {
     }
 }
 
-/** Files on the clipboard as a file list and as `text/uri-list`, which file managers paste. */
-private class FileSelection(private val files: List<File>) : Transferable {
-    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(DataFlavor.javaFileListFlavor, URI_LIST)
+/**
+ * Files on the clipboard as a file list and as `text/uri-list`, which file managers paste. A [cut] also carries
+ * KDE's cut mark, so Dolphin moves them when it pastes.
+ */
+internal class FileSelection(private val files: List<File>, val cut: Boolean = false) : Transferable {
+    override fun getTransferDataFlavors(): Array<DataFlavor> =
+        if (cut) arrayOf(DataFlavor.javaFileListFlavor, URI_LIST, KDE_CUT) else arrayOf(DataFlavor.javaFileListFlavor, URI_LIST)
 
     override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor in transferDataFlavors
 
-    override fun getTransferData(flavor: DataFlavor): Any = when (flavor) {
-        DataFlavor.javaFileListFlavor -> files
-        URI_LIST -> files.joinToString("\r\n") { it.toURI().toString() }
+    override fun getTransferData(flavor: DataFlavor): Any = when {
+        flavor == DataFlavor.javaFileListFlavor -> files
+        flavor == URI_LIST -> files.joinToString("\r\n") { it.toURI().toString() }
+        flavor == KDE_CUT && cut -> java.io.ByteArrayInputStream("1".toByteArray())
         else -> throw UnsupportedFlavorException(flavor)
     }
 
     companion object {
         val URI_LIST = DataFlavor("text/uri-list;class=java.lang.String")
+        private val KDE_CUT = DataFlavor("application/x-kde-cutselection;class=java.io.InputStream").also {
+            // AWT offers other apps only the formats its flavour map names.
+            (SystemFlavorMap.getDefaultFlavorMap() as? SystemFlavorMap)?.addUnencodedNativeForFlavor(it, "application/x-kde-cutselection")
+        }
     }
 }
 

@@ -48,6 +48,9 @@ interface UiPlatform {
      */
     val copiesFoldersAndArchived: Boolean get() = false
 
+    /** `Ctrl` + X: [entries] on the system clipboard as a cut; [onLost] runs once something else replaces them there. */
+    fun cutFiles(entries: List<FileEntry>, onLost: () -> Unit) {}
+
     /** A drag of [entries] that other apps can accept; called while the mouse button is still down. */
     fun startFileDrag(entries: List<FileEntry>)
 
