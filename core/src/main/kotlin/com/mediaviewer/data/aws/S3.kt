@@ -136,7 +136,11 @@ class S3Body private constructor(private val bytes: ByteArray?, private val file
     }
 }
 
-/** [S3Http] over `HttpURLConnection`. Redirects are not followed: a request signed for one region fails in another. */
+/**
+ * [S3Http] over `HttpURLConnection`. Redirects are not followed: a request signed for one region fails in another.
+ * An answer read to its end leaves the connection to the JDK's keep-alive cache, so the next request skips the TLS
+ * handshake; only a failed one is disconnected.
+ */
 object UrlS3Http : S3Http {
     override fun send(method: String, url: String, headers: Map<String, String>, body: S3Body?): S3Response {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -156,8 +160,9 @@ object UrlS3Http : S3Http {
             val answer = if (method == "HEAD" || stream == null) ByteArray(0) else stream.use { it.readBytes() }
             val h = c.headerFields.entries.mapNotNull { (k, v) -> k?.lowercase()?.let { it to v.joinToString(",") } }.toMap()
             return S3Response(status, h, answer)
-        } finally {
+        } catch (e: IOException) {
             c.disconnect()
+            throw e
         }
     }
 }
