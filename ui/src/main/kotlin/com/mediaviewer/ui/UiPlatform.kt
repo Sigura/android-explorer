@@ -72,6 +72,9 @@ interface UiPlatform {
     /** `Ctrl` + N: a second window at [path]; false where there are no app windows (on Android it then makes a new file). */
     fun newWindow(path: String): Boolean
 
+    /** Whether [newWindow] opens one: the folder menu's *Open in new window* and a middle click need it. */
+    val opensWindows: Boolean get() = false
+
     /** `Shift` + F4: a terminal in [dir]; false when none could be started. */
     fun openTerminal(dir: String): Boolean
 

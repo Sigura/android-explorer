@@ -299,6 +299,7 @@ fun TileFrame(
                     if (currentEntry != null) menuAt = p
                 },
                 onDragOut = { currentEntry?.let { platform.startFileDrag(browser.targets(it)) } },
+                onMiddleClick = { currentEntry?.takeIf { it.isFolder }?.let { platform.newWindow(it.path) } },
                 onLongPress = {
                     currentEntry?.let { e ->
                         // Recent source folders can't be selected: a long press opens their menu, as a right-click does.
@@ -437,6 +438,7 @@ private fun TileMenu(entry: FileEntry, browser: BrowserState, offset: DpOffset, 
         fun Item(label: String, enabled: Boolean = true, action: () -> Unit) =
             DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { onDismiss(); action() })
         if (!many) Item("Open") { if (browser.selectionMode) browser.open(entry) else onOpen() }
+        if (!many && entry.isFolder && platform.opensWindows && !RecentPaths.isRecent(entry.path)) Item("Open in new window") { platform.newWindow(entry.path) }
         // A source folder of the recent files (todo §12.1) is not a real folder: only the one it stands for, if any.
         if (RecentPaths.isRecent(entry.path)) {
             Item("Select its files") { browser.selectFilesOf(entry) }
