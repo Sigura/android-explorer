@@ -25,8 +25,10 @@ fun interface FolderPages {
 object PagedListing {
     const val DEFAULT_LIMIT = 25_000
 
-    /** The choices in Settings; 0 lists everything. */
-    val LIMITS = listOf(1_000, 10_000, DEFAULT_LIMIT, 100_000, 0)
+    /** The choices in Settings, beside a number of one's own within [MIN_LIMIT]..[MAX_LIMIT]. */
+    val LIMITS = listOf(10_000, DEFAULT_LIMIT, 50_000, 100_000)
+    const val MIN_LIMIT = 1_000
+    const val MAX_LIMIT = 10_000_000
 
     /** Entries listed before a folder stops and offers more; 0: no limit. Set from the settings. */
     @Volatile var limit: Int = DEFAULT_LIMIT
