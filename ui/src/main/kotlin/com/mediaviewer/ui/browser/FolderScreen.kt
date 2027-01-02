@@ -455,7 +455,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     LaunchedEffect(Unit) {
         vm.folderFocus.collect {
             // Back on the item it left (→ from the side panel), if it's still listed; else the first one in sight.
-            val left = browser.focused?.path?.takeIf { p -> browser.entries.any { it.path == p } }
+            val left = browser.current?.path?.takeIf { p -> browser.entries.any { it.path == p } }
             if (!gridHasFocus) (left ?: grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: firstKey())?.let(vm::setFocusTarget)
         }
     }
@@ -1686,7 +1686,10 @@ private fun SelectionBar(browser: BrowserState, remote: Boolean, recent: Boolean
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TipIconButton("Cancel (Esc)", onClick = browser::clearSelection) { Icon(Icons.Rounded.Close, contentDescription = "Cancel") }
-            Text("${browser.selection.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            // Actions take only what's in sight; ones the filter hides stay selected for when it's cleared.
+            val shown = browser.selectedEntries().size
+            val hidden = browser.selection.size - shown
+            Text(if (hidden > 0) "$shown selected · $hidden hidden by the filter" else "$shown selected", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             // Selected favourites: one tap per step (README §2, "Favourite files"); Select all moves to ⋮.
             val placeable = browser.canPlace()
             if (placeable) {

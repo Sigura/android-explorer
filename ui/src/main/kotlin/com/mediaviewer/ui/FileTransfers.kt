@@ -410,7 +410,7 @@ internal class FileTransfers(private val vm: AppViewModel) {
                 release()
             }
             DropRules.Action.MOVE -> moveDropped(plan, destDir, release)
-            DropRules.Action.COPY -> copyWithSummary(destDir, files.count, move = false, quietIfNothing = true, after = release, bytes = { files.bytes(destDir) }) { progress ->
+            DropRules.Action.COPY -> copyWithSummary(destDir, files.count, move = files.moves, quietIfNothing = true, after = release, bytes = { files.bytes(destDir) }) { progress ->
                 files.copyIn(destDir, progress)
             }
         }
@@ -458,6 +458,8 @@ internal class FileTransfers(private val vm: AppViewModel) {
      * `file://` URIs, our own `Ctrl` + C included — are copied into [destDir] like a drop.
      */
     fun pasteInto(destDir: String) {
+        // A copy made in another app since the cut (Linux may tell of the lost clipboard late) wins over it.
+        if (_cut.value.isNotEmpty() && !vm.services.clipboardHoldsCut(_cut.value.map { it.path })) _cut.value = emptyList()
         val cut = _cut.value
         if (cut.isNotEmpty()) {
             _cut.value = emptyList()

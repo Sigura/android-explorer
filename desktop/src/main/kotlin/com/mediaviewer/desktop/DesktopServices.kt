@@ -160,7 +160,16 @@ class DesktopServices : AppServices {
         if (!clip.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null
         @Suppress("UNCHECKED_CAST")
         val files = clip.getData(DataFlavor.javaFileListFlavor) as List<File>
-        return LocalFiles(files.map { it.path })
+        // Cut in Dolphin: moved, as Dolphin itself would.
+        return LocalFiles(files.map { it.path }, move = FileSelection.kdeCut(contents))
+    }
+
+    override fun clipboardHoldsCut(paths: List<String>): Boolean {
+        // Only real files go on the clipboard ([DesktopPlatform.cutFiles]); a cut of archive entries is the app's own.
+        val files = paths.filter { File(it).exists() }.toSet()
+        if (files.isEmpty()) return true
+        val contents = Toolkit.getDefaultToolkit().systemClipboard.getContents(null) as? FileSelection ?: return false
+        return contents.cut && contents.files.map { it.path }.toSet() == files
     }
 }
 
@@ -170,6 +179,8 @@ class DesktopServices : AppServices {
  */
 class LocalFiles(private val paths: List<String>, private val move: Boolean = false) : DroppedFiles {
     override val count: Int get() = paths.size
+
+    override val moves: Boolean get() = move
 
     override fun ownPaths(): List<String> = paths
 

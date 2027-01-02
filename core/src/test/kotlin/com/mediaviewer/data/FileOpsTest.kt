@@ -79,6 +79,26 @@ class FileOpsTest {
     }
 
     @Test
+    fun `a moved link to a folder never merges what it leads to, and a link back to the source is left alone`() = runBlocking {
+        val real = tmp.newFolder("real").apply { File(this, "keep.txt").writeText("k") }
+        val from = tmp.newFolder("links")
+        val link = File(from, "A")
+        Files.createSymbolicLink(link.toPath(), real.toPath())
+        val to = tmp.newFolder("dest")
+        File(to, "A").mkdirs()
+        val r = FileOps.transfer(listOf(link.path), to.path, move = true, { _, _, _ -> })
+        assertEquals(listOf(link.path to "a folder of that name is in the way"), r.failed)
+        assertEquals(listOf("keep.txt"), real.list()!!.toList())
+        assertTrue(Files.isSymbolicLink(link.toPath()))
+
+        val back = tmp.newFolder("back")
+        Files.createSymbolicLink(File(back, "real").toPath(), real.toPath())
+        val r2 = FileOps.transfer(listOf(real.path), back.path, move = true, { _, _, _ -> })
+        assertEquals(emptyList<Pair<String, String>>(), r2.failed)
+        assertEquals("k", File(real, "keep.txt").readText())
+    }
+
+    @Test
     fun `a folder copied or moved onto one of its name merges into it, and its files replace theirs`() = runBlocking {
         for (move in listOf(false, true)) {
             val from = tmp.newFolder("from-$move")

@@ -301,7 +301,10 @@ fun TileFrame(
                 onDragOut = { currentEntry?.let { platform.startFileDrag(browser.targets(it)) } },
                 onMiddleClick = { currentEntry?.takeIf { it.isFolder }?.let { platform.newWindow(it.path) } },
                 // With a selection too: it waits in this folder ([AppViewModel.leaveSelection]) while the user goes elsewhere.
-                onDoubleClick = { currentEntry?.let { browser.open(it, anyway = true) } ?: browser.goUp() },
+                onDoubleClick = {
+                    browser.undoClickClear()
+                    currentEntry?.let { browser.open(it, anyway = true) } ?: browser.goUp()
+                },
                 onLongPress = {
                     currentEntry?.let { e ->
                         // Recent source folders can't be selected: a long press opens their menu, as a right-click does.

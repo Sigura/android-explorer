@@ -261,7 +261,9 @@ class BrowserState(
     /**
      * A desktop mouse click (README §2, "Desktops"); the double-click that opens a file or folder is the tile's.
      * A plain click only focuses the item, which becomes where `Shift` + arrows start ([extendTo]); folders
-     * too, and in selection mode too, so a double-click still opens (owner, 2027-01-02). `Ctrl` + click toggles, `Shift` + click
+     * too (owner, 2027-01-02). With a selection it also clears it, as in Dolphin, so Delete never acts on items
+     * out of sight; a double-click brings it back ([undoClickClear]) and opens, and the selection waits in its folder.
+     * `Ctrl` + click toggles, `Shift` + click
      * adds a range ([selectRangeTo]). Returns whether the click did something at once, so the second
      * click of a double-click is left alone.
      */
@@ -272,9 +274,18 @@ class BrowserState(
             placing -> placeBefore(e).let { true }
             else -> false
         }
+        clearedByClick = if (!ctrl && !shift && !placing && selection.isNotEmpty()) selection.also { selection = emptySet() } else null
         rangeAnchor = e.path
         rangeBase = selection
         return acted
+    }
+
+    private var clearedByClick: Set<String>? = null
+
+    /** The second click of a double-click: the selection the first one cleared comes back, to be left in this folder. */
+    fun undoClickClear() {
+        clearedByClick?.let { selection = it }
+        clearedByClick = null
     }
 
     /**
