@@ -420,7 +420,9 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
         )
     }
 
-    LaunchedEffect(entries) { browser.prune(entries) }
+    // Only files gone from the folder leave the selection (owner, 2027-01-02): not ones the filter hides, nor ones a
+    // listing still loading hasn't reached yet, so files added or removed meanwhile don't disturb the rest of it.
+    LaunchedEffect(listed, status) { if (status == FolderListing.Status.DONE) browser.prune(listed) }
     LaunchedEffect(status) { if (status == FolderListing.Status.DONE) browser.restoreSelection() }
     // Back leaves selection mode first, instead of going up and losing the selection.
     platform.BackHandler(enabled = browser.selectionMode) { browser.clearSelection() }

@@ -487,7 +487,8 @@ class BrowserState(
             vm.saveSelection(folder, selection)
             return
         }
-        val paths = entries.mapTo(HashSet()) { it.path }
+        // Against the whole listing, not what a filter shows: hidden ones stay selected.
+        val paths = (vm.listing.value?.entries?.value ?: entries).mapTo(HashSet()) { it.path }
         selection = saved.filterTo(LinkedHashSet()) { it in paths }
     }
 
