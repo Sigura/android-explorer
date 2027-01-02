@@ -245,7 +245,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // Dolphin's filter bar (Ctrl + I, or typing): plain text or a regular expression, matched off the UI thread.
     // A filter pinned here (owner, 2027-01-01) is back whenever the folder opens, for a day or until unpinned.
     val pin = remember(listing.path) { settings.pinnedFilter?.takeIf { it.appliesTo(listing.path, System.currentTimeMillis()) } }
-    var filter by remember(listing.path) { mutableStateOf(pin?.text.orEmpty()) }
+    var filter by remember(listing.path) { mutableStateOf(vm.takeReloadFilter(listing.path)?.takeIf { it.isNotEmpty() } ?: pin?.text.orEmpty()) }
     var filterRegex by remember { mutableStateOf(false) }
     LaunchedEffect(listing.path) { if (pin != null) filterRegex = pin.regex }
     var filterBar by remember(listing.path) { mutableStateOf(pin != null) }
@@ -440,6 +440,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     DisposableEffect(listing.path) {
         onDispose {
             vm.leaveSelection(listing.path, browser.selection)
+            vm.leaveFocus(listing.path, browser.current?.path)
             vm.folderListFocused = false
         }
     }
@@ -726,7 +727,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     (ctrl && ev.key == Key.L || ev.key == Key.F6 || alt && ev.key == Key.D) && (!remote || inArchive) && !inRecent -> { locating = true; true }
-                    ev.key == Key.F5 -> vm.reload().let { true }
+                    ev.key == Key.F5 -> vm.reload(browser.current?.path, filter).let { true }
                     ev.key == Key.F9 -> vm.toggleHomePanel().let { true }
                     ctrl && (ev.key == Key.One || ev.key == Key.Two) -> vm.settingsStore.update { it.copy(detailsView = ev.key == Key.Two) }.let { true }
                     ctrl && ev.key == Key.Three && !remote && !inRecent && canCount -> vm.toggleDiskUsage().let { true }
