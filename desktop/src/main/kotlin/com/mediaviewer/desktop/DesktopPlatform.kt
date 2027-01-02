@@ -273,6 +273,8 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
     override fun isMenuKey(event: KeyEvent): Boolean =
         (event.nativeKeyEvent as? java.awt.event.KeyEvent)?.keyCode == java.awt.event.KeyEvent.VK_CONTEXT_MENU
 
+    override val opensWindows: Boolean get() = true
+
     override fun newWindow(path: String): Boolean {
         onNewWindow(path)
         return true

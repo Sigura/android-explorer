@@ -22,6 +22,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -141,6 +142,8 @@ fun Modifier.tileGestures(
     onContextMenu: (Offset) -> Unit = {},
     onDragOut: () -> Unit = {},
     onLongPress: () -> Unit = onSelect,
+    /** The mouse's middle button (desktop clicks): a folder opens in a new window, as a new tab in Dolphin. */
+    onMiddleClick: () -> Unit = {},
 ): Modifier = pointerInput(scrubbable) {
     var lastToggle = 0L
     var lastFocusClick = 0L
@@ -148,6 +151,11 @@ fun Modifier.tileGestures(
         val down = awaitAnyButtonDown()
         val mouse = down.type == PointerType.Mouse
         val desktopClick = mouse && desktop()
+        if (desktopClick && currentEvent.buttons.isTertiaryPressed) {
+            down.consume()
+            if (waitForUpOrCancellation() != null) onMiddleClick()
+            return@awaitEachGesture
+        }
         if (mouse && currentEvent.buttons.isSecondaryPressed) {
             down.consume()
             if (desktopClick) onContextMenu(down.position) else onSelect()
