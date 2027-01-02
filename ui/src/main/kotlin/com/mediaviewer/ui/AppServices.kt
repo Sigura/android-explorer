@@ -82,6 +82,9 @@ interface AppServices {
 
     /** The files on the clipboard, or null when it holds none. */
     fun clipboardFiles(): DroppedFiles?
+
+    /** Whether the clipboard still holds this app's cut of [paths]; false once anything else was copied since. */
+    fun clipboardHoldsCut(paths: List<String>): Boolean = true
 }
 
 /** Files dropped or pasted into the app, from another app or this one. */
@@ -95,6 +98,9 @@ interface DroppedFiles {
     suspend fun bytes(destDir: String): Long?
 
     suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result
+
+    /** [copyIn] moves them (a cut pasted here), so the summary says "Moved". */
+    val moves: Boolean get() = false
 }
 
 /** Values kept through process death (Android's `SavedStateHandle`). */

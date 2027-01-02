@@ -439,7 +439,7 @@ object Terminals {
  * Files on the clipboard as a file list and as `text/uri-list`, which file managers paste. A [cut] also carries
  * KDE's cut mark, so Dolphin moves them when it pastes.
  */
-internal class FileSelection(private val files: List<File>, val cut: Boolean = false) : Transferable {
+internal class FileSelection(val files: List<File>, val cut: Boolean = false) : Transferable {
     override fun getTransferDataFlavors(): Array<DataFlavor> =
         if (cut) arrayOf(DataFlavor.javaFileListFlavor, URI_LIST, KDE_CUT) else arrayOf(DataFlavor.javaFileListFlavor, URI_LIST)
 
@@ -454,10 +454,18 @@ internal class FileSelection(private val files: List<File>, val cut: Boolean = f
 
     companion object {
         val URI_LIST = DataFlavor("text/uri-list;class=java.lang.String")
-        private val KDE_CUT = DataFlavor("application/x-kde-cutselection;class=java.io.InputStream").also {
-            // AWT offers other apps only the formats its flavour map names.
-            (SystemFlavorMap.getDefaultFlavorMap() as? SystemFlavorMap)?.addUnencodedNativeForFlavor(it, "application/x-kde-cutselection")
+        val KDE_CUT = DataFlavor("application/x-kde-cutselection;class=java.io.InputStream").also {
+            // AWT offers other apps, and reads from them, only the formats its flavour map names.
+            (SystemFlavorMap.getDefaultFlavorMap() as? SystemFlavorMap)?.let { map ->
+                map.addUnencodedNativeForFlavor(it, "application/x-kde-cutselection")
+                map.addFlavorForUnencodedNative("application/x-kde-cutselection", it)
+            }
         }
+
+        /** Files Dolphin (or another KDE app) cut: it marks them with "1". */
+        fun kdeCut(contents: Transferable?): Boolean =
+            contents?.isDataFlavorSupported(KDE_CUT) == true &&
+                (contents.getTransferData(KDE_CUT) as? java.io.InputStream)?.use { it.readBytes() }?.decodeToString()?.trim() == "1"
     }
 }
 

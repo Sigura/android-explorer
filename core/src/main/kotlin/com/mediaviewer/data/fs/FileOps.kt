@@ -131,8 +131,10 @@ object FileOps {
                 // A name that is taken is merged into (owner, 2027-01-02): folders take what they don't have, files are
                 // replaced; never a `name (1)` copy. Only a file and a folder of one name can't be merged.
                 val target = File(dest, src.name)
-                if (target.exists() && target.isDirectory != src.isDirectory) {
-                    failed.add(path to if (target.isDirectory) "a folder of that name is in the way" else "a file of that name is in the way")
+                // A link in the destination that leads back to the source: it's already there.
+                if (target.exists() && target.canonicalPath == src.canonicalPath) continue
+                if (target.exists() && realDir(target) != realDir(src)) {
+                    failed.add(path to if (realDir(target)) "a folder of that name is in the way" else "a file or link of that name is in the way")
                     continue
                 }
                 val bytes = if (move) src.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
@@ -184,14 +186,19 @@ object FileOps {
      * file of the name. False when a rename fails (another drive); what moved stays moved, and the rest is still in [src].
      */
     private fun renameMerging(src: File, target: File): Boolean {
-        if (!target.exists() || src.isFile && target.isFile) return src.renameTo(target)
-        if (!src.isDirectory || !target.isDirectory) return false
+        // A link moves as the link, never as what it leads to.
+        if (!target.exists() || !realDir(src) && !realDir(target)) return src.renameTo(target)
+        if (!realDir(src) || !realDir(target)) return false
         for (child in src.listFiles() ?: return false) if (!renameMerging(child, File(target, child.name))) return false
         return src.delete()
     }
 
+    /** A folder, not a link to one. */
+    private fun realDir(f: File): Boolean = Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+
     /** [src] copied to [target]: merged into a folder that is there, over a file that is there. */
     private suspend fun copyRecursively(src: File, target: File) {
+        if (target.exists() && target.canonicalPath == src.canonicalPath) return
         if (src.isDirectory) {
             if (!target.isDirectory && !target.mkdirs()) throw IllegalStateException("can't create ${target.name}")
             for (child in src.listFiles() ?: emptyArray()) copyRecursively(child, File(target, child.name))
