@@ -112,6 +112,8 @@ object FileOps {
         onProgress: (index: Int, total: Int, name: String) -> Unit,
         /** A moved source and where it is now (todo §11.3: *Undo* of a move moves it back). */
         onMoved: (source: String, target: File) -> Unit = { _, _ -> },
+        /** A copy into the source's own folder goes in as `name (1).ext` (a paste there), instead of failing. */
+        duplicate: Boolean = false,
     ): Result {
         val dest = File(destDir)
         val failed = ArrayList<Pair<String, String>>()
@@ -126,7 +128,7 @@ object FileOps {
                     failed.add(path to "can't put a folder inside itself")
                     continue
                 }
-                if (src.parentFile?.canonicalPath == dest.canonicalPath) {
+                if (src.parentFile?.canonicalPath == dest.canonicalPath && (move || !duplicate)) {
                     failed.add(path to "already in this folder")
                     continue
                 }

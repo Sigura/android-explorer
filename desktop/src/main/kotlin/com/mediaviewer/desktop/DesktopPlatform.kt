@@ -163,7 +163,7 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
         Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(path), null)
     }
 
-    override val takesArchived: Boolean get() = true
+    override val copiesFoldersAndArchived: Boolean get() = true
 
     override fun copyFiles(entries: List<FileEntry>) {
         archived(entries)?.let { return Toolkit.getDefaultToolkit().systemClipboard.setContents(it, null) }

@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
@@ -67,6 +68,18 @@ class FileOpsTest {
     private fun link(at: java.io.File, to: java.io.File) = Files.createSymbolicLink(at.toPath(), to.toPath())
 
     private fun gone(f: java.io.File) = !Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+
+    @Test
+    fun `a copy pasted into its own folder goes in under a free name, and without duplicate it fails`() = runBlocking {
+        val dir = tmp.newFolder("here")
+        val src = File(dir, "a.txt").apply { writeText("x") }
+        val refused = FileOps.transfer(listOf(src.path), dir.path, move = false, { _, _, _ -> })
+        assertEquals(listOf(src.path to "already in this folder"), refused.failed)
+        val r = FileOps.transfer(listOf(src.path), dir.path, move = false, { _, _, _ -> }, duplicate = true)
+        assertEquals(1, r.done)
+        assertEquals("x", File(dir, "a (1).txt").readText())
+        assertEquals("x", src.readText())
+    }
 
     @Test
     fun `a deleted folder takes its links with it, and what they point to stays`() {
