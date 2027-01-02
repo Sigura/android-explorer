@@ -683,7 +683,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                 val shift = ev.isShiftPressed
                 val alt = ev.isAltPressed
                 val typed = typedText(ev)
-                val canMake = makeIn != null && !browser.selectionMode
+                val canMake = makeIn != null
                 // Keys as in Dolphin (README §2, "Desktops"); letters and digits without Ctrl or Alt filter the folder.
                 when {
                     typed != null && (typed != " " || filtering) && !browser.placing && !browser.arranging -> {
@@ -754,7 +754,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     ctrl && ev.key == Key.X && (!remote || archiveWritable) && !readOnlyBucket && !inRecent -> browser.cut(browser.keyTargets(), platform).let { true }
-                    ctrl && ev.key == Key.V && writable && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
+                    ctrl && ev.key == Key.V && writable && makeIn != null -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     ev.key == Key.Delete && inTrash -> { browser.confirmPurge = browser.keyTargets().ifEmpty { null }; true }
                     // Shift + Delete too: Delete already removes for good, with Undo instead of a question.
@@ -875,7 +875,14 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                     .nestedScroll(hideOnScroll)
                     .densityGestures(::zoom, onTwoFingerTap = browser::twoFingerTap)
                     .emptySpaceMenu { folderMenuAt = it }
-                    .rubberBand(cfg.desktopClicks, browser, MaterialTheme.colorScheme.primary)
+                    // A click on empty space clears the selection and gives the folder the keys, as in Dolphin.
+                    .rubberBand(cfg.desktopClicks, browser, MaterialTheme.colorScheme.primary) {
+                        browser.clearSelection()
+                        try {
+                            rootFocus.requestFocus()
+                        } catch (e: IllegalStateException) {
+                        }
+                    }
                     .dragAndDropTarget(shouldStartDragAndDrop = { writable && makeIn != null && platform.acceptsDrop(it) }, target = drop)
                     .then(if (dropHover) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier),
             ) {
@@ -963,9 +970,9 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
                 FolderMenu(
                     onDismiss = { folderMenuAt = null },
-                    canMake = makeIn != null && !browser.selectionMode,
+                    canMake = makeIn != null,
                     remote = !writable,
-                    canPaste = writable && makeIn != null && !browser.selectionMode,
+                    canPaste = writable && makeIn != null,
                     favourite = (realFolder ?: listing.path).takeIf { !remote && (!inRecent || realFolder != null) }?.let { it to (it in settings.favourites) },
                     onNew = { newItem = it },
                     onPaste = { makeIn?.let(vm::pasteInto) },
@@ -1193,9 +1200,9 @@ private val STATUS_HEIGHT = 24.dp
 
 /**
  * With desktop clicks: a press on empty space that moves draws a rubber band, and what it touches is
- * selected; `Ctrl` or `Shift` keeps the selection there was.
+ * selected; `Ctrl` or `Shift` keeps the selection there was. A plain click there is [onEmptyClick].
  */
-private fun Modifier.rubberBand(enabled: Boolean, browser: BrowserState, colour: Color): Modifier {
+private fun Modifier.rubberBand(enabled: Boolean, browser: BrowserState, colour: Color, onEmptyClick: () -> Unit = {}): Modifier {
     if (!enabled) return this
     return pointerInput(browser) {
         awaitEachGesture {
@@ -1204,9 +1211,13 @@ private fun Modifier.rubberBand(enabled: Boolean, browser: BrowserState, colour:
             val add = currentEvent.keyboardModifiers.let { it.isCtrlPressed || it.isShiftPressed }
             val slop = viewConfiguration.touchSlop
             var started = false
+            var released = false
             while (true) {
                 val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                if (!ch.pressed) break
+                if (!ch.pressed) {
+                    released = true
+                    break
+                }
                 if (!started && (ch.position - down.position).getDistance() > slop) {
                     started = true
                     browser.bandStart(down.position, add)
@@ -1217,6 +1228,7 @@ private fun Modifier.rubberBand(enabled: Boolean, browser: BrowserState, colour:
                 }
             }
             browser.bandEnd()
+            if (released && !started && !add) onEmptyClick()
         }
     }.drawWithContent {
         drawContent()
