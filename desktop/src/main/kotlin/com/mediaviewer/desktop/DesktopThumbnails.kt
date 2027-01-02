@@ -47,10 +47,14 @@ import org.jetbrains.skia.paragraph.ParagraphBuilder
 import org.jetbrains.skia.paragraph.ParagraphStyle
 import org.jetbrains.skia.paragraph.TextStyle
 import org.jetbrains.skia.svg.SVGDOM
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.zip.GZIPInputStream
+import javax.imageio.IIOException
+import javax.imageio.ImageIO
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -85,9 +89,10 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
     }
 
     /**
-     * A JPEG or WebP decoded straight at a fraction of its size (JPEG in eighths, WebP at any scale), the smallest that
-     * still covers the tile, then turned as its EXIF orientation says: a 24 MP photo no longer takes ~96 MB of pixels
-     * per decode. Null for other formats, or when the picture is within twice the tile's size.
+     * A JPEG read with only every n-th pixel kept (ImageIO subsampling; Skiko's Codec has no scaled decode), the
+     * coarsest that still covers the tile, then turned as its EXIF orientation says: a 24 MP photo no longer takes
+     * ~96 MB of pixels per decode. Null for other formats, JPEGs ImageIO can't read (CMYK), or when the picture is
+     * within twice the tile's size.
      */
     private fun decodeSmaller(bytes: ByteArray, w: Int, h: Int): Still<ImageBitmap>? {
         val codec = try {
@@ -96,22 +101,38 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
             return null
         }
         codec.use { c ->
-            if (c.encodedImageFormat != EncodedImageFormat.JPEG && c.encodedImageFormat != EncodedImageFormat.WEBP) return null
+            if (c.encodedImageFormat != EncodedImageFormat.JPEG) return null
             val origin = c.encodedOrigin
             val turned = origin in TURNED
             val shownW = if (turned) c.height else c.width
             val shownH = if (turned) c.width else c.height
             val scale = coverScale(shownW, shownH, w, h)
             if (scale > 0.5f) return null
-            val size = c.getScaledDimensions(scale)
-            Bitmap().use { bitmap ->
-                if (!bitmap.allocPixels(ImageInfo.makeN32Premul(size.x, size.y))) return null
-                c.readPixels(bitmap)
-                Image.makeFromBitmap(bitmap).use { decoded ->
-                    if (origin == EncodedOrigin.TOP_LEFT) return Still(scaled(decoded, w, h), shownW, shownH)
-                    return upright(decoded, origin).use { Still(scaled(it, w, h), shownW, shownH) }
-                }
+            val pixels = jpegSubsampled(bytes, floor(1f / scale).toInt()) ?: return null
+            Image.makeFromBitmap(pixels.toComposeImageBitmap().asSkiaBitmap()).use { decoded ->
+                if (origin == EncodedOrigin.TOP_LEFT || origin == EncodedOrigin.UNUSED) return Still(scaled(decoded, w, h), shownW, shownH)
+                return upright(decoded, origin).use { Still(scaled(it, w, h), shownW, shownH) }
             }
+        }
+    }
+
+    private fun jpegSubsampled(bytes: ByteArray, step: Int): BufferedImage? {
+        val input = ImageIO.createImageInputStream(ByteArrayInputStream(bytes)) ?: return null
+        try {
+            val reader = ImageIO.getImageReadersByFormatName("jpeg").asSequence().firstOrNull() ?: return null
+            try {
+                reader.input = input
+                val param = reader.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }
+                return try {
+                    reader.read(0, param)
+                } catch (e: IIOException) {
+                    null
+                }
+            } finally {
+                reader.dispose()
+            }
+        } finally {
+            input.close()
         }
     }
 
@@ -127,7 +148,7 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
             EncodedOrigin.RIGHT_TOP -> Matrix33(0f, -1f, h, 1f, 0f, 0f, 0f, 0f, 1f)
             EncodedOrigin.RIGHT_BOTTOM -> Matrix33(0f, -1f, h, -1f, 0f, w, 0f, 0f, 1f)
             EncodedOrigin.LEFT_BOTTOM -> Matrix33(0f, 1f, 0f, -1f, 0f, w, 0f, 0f, 1f)
-            EncodedOrigin.TOP_LEFT -> Matrix33.IDENTITY
+            EncodedOrigin.TOP_LEFT, EncodedOrigin.UNUSED -> Matrix33.IDENTITY
         }
         val turned = origin in TURNED
         val dw = if (turned) image.height else image.width
