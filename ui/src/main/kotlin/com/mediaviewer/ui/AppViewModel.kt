@@ -673,7 +673,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
                     recent -> { p, _ -> recentFiles.scan(p) }
                     trash -> { _, _ -> scanTrash() }
                     archive -> Archives::scan
-                    else -> com.mediaviewer.data.fs.FolderScanner::scan
+                    else -> { p, h -> com.mediaviewer.data.fs.FolderScanner.scan(p, h) }
                 },
                 watcher = if (!remote && !recent && !trash && !archive) mv.folderWatcher else null,
                 live = when {
