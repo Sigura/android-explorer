@@ -1,6 +1,7 @@
 package com.mediaviewer.data.aws
 
 import com.mediaviewer.data.Json
+import com.mediaviewer.data.fs.FolderPages
 import com.mediaviewer.data.sftp.RemoteFiles
 import com.mediaviewer.data.sftp.SftpException
 import com.mediaviewer.data.sftp.SftpServer
@@ -111,10 +112,12 @@ class S3Files(
     private val singlePutMax: Long = 64L shl 20,
     private val partSize: Long = 16L shl 20,
     private val sleep: (Long) -> Unit = Thread::sleep,
-) : RemoteFiles {
+) : RemoteFiles, FolderPages {
     private val mounted = clock() / 1000
     // Read by lookups on several threads of the SftpServer at once; only changes, one at a time, edit a listing inside.
     private val listed = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MutableMap<String, RemoteFiles.Attrs>>>()
+    /** Keys listed by [page], with when: what they were then, not whether a name is missing. */
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, RemoteFiles.Attrs>>()
 
     /** Why S3 refused a change; null while changes are allowed. */
     @Volatile
@@ -125,6 +128,7 @@ class S3Files(
         val key = key(path)
         if (key.isEmpty()) return dir()
         cached(parentOf(key))?.let { return it[key.substringAfterLast('/')] ?: throw SftpException(SftpServer.NO_SUCH_FILE, "$path doesn't exist") }
+        seen[key]?.takeIf { clock() - it.first < listTtlMs }?.let { return it.second }
         val head = request("HEAD", key)
         if (head.status == 200) {
             return file(head.headers["content-length"]?.toLongOrNull() ?: 0L, head.headers["last-modified"]?.let(S3Parse::httpSeconds) ?: mounted)
@@ -146,14 +150,35 @@ class S3Files(
         var token: String? = null
         do {
             val page = listPage(prefix, dir, listOfNotNull("delimiter" to "/", token?.let { "continuation-token" to it }))
-            for (p in page.prefixes) p.removePrefix(prefix).trimEnd('/').takeIf { it.isNotEmpty() && '/' !in it }?.let { entries[it] = dir() }
-            // The console's "folder" object (the key ending in a slash) is the folder itself, not an entry in it.
-            for (o in page.objects) o.key.removePrefix(prefix).takeIf { it.isNotEmpty() && '/' !in it }?.let { entries.putIfAbsent(it, file(o.size, o.mtime)) }
+            entriesOf(prefix, page, entries)
             token = page.next
         } while (token != null)
         if (key.isNotEmpty() && entries.isEmpty()) stat(dir)
         listed["/$key"] = clock() to entries
         return entries.map { (n, a) -> RemoteFiles.Entry(n, a) }
+    }
+
+    /**
+     * One page of [dir] ([PagedListing]). Its entries are kept for [stat] a while ([seen]), as sshfs asks for each one
+     * the app opens; a listing that isn't whole can't say what isn't there, so it doesn't go into [listed].
+     */
+    override fun page(dir: String, token: String?): FolderPages.Page {
+        val key = key(dir)
+        val prefix = if (key.isEmpty()) "" else "$key/"
+        val page = listPage(prefix, dir, listOfNotNull("delimiter" to "/", token?.let { "continuation-token" to it }))
+        val entries = LinkedHashMap<String, RemoteFiles.Attrs>()
+        entriesOf(prefix, page, entries)
+        if (token == null && key.isNotEmpty() && entries.isEmpty() && page.next == null) stat(dir)
+        val now = clock()
+        if (seen.size > MAX_SEEN) seen.entries.removeIf { now - it.value.first >= listTtlMs }
+        for ((n, a) in entries) seen[prefix + n] = now to a
+        return FolderPages.Page(entries.map { (n, a) -> RemoteFiles.Entry(n, a) }, page.next)
+    }
+
+    private fun entriesOf(prefix: String, page: S3Parse.Page, into: MutableMap<String, RemoteFiles.Attrs>) {
+        for (p in page.prefixes) p.removePrefix(prefix).trimEnd('/').takeIf { it.isNotEmpty() && '/' !in it }?.let { into[it] = dir() }
+        // The console's "folder" object (the key ending in a slash) is the folder itself, not an entry in it.
+        for (o in page.objects) o.key.removePrefix(prefix).takeIf { it.isNotEmpty() && '/' !in it }?.let { into.putIfAbsent(it, file(o.size, o.mtime)) }
     }
 
     override fun read(path: String, offset: Long, length: Int): ByteArray {
@@ -371,12 +396,14 @@ class S3Files(
     /** [key] is there now, in its folder's kept listing. */
     private fun remember(key: String, a: RemoteFiles.Attrs) {
         listed[parentOf(key)]?.second?.put(key.substringAfterLast('/'), a)
+        seen.computeIfPresent(key) { _, _ -> clock() to a }
     }
 
     /** [key] and anything under it are gone. */
     private fun forget(key: String) {
         listed[parentOf(key)]?.second?.remove(key.substringAfterLast('/'))
         listed.keys.removeAll { it == "/$key" || it.startsWith("/$key/") }
+        seen.keys.removeAll { it == key || it.startsWith("$key/") }
     }
 
     /** The object key of an SFTP path: no leading or trailing slash, `.` and empty segments dropped. */
@@ -415,6 +442,7 @@ class S3Files(
             readOnly = why
             // The kept listings carry the old modes.
             listed.clear()
+            seen.clear()
             onReadOnly(why)
         }
         fail(r, path)
@@ -477,6 +505,9 @@ class S3Files(
     }
 
     companion object {
+        /** Past this many kept [seen] keys, the expired ones go. */
+        private const val MAX_SEEN = 200_000
+
         /** rwxr-xr-x and rw-r--r--: the kernel checks them (sshfs `default_permissions`). */
         const val DIR_MODE = 0x4000 or 0x1ED
         const val FILE_MODE = 0x8000 or 0x1A4

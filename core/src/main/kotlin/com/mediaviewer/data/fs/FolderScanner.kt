@@ -28,6 +28,9 @@ object FolderScanner {
     sealed interface Event {
         data class Batch(val entries: List<FileEntry>) : Event
         data class Failed(val reason: String) : Event
+
+        /** The listing stopped at its limit ([PagedListing.limit]); collecting [rest] lists the next part. */
+        class Capped(val rest: Flow<Event>) : Event
     }
 
     private const val BATCH_SIZE = 50

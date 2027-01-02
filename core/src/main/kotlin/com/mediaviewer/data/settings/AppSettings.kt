@@ -20,6 +20,8 @@ data class AppSettings(
     val random: Boolean = false,
     val restore: RestoreMode = RestoreMode.FOLDER_AND_SLIDESHOW,
     val largeGifMb: Int = 40,
+    /** Entries of a bucket folder listed before "Load more" ([com.mediaviewer.data.fs.PagedListing]); 0 = all. */
+    val bucketListLimit: Int = com.mediaviewer.data.fs.PagedListing.DEFAULT_LIMIT,
     /** Videos longer than this resume where the slideshow left them, and make lecture folders (README §3.11); 0 = off. */
     val longVideoMin: Int = 3,
     /** "Text files without encoding" (README §3.10); empty = by device language. */

@@ -72,6 +72,9 @@ object FileTypes {
     fun byExtension(name: String): Kind? =
         byName[name.lowercase()] ?: if (name.endsWith(".fb2.zip", ignoreCase = true)) other(OtherKind.BOOK) else extension(name)?.let { byExt[it] }
 
+    /** From the name alone, never reading the file: for a listing where each read is a request ([PagedListing]). */
+    fun byNameOnly(name: String): Kind = byExtension(name) ?: other(OtherKind.UNKNOWN)
+
     fun detect(file: File): Kind {
         val kind = byExtension(file.name) ?: return sniff(file)
         // `.ts` is MPEG-TS video or TypeScript: only the content tells.
