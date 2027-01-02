@@ -141,7 +141,7 @@ Real folders are messy. The scanner and decoders must handle all of these, which
 - **Junk extensions:** `name.webm'`, `name.php?id=300737`, `name.mp4,gif`. Fall back to magic-byte sniffing, which costs one 16-byte read.
 - **Partial downloads:** `*.crdownload` and `*.part`. Show them as "incomplete" files with a `downloading` icon and don't try to decode them, but still allow delete.
 - **Broken files:** 0-byte or truncated GIFs. Show a `broken_image` icon instead of a thumbnail, never crash or retry in a loop, and skip them in the slideshow.
-- **Hidden metadata:** `.directory` (Dolphin), `.ipynb_checkpoints/`, `.nomedia`, `.thumbnails/`. Hide them by default (see settings).
+- **Hidden metadata:** `.directory` (Dolphin), `.ipynb_checkpoints/`, `.nomedia`, `.thumbnails/`. Hide them by default (see settings). In a Docker container or an S3 bucket, subfolders aren't checked for a `.nomedia` inside: that would cost a request per folder.
 - **File names** up to 255 bytes, including non-ASCII characters. Names are not truncated on tiles: a name wider than its tile scrolls horizontally in a continuous loop (marquee), so the full name can be read.
 
 ---

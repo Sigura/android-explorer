@@ -4,6 +4,7 @@ import com.mediaviewer.data.fs.FolderPoll
 import com.mediaviewer.data.fs.FolderScanner
 import com.mediaviewer.data.fs.FolderWatcher
 import com.mediaviewer.data.fs.Volume
+import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.docker.DockerMounts
 import com.mediaviewer.data.ssh.AlreadyConnecting
 import com.mediaviewer.data.ssh.HostKeyDeclined
@@ -560,6 +561,8 @@ class SshHosts(
         }
     }
 
+    private fun served(alias: String) = DockerMounts.parse(alias) != null || AwsMounts.parse(alias) != null
+
     override fun scan(dir: String, showHidden: Boolean): Flow<FolderScanner.Event> {
         val alias = hostOf(dir) ?: return FolderScanner.scan(dir, showHidden)
         return channelFlow {
@@ -581,7 +584,7 @@ class SshHosts(
                 // In a scope of its own: a listing stuck in the kernel can't be cancelled, and the flow mustn't wait for it.
                 val producer = scope.launch {
                     try {
-                        FolderScanner.scan(dir, showHidden).collect { send(it) }
+                        FolderScanner.scan(dir, showHidden, served(alias)).collect { send(it) }
                     } catch (e: ClosedSendChannelException) {
                         // The listing was closed.
                     }
