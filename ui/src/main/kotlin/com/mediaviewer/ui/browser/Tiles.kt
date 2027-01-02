@@ -852,14 +852,15 @@ private fun rememberFolderStills(entry: FileEntry, folder: Thumb.Folder<ImageBit
 }
 
 /**
- * Calls [step] every [FOLDER_CYCLE_MS] while [enabled] and the list is idle, restarting when [key] changes. Staggered
- * per folder, so the visible ones don't all change at the same moment.
+ * Calls [step] every [FOLDER_CYCLE_MS] while [enabled], the window is shown and the list is idle, restarting when
+ * [key] changes. Staggered per folder, so the visible ones don't all change at the same moment.
  */
 @Composable
 private fun FolderCycle(entry: FileEntry, gate: ScrollGate, key: Any?, enabled: Boolean, step: () -> Unit) {
     val current by rememberUpdatedState(step)
-    LaunchedEffect(key, enabled) {
-        if (!enabled) return@LaunchedEffect
+    val shown = LocalWindowShown.current()
+    LaunchedEffect(key, enabled, shown) {
+        if (!enabled || !shown) return@LaunchedEffect
         delay((entry.path.hashCode() and 0x7fff) % FOLDER_CYCLE_MS)
         while (true) {
             delay(FOLDER_CYCLE_MS)
