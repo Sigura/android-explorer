@@ -663,6 +663,8 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
             }
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                // Keys typed right after F10 reach the folder before the dialog's window has the focus: they'd start the filter.
+                if (newItem != null || renaming != null || browser.compressing != null) return@onKeyEvent false
                 val ctrl = ev.isCtrlPressed
                 val shift = ev.isShiftPressed
                 val alt = ev.isAltPressed
