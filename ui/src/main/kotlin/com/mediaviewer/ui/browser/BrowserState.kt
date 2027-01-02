@@ -1,6 +1,5 @@
 package com.mediaviewer.ui.browser
 
-import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.data.fs.TextFile
 import com.mediaviewer.data.thumbs.TextDecode
 import com.mediaviewer.platform.OtherApps
@@ -350,7 +349,7 @@ class BrowserState(
     val canDelete: Boolean get() = (!inArchive || archiveWritable) && !inTrash && bucketReadOnly == null
 
     /** In an AWS bucket (spec §5.2 item 10) that S3 refused a change in: its reason; nothing is moved or deleted there. */
-    val bucketReadOnly: String? get() = host?.takeIf { AwsMounts.parse(it) != null }?.let { vm.awsUi.accounts.value.readOnlyBuckets[it] }
+    val bucketReadOnly: String? get() = vm.awsUi.accounts.value.readOnlyReason(host)
 
     /**
      * A Delete on an SSH host, waiting for the user's yes: nothing can be undone there. Everywhere else files and

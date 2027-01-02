@@ -1,6 +1,5 @@
 package com.mediaviewer.ui.browser
 
-import com.mediaviewer.data.aws.AwsMounts
 import com.mediaviewer.ui.common.ConfirmDialog
 import com.mediaviewer.ui.theme.HostTint
 import com.mediaviewer.data.thumbs.Heavy
@@ -289,7 +288,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     val remote = MtpPaths.isMtp(listing.path) || inArchive || inTrash
     // An AWS bucket (spec §5.2 item 10) S3 refused a change in: S3's reason; nothing is made, dropped, renamed, moved or deleted there.
     val awsAccounts by vm.awsUi.accounts.collectAsState()
-    val bucketReadOnly = vm.hostOf(listing.path)?.takeIf { AwsMounts.parse(it) != null }?.let { awsAccounts.readOnlyBuckets[it] }
+    val bucketReadOnly = awsAccounts.readOnlyReason(vm.hostOf(listing.path))
     val readOnlyBucket = bucketReadOnly != null
     // Archives other than RAR take new, pasted, dropped, renamed and deleted entries (todo §14.12).
     val archiveWritable by produceState(false, listing.path) { if (inArchive) value = withContext(Dispatchers.IO) { Archives.isWritable(listing.path) } }

@@ -44,7 +44,10 @@ data class AwsAccounts(
     val checking: Boolean = false,
     /** Mounted buckets ([AwsMounts.name]) S3 refused a change in, with its reason: read-only until mounted again. */
     val readOnlyBuckets: Map<String, String> = emptyMap(),
-)
+) {
+    /** Why nothing can be changed under the mount named [mount] (a host, container or bucket); null when it can. */
+    fun readOnlyReason(mount: String?): String? = mount?.let { readOnlyBuckets[it] }
+}
 
 /**
  * What a profile's check found. [error] is null when its credentials work; [account] is then its account id.
