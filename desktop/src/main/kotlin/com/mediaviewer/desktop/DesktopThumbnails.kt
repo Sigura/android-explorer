@@ -25,15 +25,19 @@ import com.mediaviewer.domain.model.OtherKind
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.Data
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.EncodedOrigin
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
@@ -71,12 +75,68 @@ class DesktopThumbnails(meta: MetaStorage, errors: ErrorReporter) :
         decodeBytes(bytes, w, h) ?: throw IllegalStateException("unsupported thumbnail")
 
     override fun decodeBytes(bytes: ByteArray, w: Int, h: Int): Still<ImageBitmap>? {
+        decodeSmaller(bytes, w, h)?.let { return it }
         val image = try {
             Image.makeFromEncoded(bytes)
         } catch (e: IllegalArgumentException) {
             return null
         }
         return image.use { Still(scaled(it, w, h), it.width, it.height) }
+    }
+
+    /**
+     * A JPEG or WebP decoded straight at a fraction of its size (JPEG in eighths, WebP at any scale), the smallest that
+     * still covers the tile, then turned as its EXIF orientation says: a 24 MP photo no longer takes ~96 MB of pixels
+     * per decode. Null for other formats, or when the picture is within twice the tile's size.
+     */
+    private fun decodeSmaller(bytes: ByteArray, w: Int, h: Int): Still<ImageBitmap>? {
+        val codec = try {
+            Codec.makeFromData(Data.makeFromBytes(bytes))
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        codec.use { c ->
+            if (c.encodedImageFormat != EncodedImageFormat.JPEG && c.encodedImageFormat != EncodedImageFormat.WEBP) return null
+            val origin = c.encodedOrigin
+            val turned = origin in TURNED
+            val shownW = if (turned) c.height else c.width
+            val shownH = if (turned) c.width else c.height
+            val scale = coverScale(shownW, shownH, w, h)
+            if (scale > 0.5f) return null
+            val size = c.getScaledDimensions(scale)
+            Bitmap().use { bitmap ->
+                if (!bitmap.allocPixels(ImageInfo.makeN32Premul(size.x, size.y))) return null
+                c.readPixels(bitmap)
+                Image.makeFromBitmap(bitmap).use { decoded ->
+                    if (origin == EncodedOrigin.TOP_LEFT) return Still(scaled(decoded, w, h), shownW, shownH)
+                    return upright(decoded, origin).use { Still(scaled(it, w, h), shownW, shownH) }
+                }
+            }
+        }
+    }
+
+    /** [image] as shown: each EXIF orientation mapped from the stored pixels (x, y) of a W×H picture. */
+    private fun upright(image: Image, origin: EncodedOrigin): Image {
+        val w = image.width.toFloat()
+        val h = image.height.toFloat()
+        val m = when (origin) {
+            EncodedOrigin.TOP_RIGHT -> Matrix33(-1f, 0f, w, 0f, 1f, 0f, 0f, 0f, 1f)
+            EncodedOrigin.BOTTOM_RIGHT -> Matrix33(-1f, 0f, w, 0f, -1f, h, 0f, 0f, 1f)
+            EncodedOrigin.BOTTOM_LEFT -> Matrix33(1f, 0f, 0f, 0f, -1f, h, 0f, 0f, 1f)
+            EncodedOrigin.LEFT_TOP -> Matrix33(0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+            EncodedOrigin.RIGHT_TOP -> Matrix33(0f, -1f, h, 1f, 0f, 0f, 0f, 0f, 1f)
+            EncodedOrigin.RIGHT_BOTTOM -> Matrix33(0f, -1f, h, -1f, 0f, w, 0f, 0f, 1f)
+            EncodedOrigin.LEFT_BOTTOM -> Matrix33(0f, 1f, 0f, -1f, 0f, w, 0f, 0f, 1f)
+            EncodedOrigin.TOP_LEFT -> Matrix33.IDENTITY
+        }
+        val turned = origin in TURNED
+        val dw = if (turned) image.height else image.width
+        val dh = if (turned) image.width else image.height
+        return Surface.makeRasterN32Premul(dw, dh).use { surface ->
+            surface.canvas.concat(m)
+            surface.canvas.drawImage(image, 0f, 0f)
+            surface.makeImageSnapshot()
+        }
     }
 
     /** [image] scaled to cover the tile ([coverScale]). */
@@ -388,3 +448,6 @@ private fun Image.samePixels(other: Image): Boolean =
     width == other.width && height == other.height && readPixelsBytes().contentEquals(other.readPixelsBytes())
 
 private fun Image.readPixelsBytes(): ByteArray = Bitmap.makeFromImage(this).use { it.readPixels() ?: ByteArray(0) }
+
+/** EXIF orientations that swap width and height. */
+private val TURNED = setOf(EncodedOrigin.LEFT_TOP, EncodedOrigin.RIGHT_TOP, EncodedOrigin.RIGHT_BOTTOM, EncodedOrigin.LEFT_BOTTOM)
