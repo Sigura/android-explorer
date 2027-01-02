@@ -471,6 +471,8 @@ private class TextPages(private val file: File, private val fallback: Charset) {
     val lines = mutableStateListOf<String>()
     /** Per line: inside a Markdown code fence, or the fence itself. */
     val fenced = mutableStateListOf<Boolean>()
+    /** Per line: its row of a Markdown table, or null. */
+    val tableRows = mutableStateListOf<MdRow?>()
     var done by mutableStateOf(false)
         private set
     var binary by mutableStateOf(false)
@@ -485,6 +487,7 @@ private class TextPages(private val file: File, private val fallback: Charset) {
     private var reader: BufferedReader? = null
     private var counter: CountingStream? = null
     private var inFence = false
+    private var table: MdTable? = null
 
     /** Reads the next page; call from one coroutine at a time. */
     suspend fun more() {
@@ -508,8 +511,11 @@ private class TextPages(private val file: File, private val fallback: Charset) {
         }
         for (l in page) {
             val fence = l.trimStart().startsWith("```")
-            fenced.add(inFence || fence)
+            val code = inFence || fence
+            fenced.add(code)
             if (fence) inFence = !inFence
+            if (code) table = null
+            tableRows.add(if (code) null else tableRow(l))
         }
         lines.addAll(page)
         readBytes = counter?.count ?: 0L
@@ -520,9 +526,40 @@ private class TextPages(private val file: File, private val fallback: Charset) {
             // The preview is for a look; a scroll bar dragged to the end of a huge log must not read it all into memory.
             lines.add("… the preview ends here: open the file for the rest")
             fenced.add(false)
+            tableRows.add(null)
             close()
             done = true
         }
+    }
+
+    /**
+     * [l] as a row of the table the lines before it began, or of a new one. A `|---|:---:|` line right after the
+     * first row makes that row the header and sets the columns' alignment.
+     */
+    private fun tableRow(l: String): MdRow? {
+        val t = l.trim()
+        if (!t.startsWith("|")) {
+            table = null
+            return null
+        }
+        val cells = mdCells(t)
+        val current = table
+        if (current != null && current.rows == 1 && MD_TABLE_SEPARATOR.matches(t)) {
+            current.aligns.clear()
+            current.aligns.addAll(cells.map { c ->
+                when {
+                    c.startsWith(":") && c.endsWith(":") -> TextAlign.Center
+                    c.endsWith(":") -> TextAlign.End
+                    else -> TextAlign.Start
+                }
+            })
+            tableRows[tableRows.lastIndex] = tableRows.last()?.copy(header = true)
+            current.rows++
+            return MdRow(current, cells, header = false, separator = true)
+        }
+        val tb = current ?: MdTable().also { table = it }
+        tb.add(cells)
+        return MdRow(tb, cells, header = false, separator = false)
     }
 
     /** The charset from the first bytes, as the editor decides it; null for a binary file. */
@@ -575,6 +612,54 @@ private class TextPages(private val file: File, private val fallback: Charset) {
     }
 }
 
+/**
+ * A Markdown table as far as the preview has read it (owner, 2027-01-02). Each line is its own row in the list, so the
+ * columns' shares live here: every row lays its cells out by them, and a wider cell read later widens the column in all.
+ */
+private class MdTable {
+    /** Per column: its longest cell, capped so one long column wraps instead of squeezing the rest. */
+    val weights = mutableStateListOf<Float>()
+    val aligns = mutableStateListOf<TextAlign>()
+    var rows = 0
+
+    fun add(cells: List<String>) {
+        rows++
+        for ((i, c) in cells.withIndex()) {
+            val w = c.length.coerceIn(3, 30).toFloat()
+            if (i >= weights.size) weights.add(w) else if (w > weights[i]) weights[i] = w
+        }
+    }
+}
+
+private data class MdRow(val table: MdTable, val cells: List<String>, val header: Boolean, val separator: Boolean)
+
+/** The cells of a `| a | b |` line: split at pipes that aren't escaped (`\|`), trimmed. */
+private fun mdCells(t: String): List<String> {
+    val cells = ArrayList<String>()
+    val cell = StringBuilder()
+    var i = 0
+    while (i < t.length) {
+        val c = t[i]
+        when {
+            c == '\\' && t.getOrNull(i + 1) == '|' -> {
+                cell.append('|')
+                i++
+            }
+            c == '|' -> {
+                cells.add(cell.toString().trim())
+                cell.clear()
+            }
+            else -> cell.append(c)
+        }
+        i++
+    }
+    cells.add(cell.toString().trim())
+    // The outer pipes leave an empty cell at either end.
+    if (cells.first().isEmpty()) cells.removeAt(0)
+    if (cells.isNotEmpty() && cells.last().isEmpty() && t.endsWith("|")) cells.removeAt(cells.lastIndex)
+    return cells
+}
+
 private class CountingStream(inner: InputStream) : FilterInputStream(inner) {
     var count = 0L
         private set
@@ -623,7 +708,7 @@ private fun TextPreview(entry: FileEntry, width: Dp, height: Dp) {
         LazyColumn(state = list, contentPadding = PaddingValues(8.dp), modifier = Modifier.fillMaxSize()) {
             itemsIndexed(pages.lines) { i, line ->
                 Box(Modifier.fillMaxWidth()) {
-                    if (markdown) MarkdownLine(line, pages.fenced.getOrElse(i) { false }, sizeSp, mono) else Text(line.ifEmpty { " " }, style = mono)
+                    if (markdown) MarkdownLine(line, pages.fenced.getOrElse(i) { false }, pages.tableRows.getOrElse(i) { null }, sizeSp, mono) else Text(line.ifEmpty { " " }, style = mono)
                     // Left of the box, in the panel's padding: the box's 8 dp and the gutter.
                     if (bars && !markdown) DisableSelection {
                         val digits = (i + 1).toString()
@@ -751,13 +836,14 @@ private fun Modifier.textZoom(onZoom: (Float) -> Unit): Modifier = pointerInput(
  * ([fenced]) and the inline marks. Lines are shown as they are in the file, not joined into paragraphs.
  */
 @Composable
-private fun MarkdownLine(line: String, fenced: Boolean, sizeSp: Float, mono: TextStyle) {
+private fun MarkdownLine(line: String, fenced: Boolean, row: MdRow?, sizeSp: Float, mono: TextStyle) {
     val colours = MaterialTheme.colorScheme
     val body = MaterialTheme.typography.bodyMedium.copy(fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.4f).sp)
     val codeBg = colours.surfaceContainerHighest
     val t = line.trim()
     when {
         fenced -> if (t.startsWith("```")) Spacer(Modifier.height(4.dp)) else Text(line.ifEmpty { " " }, style = mono, modifier = Modifier.fillMaxWidth().background(codeBg))
+        row != null -> MarkdownTableRow(row, body, codeBg, colours.primary)
         t.isEmpty() -> Spacer(Modifier.height((sizeSp * 0.6f).dp))
         MD_RULE.matches(t) -> HorizontalDivider(Modifier.padding(vertical = 6.dp))
         MD_HEADING.matches(t) -> {
@@ -805,6 +891,36 @@ private fun MarkdownLine(line: String, fenced: Boolean, sizeSp: Float, mono: Tex
     }
 }
 
+/**
+ * One row of a Markdown table: its cells side by side in the table's column shares, each wrapping its words, with
+ * lines between them; the header in bold on a tint, the `|---|` line as the rule under it.
+ */
+@Composable
+private fun MarkdownTableRow(row: MdRow, body: TextStyle, codeBg: Color, link: Color) {
+    val colours = MaterialTheme.colorScheme
+    if (row.separator) return HorizontalDivider(thickness = 2.dp, color = colours.outline)
+    val table = row.table
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .then(if (row.header) Modifier.background(colours.surfaceContainerHigh) else Modifier),
+        ) {
+            for (i in table.weights.indices) {
+                if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(colours.outlineVariant))
+                Text(
+                    inlineMarkdown(row.cells.getOrElse(i) { "" }, codeBg, link),
+                    style = if (row.header) body.copy(fontWeight = FontWeight.Bold) else body,
+                    textAlign = table.aligns.getOrElse(i) { TextAlign.Start },
+                    modifier = Modifier.weight(table.weights[i]).padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
+        }
+        if (!row.header) HorizontalDivider(color = colours.outlineVariant)
+    }
+}
+
 /** `code`, **bold**, *italic*, links and images of a Markdown line as styled text. */
 private fun inlineMarkdown(s: String, codeBg: Color, link: Color): AnnotatedString = buildAnnotatedString {
     var at = 0
@@ -827,6 +943,7 @@ private fun inlineMarkdown(s: String, codeBg: Color, link: Color): AnnotatedStri
 }
 
 private val MD_HEADING = Regex("#{1,6}(\\s.*)?")
+private val MD_TABLE_SEPARATOR = Regex("\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?")
 private val MD_RULE = Regex("([-*_])(\\s*\\1){2,}")
 private val MD_BULLET = Regex("[ \\t]*[-*+]\\s.*")
 private val MD_NUMBERED = Regex("[ \\t]*\\d{1,9}[.)]\\s.*")
