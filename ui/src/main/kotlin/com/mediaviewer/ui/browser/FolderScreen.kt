@@ -376,6 +376,8 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     browser.archiveWritable = archiveWritable
     browser.canRename = writable && !inRecent
     browser.canPaste = writable && makeIn != null
+    val cutNow by vm.cut.collectAsState()
+    browser.cutPaths = remember(cutNow) { cutNow.mapTo(HashSet()) { it.path } }
     browser.shownFavourites = remember(entries, settings.favouriteFiles) { browser.favouritesOf(entries, settings.favouriteFiles) }
     val gate = rememberScrollGate { grid.isScrollInProgress }
     val isTv = platform.isTelevision
@@ -751,7 +753,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         platform.copyFiles(browser.keyTargets())
                         true
                     }
-                    ctrl && ev.key == Key.X && (!remote || archiveWritable) && !readOnlyBucket && !inRecent -> vm.cut(browser.keyTargets()).let { true }
+                    ctrl && ev.key == Key.X && (!remote || archiveWritable) && !readOnlyBucket && !inRecent -> browser.cut(browser.keyTargets(), platform).let { true }
                     ctrl && ev.key == Key.V && writable && makeIn != null && !browser.selectionMode -> vm.pasteInto(makeIn).let { true }
                     ctrl && ev.key == Key.Z -> vm.requestUndo().let { true }
                     ev.key == Key.Delete && inTrash -> { browser.confirmPurge = browser.keyTargets().ifEmpty { null }; true }

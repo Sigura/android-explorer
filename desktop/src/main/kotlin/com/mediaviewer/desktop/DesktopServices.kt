@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.DataFlavor
 import org.json.JSONObject
 import java.io.File
@@ -148,7 +149,14 @@ class DesktopServices : AppServices {
 
     override fun clipboardFiles(): DroppedFiles? {
         val clip = Toolkit.getDefaultToolkit().systemClipboard
-        ArchivedSelection.pathsIn(clip.getContents(null))?.let { return ArchivedFiles(it) }
+        val contents = clip.getContents(null)
+        ArchivedSelection.pathsIn(contents)?.let { return ArchivedFiles(it) }
+        // A cut in another window of this app: moved here, then the clipboard is emptied, which ends the cut there
+        // too. One this window's own paste already took (it takes its cut first) finds its files gone.
+        if ((contents as? FileSelection)?.cut == true) {
+            val cut = (contents.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<File>().filter { it.exists() }
+            return if (cut.isEmpty()) null else LocalFiles(cut.map { it.path }, pasted = true, move = true)
+        }
         if (!clip.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null
         @Suppress("UNCHECKED_CAST")
         val files = clip.getData(DataFlavor.javaFileListFlavor) as List<File>
@@ -161,7 +169,7 @@ class DesktopServices : AppServices {
  * already in the folder go in again as `name (1)`, as in Dolphin; dropped ones there are left alone, a drag let go
  * where it started.
  */
-class LocalFiles(private val paths: List<String>, private val pasted: Boolean = false) : DroppedFiles {
+class LocalFiles(private val paths: List<String>, private val pasted: Boolean = false, private val move: Boolean = false) : DroppedFiles {
     override val count: Int get() = paths.size
 
     override fun ownPaths(): List<String> = paths
@@ -171,8 +179,11 @@ class LocalFiles(private val paths: List<String>, private val pasted: Boolean = 
 
     override suspend fun bytes(destDir: String): Long = toCopy(destDir).sumOf { p -> File(p).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
-    override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
-        FileOps.transfer(toCopy(destDir), destDir, move = false, onProgress, duplicate = pasted)
+    override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result {
+        val r = FileOps.transfer(toCopy(destDir), destDir, move = move, onProgress, duplicate = pasted)
+        if (move) withContext(Dispatchers.Main) { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(""), null) }
+        return r
+    }
 }
 
 /** Entries of one archive copied or dragged in this app ([ArchivedSelection]): unpacked into the folder they're pasted in. */

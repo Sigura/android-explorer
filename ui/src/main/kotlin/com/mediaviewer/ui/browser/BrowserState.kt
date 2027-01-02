@@ -344,7 +344,18 @@ class BrowserState(
     /** Delete key and `Ctrl` + C: the selection, or the focused tile. */
     fun keyTargets(): List<FileEntry> = if (selectionMode) selectedEntries() else listOfNotNull(focused)
 
-    fun cut(list: List<FileEntry>) = vm.cut(list)
+    /** Set by the folder view: what's cut and waiting for a paste, drawn faded. */
+    var cutPaths by mutableStateOf<Set<String>>(emptySet())
+
+    /**
+     * `Ctrl` + X: cut here, and on the system clipboard as a cut where the platform has one, so other apps see it. Another
+     * copy or cut, here or in any app, replaces it there, and then the cut here ends too.
+     */
+    fun cut(list: List<FileEntry>, platform: UiPlatform) {
+        vm.cut(list)
+        val mine = vm.cut.value
+        if (mine.isNotEmpty()) platform.cutFiles(mine) { if (vm.cut.value === mine) vm.clearCut() }
+    }
 
     /** *Paste into folder* in a folder's menu: what Ctrl + V would paste here goes into [folder]. */
     fun pasteInto(folder: FileEntry) = vm.pasteInto(folder.path)
