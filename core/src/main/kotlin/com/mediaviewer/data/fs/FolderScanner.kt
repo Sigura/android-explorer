@@ -33,7 +33,11 @@ object FolderScanner {
     private const val BATCH_SIZE = 50
     private const val BATCH_MS = 16L
 
-    fun scan(dir: String, showHidden: Boolean): Flow<Event> = flow {
+    /**
+     * [served]: a Docker container or an S3 bucket, where asking each subfolder for its `.nomedia` costs a request
+     * or a shell command per folder, so the check is skipped there.
+     */
+    fun scan(dir: String, showHidden: Boolean, served: Boolean = false): Flow<Event> = flow {
         val root = Paths.get(dir)
         val stream = try {
             Files.newDirectoryStream(root)
@@ -60,7 +64,7 @@ object FolderScanner {
                     Log.w(TAG, "Listing $dir stopped early", e)
                     break
                 }
-                val entry = entryFor(p, showHidden) ?: continue
+                val entry = entryFor(p, showHidden, served) ?: continue
                 batch.add(entry)
                 val now = SystemClock.uptimeMillis()
                 if (batch.size >= BATCH_SIZE || now - last >= BATCH_MS) {
@@ -73,7 +77,7 @@ object FolderScanner {
         }
     }.flowOn(Dispatchers.IO)
 
-    fun entryFor(p: Path, showHidden: Boolean): FileEntry? {
+    fun entryFor(p: Path, showHidden: Boolean, served: Boolean = false): FileEntry? {
         val name = p.fileName?.toString() ?: return null
         if (!showHidden && isHidden(name)) return null
         val attrs = try {
@@ -88,7 +92,7 @@ object FolderScanner {
         }
         val path = p.toString()
         if (attrs.isDirectory) {
-            if (!showHidden && File(path, ".nomedia").exists()) return null
+            if (!showHidden && !served && File(path, ".nomedia").exists()) return null
             return FileEntry(path, name, MediaType.FOLDER, 0, attrs.lastModifiedTime().toMillis())
         }
         val kind = FileTypes.detect(File(path))
