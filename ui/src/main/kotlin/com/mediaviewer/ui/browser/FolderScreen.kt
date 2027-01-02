@@ -733,7 +733,7 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
                         true
                     }
                     ctrl && ev.key == Key.A -> browser.selectAll().let { true }
-                    ctrl && ev.key == Key.C && inArchive -> vm.copyArchived(browser.keyTargets(), platform::copyFiles).let { true }
+                    ctrl && ev.key == Key.C && inArchive -> browser.copyArchived(browser.keyTargets(), platform).let { true }
                     ctrl && ev.key == Key.C && !remote -> {
                         vm.clearCut()
                         platform.copyFiles(browser.keyTargets())

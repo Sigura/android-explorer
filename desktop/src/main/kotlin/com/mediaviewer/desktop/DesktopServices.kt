@@ -15,6 +15,7 @@ import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.fs.Trash
 import com.mediaviewer.data.fs.TrashBin
 import com.mediaviewer.data.fs.DriveReaders
+import com.mediaviewer.data.fs.Archives
 import com.mediaviewer.data.fs.ThermalSource
 import com.mediaviewer.data.fs.TrashPlace
 import com.mediaviewer.data.fs.Volume
@@ -147,6 +148,7 @@ class DesktopServices : AppServices {
 
     override fun clipboardFiles(): DroppedFiles? {
         val clip = Toolkit.getDefaultToolkit().systemClipboard
+        ArchivedSelection.pathsIn(clip.getContents(null))?.let { return ArchivedFiles(it) }
         if (!clip.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null
         @Suppress("UNCHECKED_CAST")
         val files = clip.getData(DataFlavor.javaFileListFlavor) as List<File>
@@ -166,6 +168,18 @@ class LocalFiles(private val paths: List<String>) : DroppedFiles {
 
     override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
         FileOps.transfer(paths, destDir, move = false, onProgress)
+}
+
+/** Entries of one archive copied or dragged in this app ([ArchivedSelection]): unpacked into the folder they're pasted in. */
+class ArchivedFiles(private val paths: List<String>) : DroppedFiles {
+    override val count: Int get() = paths.size
+
+    override fun ownPaths(): List<String>? = null
+
+    override suspend fun bytes(destDir: String): Long = paths.sumOf { Archives.sizeOf(it) ?: 0L }
+
+    override suspend fun copyIn(destDir: String, onProgress: (index: Int, total: Int, name: String) -> Unit): FileOps.Result =
+        Archives.unpack(paths, File(destDir), onProgress)
 }
 
 /**

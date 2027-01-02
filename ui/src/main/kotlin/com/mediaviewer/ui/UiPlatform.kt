@@ -42,6 +42,12 @@ interface UiPlatform {
     /** `Ctrl` + C: the files to the clipboard, for pasting into another app. */
     fun copyFiles(entries: List<FileEntry>)
 
+    /**
+     * Whether [copyFiles] and [startFileDrag] take entries inside an archive, folders too, as they are: they are
+     * unpacked where they're pasted or dropped. Otherwise an archive's files are unpacked before the copy.
+     */
+    val takesArchived: Boolean get() = false
+
     /** A drag of [entries] that other apps can accept; called while the mouse button is still down. */
     fun startFileDrag(entries: List<FileEntry>)
 

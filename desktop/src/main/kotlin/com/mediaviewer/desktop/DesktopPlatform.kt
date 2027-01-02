@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,6 +36,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import com.mediaviewer.data.ErrorReporter
 import com.mediaviewer.data.abandonable
 import com.mediaviewer.data.tags.MediaTags
+import com.mediaviewer.data.fs.Archives
 import com.mediaviewer.data.fs.FileTypes
 import com.mediaviewer.data.fs.TAG
 import com.mediaviewer.data.settings.MouseMode
@@ -161,7 +163,10 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
         Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(path), null)
     }
 
+    override val takesArchived: Boolean get() = true
+
     override fun copyFiles(entries: List<FileEntry>) {
+        archived(entries)?.let { return Toolkit.getDefaultToolkit().systemClipboard.setContents(it, null) }
         val files = entries.filter { !it.isFolder }.map { File(it.path) }
         if (files.isEmpty()) return
         Toolkit.getDefaultToolkit().systemClipboard.setContents(FileSelection(files), null)
@@ -171,12 +176,12 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
      * Compose has no drag source for other apps, and AWT starts drags only from its own gesture events: so a
      * recognizer that listens to nothing, and the press and drag AWT really delivered ([MouseTrail]) as its
      * gesture: drags started from made-up events on the window were refused by Dolphin and by the app's other
-     * windows. Folders go too; entries in archives, on devices and in recent folders' groups have
-     * no file here and are left out.
+     * windows. Folders go too; entries in archives are unpacked where they're dropped ([ArchivedSelection]);
+     * entries on devices and in recent folders' groups have no file here and are left out.
      */
     override fun startFileDrag(entries: List<FileEntry>) {
         val files = entries.map { File(it.path) }.filter { it.exists() }
-        if (files.isEmpty()) return
+        val selection: Transferable = archived(entries) ?: FileSelection(files).takeIf { files.isNotEmpty() } ?: return
         val press = MouseTrail.press ?: return
         val component = press.component
         val moved = MouseTrail.drag?.takeIf { it.component === component && it.`when` >= press.`when` } ?: run {
@@ -197,7 +202,7 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
         }
         val ended = object : DragSourceAdapter() {
             override fun dragDropEnd(e: DragSourceDropEvent) {
-                Log.d(TAG, "Drag of ${files.size} files ended: ${if (e.dropSuccess) "dropped, action ${e.dropAction}" else "not dropped"}")
+                Log.d(TAG, "Drag of ${entries.size} items ended:${if (e.dropSuccess) "dropped, action ${e.dropAction}" else "not dropped"}")
                 // The drag took the button's release, so Compose still had the button down and waited for it before
                 // any tile took a press again: drags and clicks stopped working until the next release.
                 val at = (e.location ?: MouseInfo.getPointerInfo()?.location ?: Point()).let { Point(it) }
@@ -206,11 +211,14 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
             }
         }
         try {
-            DragGestureEvent(recognizer, DnDConstants.ACTION_COPY, press.point, listOf(press, moved)).startDrag(null, FileSelection(files), ended)
+            DragGestureEvent(recognizer, DnDConstants.ACTION_COPY, press.point, listOf(press, moved)).startDrag(null, selection, ended)
         } catch (e: InvalidDnDOperationException) {
-            Log.w(TAG, "Can't drag ${files.size} files out of the window", e)
+            Log.w(TAG, "Can't drag ${entries.size} items out of the window", e)
         }
     }
+
+    private fun archived(entries: List<FileEntry>): ArchivedSelection? =
+        entries.takeIf { it.isNotEmpty() && it.all { e -> Archives.isInside(e.path) } }?.let { ArchivedSelection(it.map(FileEntry::path)) }
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun fileDrop(onHover: (Boolean) -> Unit, onDrop: (files: DroppedFiles, shift: Boolean, release: () -> Unit) -> Unit): DragAndDropTarget =
@@ -223,6 +231,11 @@ class DesktopUiPlatform(private val thumbnails: ThumbnailSource<*, Typeface>, pr
 
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 onHover(false)
+                // From this app's own archive: unpacked here with the copy's progress, not first into the cache.
+                ArchivedSelection.pathsIn((event.nativeEvent as? DropTargetDropEvent)?.transferable)?.let {
+                    onDrop(ArchivedFiles(it), false) {}
+                    return true
+                }
                 val files = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty()
                     .mapNotNull(::pathOf)
                 if (files.isEmpty()) return false
@@ -427,6 +440,46 @@ private class FileSelection(private val files: List<File>) : Transferable {
 
     companion object {
         val URI_LIST = DataFlavor("text/uri-list;class=java.lang.String")
+    }
+}
+
+/**
+ * Entries of one archive on the clipboard or in a drag. This app's windows read their paths ([pathsIn]) and unpack
+ * them where they're pasted or dropped; other apps ask for the files, which are unpacked into the cache then.
+ */
+internal class ArchivedSelection(private val paths: List<String>) : Transferable {
+    private val files by lazy { unpack() }
+
+    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(ARCHIVED, DataFlavor.javaFileListFlavor, FileSelection.URI_LIST)
+
+    override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor in transferDataFlavors
+
+    override fun getTransferData(flavor: DataFlavor): Any = when (flavor) {
+        ARCHIVED -> paths
+        DataFlavor.javaFileListFlavor -> files
+        FileSelection.URI_LIST -> files.joinToString("\r\n") { it.toURI().toString() }
+        else -> throw UnsupportedFlavorException(flavor)
+    }
+
+    private fun unpack(): List<File> {
+        val root = File(Archives.cacheDir ?: throw IOException("No cache folder"), "outgoing")
+        // The copies handed to other apps earlier: one selection's files are kept at a time.
+        root.listFiles()?.forEach { it.deleteRecursively() }
+        val dir = File(root, System.nanoTime().toString()).apply { mkdirs() }
+        val out = ArrayList<File>()
+        val r = runBlocking { Archives.unpack(paths, dir, { _, _, _ -> }) { _, target -> out += target } }
+        r.failed.forEach { (p, why) -> Log.w(TAG, "Can't unpack $p for another app: $why") }
+        return out
+    }
+
+    companion object {
+        private val ARCHIVED = DataFlavor("${DataFlavor.javaJVMLocalObjectMimeType};class=java.util.List")
+
+        /** The archive paths [t] carries when it comes from this app, else null. */
+        fun pathsIn(t: Transferable?): List<String>? {
+            if (t == null || !t.isDataFlavorSupported(ARCHIVED)) return null
+            return (t.getTransferData(ARCHIVED) as? List<*>)?.filterIsInstance<String>()?.takeIf { it.isNotEmpty() }
+        }
     }
 }
 
