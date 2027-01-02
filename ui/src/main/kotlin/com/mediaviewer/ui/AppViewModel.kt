@@ -755,7 +755,9 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
         val vols = _volumes.value
         val parent = File(path).parentFile ?: return null
         val top = vols.any { it.path == path } && !settings.value.upPastRoots
-        if (top || (Volumes.rootOf(path, vols) == null || settings.value.upPastRoots) && !parent.canRead()) return null
+        // A folder inside an archive isn't on disk, so canRead is false for it; the archive is what must be readable.
+        val readable = parent.canRead() || Archives.split(parent.path) != null
+        if (top || (Volumes.rootOf(path, vols) == null || settings.value.upPastRoots) && !readable) return null
         return parent.path
     }
 
