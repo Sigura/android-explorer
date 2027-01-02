@@ -1975,6 +1975,6 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
 
         /** About 100 KB of paths, well under the 1 MB the saved state shares with the rest of the activity. */
         private const val MAX_SAVED_SELECTION = 1000
-        private const val LEFT_SELECTION_MS = 60_000L
+        private const val LEFT_SELECTION_MS = 5 * 60_000L
     }
 }

@@ -169,16 +169,18 @@ class BrowserState(
         return "${name(parent)} / ${name(here)}"
     }
 
-    fun open(e: FileEntry) {
-        if (MtpPaths.isMtp(e.path) || Archives.isInside(e.path)) return openRemote(e)
+    /** [anyway]: a desktop double-click, which opens in selection mode too (owner, 2027-01-02); taps there only toggle. */
+    fun open(e: FileEntry, anyway: Boolean = false) {
+        val selecting = selectionMode && !anyway
+        if (MtpPaths.isMtp(e.path) || Archives.isInside(e.path)) return openRemote(e, selecting)
         when {
             e.isFolder -> vm.openFolder(e.path)
             // An archive this app reads opens as a folder (todo §14.1); others go to other apps.
-            Archives.isArchive(e) && !selectionMode -> vm.viewModelScope.launch {
+            Archives.isArchive(e) && !selecting -> vm.viewModelScope.launch {
                 if (withContext(Dispatchers.IO) { Archives.split(e.path) } != null) vm.openFolder(e.path) else openWith(e, chooser = false)
             }
             e.isMedia -> vm.openSlideshow(e)
-            e.type == MediaType.PARTIAL || selectionMode -> Unit
+            e.type == MediaType.PARTIAL || selecting -> Unit
             // The book player (todo §4.1); other apps from the context menu.
             e.type == MediaType.OTHER && e.other == OtherKind.AUDIO -> vm.playAudio(e, orElse = { openWith(e, chooser = false) }, listed = entries.takeIf { inRecent })
             // The viewer (README §3.11); other apps from the context menu.
@@ -188,11 +190,11 @@ class BrowserState(
         }
     }
 
-    private fun openRemote(e: FileEntry) {
+    private fun openRemote(e: FileEntry, selecting: Boolean = selectionMode) {
         when {
             e.isFolder -> vm.openFolder(e.path)
             e.isMedia -> vm.openSlideshow(e)
-            e.type == MediaType.PARTIAL || selectionMode -> Unit
+            e.type == MediaType.PARTIAL || selecting -> Unit
             // The book player streams from the device (todo §11.4); other apps get a copy, as they do of a file in an archive.
             e.type == MediaType.OTHER && e.other == OtherKind.AUDIO && !Archives.isInside(e.path) ->
                 vm.playAudio(e, orElse = { vm.openDeviceFileWith(e) { local -> apps.open(local, chooser = false) } })
@@ -259,7 +261,7 @@ class BrowserState(
     /**
      * A desktop mouse click (README §2, "Desktops"); the double-click that opens a file or folder is the tile's.
      * A plain click only focuses the item, which becomes where `Shift` + arrows start ([extendTo]); folders
-     * too (owner, 2027-01-02); in selection mode it toggles it. `Ctrl` + click toggles, `Shift` + click
+     * too, and in selection mode too, so a double-click still opens (owner, 2027-01-02). `Ctrl` + click toggles, `Shift` + click
      * adds a range ([selectRangeTo]). Returns whether the click did something at once, so the second
      * click of a double-click is left alone.
      */
@@ -268,7 +270,6 @@ class BrowserState(
             ctrl -> toggle(e).let { true }
             shift -> selectRangeTo(e).let { true }
             placing -> placeBefore(e).let { true }
-            selectionMode -> toggle(e).let { true }
             else -> false
         }
         rangeAnchor = e.path

@@ -144,6 +144,8 @@ fun Modifier.tileGestures(
     onLongPress: () -> Unit = onSelect,
     /** The mouse's middle button (desktop clicks): a folder opens in a new window, as a new tab in Dolphin. */
     onMiddleClick: () -> Unit = {},
+    /** A desktop double-click: opens, in selection mode too (the selection stays). */
+    onDoubleClick: () -> Unit = onTap,
 ): Modifier = pointerInput(scrubbable) {
     var lastToggle = 0L
     var lastFocusClick = 0L
@@ -193,10 +195,10 @@ fun Modifier.tileGestures(
                         // The second click of a double-click that opened or toggled at once: on this tile, or on
                         // the one in the same place in the folder it opened.
                         plain && now - lastInstantClick < timeout -> Unit
-                        plain && !isSelectionMode() && now - lastFocusClick < timeout -> {
+                        plain && now - lastFocusClick < timeout -> {
                             lastFocusClick = 0L
                             lastInstantClick = now
-                            onTap()
+                            onDoubleClick()
                         }
                         else -> {
                             val acted = onDesktopClick(mods.isCtrlPressed, mods.isShiftPressed)
