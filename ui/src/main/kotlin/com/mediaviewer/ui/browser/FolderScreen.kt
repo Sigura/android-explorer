@@ -440,7 +440,9 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     }
     LaunchedEffect(Unit) {
         vm.folderFocus.collect {
-            if (!gridHasFocus) (grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: firstKey())?.let(vm::setFocusTarget)
+            // Back on the item it left (→ from the side panel), if it's still listed; else the first one in sight.
+            val left = browser.focused?.path?.takeIf { p -> browser.entries.any { it.path == p } }
+            if (!gridHasFocus) (left ?: grid.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String ?: firstKey())?.let(vm::setFocusTarget)
         }
     }
     LaunchedEffect(Unit) {
@@ -627,12 +629,12 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
 
     // Compose's focus search doesn't leave the grid by itself: from a scaled-up focused tile the top bar
     // overlaps it, and ← in the first column stays in the grid. So the edges hand the focus over here.
-    // ← goes to the side panel from the first item, and on a TV (no Tab, no mouse) from the whole first column.
+    // ← goes to the side panel from the whole first column (owner, 2027-01-02), and → in the panel comes back.
     browser.leaveGrid = { key ->
         val cols = layout[1]
         val at = (browser.focused?.let { f -> entries.indexOfFirst { it.path == f.path } + 1 } ?: 0) - firstIndex
         when {
-            key == Key.DirectionLeft && vm.homePanelShown && (at == 0 || isTv && at % cols == 0) -> vm.focusPanel().let { true }
+            key == Key.DirectionLeft && vm.homePanelShown && at % cols == 0 -> vm.focusPanel().let { true }
             key == Key.DirectionUp && at in 0 until cols && (barVisible || browser.selectionMode) -> barFocus.requestFocus().let { true }
             else -> false
         }
