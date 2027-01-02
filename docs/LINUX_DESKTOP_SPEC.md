@@ -191,7 +191,7 @@ Each row is an interface in `core` (milestone 1), with the Android implementatio
 
 | Concern | Android today | Linux |
 | --- | --- | --- |
-| Still thumbnails | `ImageDecoder`, `BitmapFactory` → `android.graphics.Bitmap` | Skia (`org.jetbrains.skia.Image.makeFromEncoded`) → `ImageBitmap`. Shared code uses `ImageBitmap`; each platform converts |
+| Still thumbnails | `ImageDecoder`, `BitmapFactory` → `android.graphics.Bitmap` | Skia (`org.jetbrains.skia.Image.makeFromEncoded`) → `ImageBitmap`; a JPEG or WebP more than twice the tile's size is decoded smaller by `Codec` (JPEG in eighths), then turned as its EXIF orientation says. Shared code uses `ImageBitmap`; each platform converts |
 | GIF, APNG, animated WebP strips | Own codecs (`GifCodec`, `ApngAnim`, `WebpAnim`), already platform-free | The same code |
 | Text previews, document covers | `StaticLayout`, `TextPaint`, `Canvas` on a `Bitmap` | Skia paragraphs, or the tile drawn directly in Compose |
 | Video frames, duration, tags | `MediaMetadataRetriever`, `MediaExtractor` | GStreamer (`GstFrames`, milestone 4): `playbin` paused into an `appsink`, key-frame seeks to the strip's fractions, rotation tags applied (`videoflip`). Each wait has a 2.5 s limit, so an abandoned decode can't block its thread for ever. Size and length go to `meta.db`. Width and height are read before any scaling: `playbin` runs with *native video*, because its own conversion would scale first. A description that fails to parse crashes the process in gst1-java-core 1.4 (it reads the freed error), so size ranges are never `[1,1]` |
