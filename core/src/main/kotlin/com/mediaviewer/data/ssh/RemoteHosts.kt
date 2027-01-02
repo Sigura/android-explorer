@@ -32,8 +32,11 @@ interface RemoteHosts {
     /** The alias of the host whose mount folder holds [path]; null for every other path. */
     fun hostOf(path: String?): String?
 
-    /** The folder [alias] is mounted at, mounted or not: its remote home folder while mounted. */
+    /** The folder [alias] is mounted at, mounted or not: the host's `/` while mounted (a container's or bucket's top). */
     fun folderOf(alias: String): String
+
+    /** The remote home folder of SSH host [alias] (`/home/anton`), once a mount read it; null for containers and buckets. */
+    fun homeOf(alias: String): String? = null
 
     fun isMounted(alias: String): Boolean
 

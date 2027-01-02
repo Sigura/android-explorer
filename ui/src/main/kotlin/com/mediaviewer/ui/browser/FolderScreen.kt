@@ -462,7 +462,8 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     }
     LaunchedEffect(Unit) {
         vm.folderTyping.collect { typed ->
-            if (browser.placing || browser.arranging) return@collect
+            // A text field's keys also reach the window's handler: typing a location or a name never starts the filter.
+            if (browser.placing || browser.arranging || locating || newItem != null || browser.renaming != null || browser.compressing != null) return@collect
             filter += typed
             filterBar = true
             filterFieldAsked = false

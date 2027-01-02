@@ -160,7 +160,7 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun displayPath(path: String): String {
         val hosts = remoteHosts ?: return path
         val name = hosts.hostOf(path) ?: return path
-        return HostPaths.display(path, name, hosts.folderOf(name))
+        return HostPaths.display(path, name, hosts.folderOf(name), hosts.homeOf(name))
     }
 
     /** The host or container [path] is on when it isn't connected (`anton`, `docker:web`); null when it is, or [path] is local. */
@@ -174,7 +174,8 @@ class AppViewModel(val services: AppServices, private val savedState: SavedValue
     fun localPath(text: String): String? {
         val hosts = remoteHosts ?: return text
         val names = hosts.hosts.value.map { it.alias } + hosts.connected.value
-        return HostPaths.local(text, names.distinct().associateWith { hosts.folderOf(it) })
+        val all = names.distinct()
+        return HostPaths.local(text, all.associateWith { hosts.folderOf(it) }, all.mapNotNull { n -> hosts.homeOf(n)?.let { n to it } }.toMap())
     }
 
     /** Docker containers of this computer and the SSH hosts (Linux, spec §5.2 item 9); null on Android. */

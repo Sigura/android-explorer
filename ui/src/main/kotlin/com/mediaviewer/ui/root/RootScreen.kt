@@ -466,7 +466,8 @@ fun RootScreen(vm: AppViewModel, inPanel: Boolean = false) {
                     RootRow(
                         Icons.Rounded.Dns, h.alias, state, onClick = { vm.openHost(h.alias) },
                         leading = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = tint) },
-                        onDrop = if (h.mounted && h.responding) dropInto(vm, vm.remoteHosts!!.folderOf(h.alias)) else null,
+                        // Into the home folder it opens at, not the host's `/` it is mounted at.
+                        onDrop = if (h.mounted && h.responding) dropInto(vm, vm.remoteHosts!!.let { hs -> hs.folderOf(h.alias) + (hs.homeOf(h.alias)?.takeIf { it != "/" } ?: "") }) else null,
                         menu = listOfNotNull(
                             "Open" to { vm.openHost(h.alias) },
                             "Copy SSH command" to copyCommand,
