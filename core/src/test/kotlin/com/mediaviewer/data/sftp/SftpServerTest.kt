@@ -17,6 +17,11 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class SftpServerTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -27,6 +32,8 @@ class SftpServerTest {
         val files = LinkedHashMap<String, ByteArray>()
         val links = LinkedHashMap<String, String>()
         val reads = ArrayList<Pair<Long, Int>>()
+        /** While set, a listing waits for it: a folder of a slow bucket. */
+        @Volatile var listGate: CountDownLatch? = null
 
         private fun missing(p: String): Nothing = throw SftpException(SftpServer.NO_SUCH_FILE, "$p doesn't exist")
 
@@ -46,6 +53,7 @@ class SftpServerTest {
         }
 
         override fun list(dir: String): List<RemoteFiles.Entry> {
+            listGate?.await(10, TimeUnit.SECONDS)
             if (dir !in dirs) missing(dir)
             val prefix = dir.trimEnd('/') + "/"
             return (dirs + files.keys + links.keys).filter { it != dir && it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }.sorted()
@@ -363,6 +371,80 @@ class SftpServerTest {
         r.skipBytes(r.readInt())
         r.readInt()
         assertEquals(ATTRS, r.readUnsignedByte())
+    }
+
+    /** [serve] on a thread of its own: [send] writes packets, [replies] are the ids answered so far, in order. */
+    private inner class Session {
+        private val toServer = PipedOutputStream()
+        private val input = PipedInputStream(toServer, 1 shl 16)
+        private val out = object : java.io.OutputStream() {
+            val bytes = ByteArrayOutputStream()
+            override fun write(b: Int) = synchronized(bytes) { bytes.write(b) }
+            override fun write(b: ByteArray, off: Int, len: Int) = synchronized(bytes) { bytes.write(b, off, len) }
+        }
+        private val runner = thread { server.serve(input, out) }
+
+        fun send(p: ByteArray) = DataOutputStream(toServer).run {
+            writeInt(p.size)
+            write(p)
+            flush()
+        }
+
+        fun replies(): List<Int> {
+            val r = DataInputStream(ByteArrayInputStream(synchronized(out.bytes) { out.bytes.toByteArray() }))
+            val ids = ArrayList<Int>()
+            while (r.available() > 0) {
+                val length = r.readInt()
+                r.readUnsignedByte()
+                ids.add(r.readInt())
+                r.skipBytes(length - 5)
+            }
+            return ids
+        }
+
+        fun awaitReplies(n: Int): List<Int> {
+            val until = System.currentTimeMillis() + 5_000
+            while (replies().size < n && System.currentTimeMillis() < until) Thread.sleep(10)
+            return replies()
+        }
+
+        fun end() {
+            toServer.close()
+            runner.join(5_000)
+            assertFalse(runner.isAlive)
+        }
+    }
+
+    @Test
+    fun aLookupIsAnsweredWhileASlowListingRuns() {
+        files.files["/f"] = "hi".toByteArray()
+        val gate = CountDownLatch(1)
+        files.listGate = gate
+        val s = Session()
+        val opendir = packet(SftpServer.OPENDIR) { str("/") }
+        val stat = packet(SftpServer.STAT) { str("/f") }
+        s.send(opendir)
+        s.send(stat)
+        assertEquals(listOf(2), s.awaitReplies(1))
+        gate.countDown()
+        assertEquals(listOf(2, 1), s.awaitReplies(2))
+        s.end()
+    }
+
+    @Test
+    fun aChangeWaitsForTheRequestsBeforeItAndTheOnesAfterItWaitForIt() {
+        val gate = CountDownLatch(1)
+        files.listGate = gate
+        val s = Session()
+        s.send(packet(SftpServer.OPENDIR) { str("/") })
+        s.send(packet(SftpServer.MKDIR) { str("/new"); noAttrs() })
+        s.send(packet(SftpServer.STAT) { str("/new") })
+        Thread.sleep(200)
+        assertEquals(emptyList<Int>(), s.replies())
+        assertFalse("/new" in files.dirs)
+        gate.countDown()
+        assertEquals(listOf(1, 2, 3), s.awaitReplies(3))
+        s.end()
     }
 
     @Test

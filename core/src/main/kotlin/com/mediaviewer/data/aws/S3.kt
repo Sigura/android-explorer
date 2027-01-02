@@ -102,7 +102,7 @@ object S3Parse {
  */
 class S3Files(
     private val bucket: String,
-    private var region: String?,
+    @Volatile private var region: String?,
     private val credentials: (Boolean) -> AwsCredentials,
     private val http: S3Http = UrlS3Http,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -113,7 +113,8 @@ class S3Files(
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) : RemoteFiles {
     private val mounted = clock() / 1000
-    private val listed = HashMap<String, Pair<Long, MutableMap<String, RemoteFiles.Attrs>>>()
+    // Read by lookups on several threads of the SftpServer at once; only changes, one at a time, edit a listing inside.
+    private val listed = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MutableMap<String, RemoteFiles.Attrs>>>()
 
     /** Why S3 refused a change; null while changes are allowed. */
     @Volatile
