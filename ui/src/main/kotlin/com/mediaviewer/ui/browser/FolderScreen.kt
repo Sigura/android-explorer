@@ -186,6 +186,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.regex.PatternSyntaxException
@@ -317,13 +318,15 @@ private fun FolderView(vm: AppViewModel, listing: FolderListing) {
     // Biggest first while counting goes on; the arrows, ranges and the grid all follow this order.
     val entries = usage?.order ?: found
     // Git marks (owner, 2027-01-02): in this computer's folders only, not on devices, hosts, in archives or recent files.
-    // Read again whenever the listing changes, so a file deleted by hand takes its mark with it.
-    val gitMarks by produceState(emptyMap<String, GitMark>(), listing.path, found) {
+    // Read again whenever the listing changes, so a file deleted by hand takes its mark with it; not when the filter
+    // does, as the marks are of the whole folder.
+    val gitMarks by produceState(emptyMap<String, GitMark>(), listing.path, listed) {
         val git = vm.services.git ?: return@produceState
         if (remote || inRecent || vm.hostOf(listing.path) != null) return@produceState
         // A folder being listed changes many times a second.
         delay(300)
-        value = withContext(Dispatchers.IO) { git.marks(listing.path) }
+        // Interruptible: a listing that changes again cancels the run, and the interrupt stops git.
+        value = runInterruptible(Dispatchers.IO) { git.marks(listing.path) }
     }
     val nowPlaying by vm.bookPlayer.state.collectAsState()
     val playingPath = nowPlaying?.path?.takeIf { p -> if (inRecent) entries.any { it.path == p } else nowPlaying?.folder == bookFolder }
