@@ -110,10 +110,10 @@ object FileOps {
         destDir: String,
         move: Boolean,
         onProgress: (index: Int, total: Int, name: String) -> Unit,
-        /** A moved source and where it is now (todo §11.3: *Undo* of a move moves it back). */
-        onMoved: (source: String, target: File) -> Unit = { _, _ -> },
         /** A copy into the source's own folder goes in as `name (1).ext` (a paste there), instead of failing. */
         duplicate: Boolean = false,
+        /** A moved source and where it is now (todo §11.3: *Undo* of a move moves it back). Last: callers pass it as a trailing lambda. */
+        onMoved: (source: String, target: File) -> Unit = { _, _ -> },
     ): Result {
         val dest = File(destDir)
         val failed = ArrayList<Pair<String, String>>()
